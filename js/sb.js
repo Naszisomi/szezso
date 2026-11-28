@@ -31,6 +31,7 @@ import { unitFor } from "./grid.js";
 import { makeFilter, to15 } from "./filters.js";
 import { rsi, kdj } from "./engine/osc.js";
 
+const EXT_SIG = { r15: 25, r1h: 40, j: 10 };     // v2.9 (lazítva, az 55 napon mérve): 15m RSI < 25, 1h RSI < 40, 15m J < 10 (long; a short a tükre: > 75, > 60, > 90)
 const MAKER = 0.0002, ASIA = 20 * 60, SB_UNITS = [1, 1, 1, 2];   // v2.4: az SB lábai 1/1/1/2 egység (a rácson marad az 1/1/2/4)
 const WINDOWS = [[180, 240], [510, 570], [600, 660], [840, 900]];                 // percek NY idő szerint
 const WNAME = ["London 09–10", "TNY 14:30–15:30", "NY AM 16–17", "NY PM 20–21"], TARGET = ["TLO", "TNY", "NYAM", "TPM"];
@@ -165,7 +166,8 @@ export function simulateSB(bars, cfg) {
     if (k15 == null || halted) return;
     const h = Math.floor((b.t + 300000) / 3600000) * 3600000 - 3600000, k1 = i1h.get(h);      // az utolsó lezárt 1h gyertya
     if (k1 == null) return;
-    const dir = r15[k15] < 20 && r1h[k1] < 30 && J15[k15] < 0 ? 1 : r15[k15] > 80 && r1h[k1] > 70 && J15[k15] > 100 ? -1 : 0;   // C változat (v2.1)
+    const X = { ...EXT_SIG, ...(cfg.extSig || {}) }, r1 = X.r1h == null ? 50 : r1h[k1];
+    const dir = r15[k15] < X.r15 && (X.r1h == null || r1 < X.r1h) && J15[k15] < X.j ? 1 : r15[k15] > 100 - X.r15 && (X.r1h == null || r1 > 100 - X.r1h) && J15[k15] > 100 - X.j ? -1 : 0;
     if (!dir || liveExt().some(t => t.dir === dir) || b.t < extCool[dir]) return;
     const atr = at15[k15], c = b.c, gpz = cfg.gpz ? cfg.gpz(b.t) : [];
     // friss 9–10/10-es golden pocket a mozgás irányában, 1 ATR-en belül (long: alatta, short: fölötte)

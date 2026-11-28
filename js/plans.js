@@ -23,7 +23,7 @@ export const SWAN = 50;
 export const DEFAULT_BAL = 102000 / 6;   // 6 OKX-számla: Fő, Al1–Al4 (rács) és Al5 = SB (silver bullet + extrém izo) – 17 000 $ mindegyik
 export const ALL_ACC = [...ACC_NAMES, "SB"];
 // szabályverzió: minden szabályváltozásnál nő; az élő napló eseményei ezt is rögzítik
-export const RULES = { v: 2.8, date: "2026-11-28", reset: 8,
+export const RULES = { v: 2.9, date: "2026-11-29", reset: 9,
   note: "végleges felosztás: 6 OKX-számla, 17 000 $ mindegyik – Fő, Al1–Al4 rács (cross + izo kör, 3 DCA), Al5 = SB (silver bullet + extrém izo); a napló ezzel újraszámolva",
   changes: [
     { v: 1, note: "napló-indító: rács + SB (London/TNY/NY AM/NY PM), szűrők, C2, vészfék 20 %, tick-átütés, csúszás" },
@@ -38,7 +38,8 @@ export const RULES = { v: 2.8, date: "2026-11-28", reset: 8,
     { v: 2.5, note: "új: RSI kereskedés (F változat) az Al4-en – 15m RSI 30/70 + J 15/85, előző 4h alj/tető áttörve, 4h RSI 35/65; cél az előző 1h; DCA 4h jel és napi alj/tető; végső kilépés 5 $-ral a 2. DCA után. A napló a v2.4-es SB-vel és az RSI-vel újraszámolva" },
     { v: 2.6, note: "SB javítás: a belépő 0,1 ATR-rel a vonal előtt; ha az ablakban nincs 15m FVG, az ablak után a nyitás FVG-je a jel. A napló ezzel újraszámolva" },
     { v: 2.7, note: "SB rész-TP: TP1 a legközelebbi másik ablak FVG-je (60 %), utána pozitív stop, a maradék az eredeti célig (TP2); ha a TP1 előtt DCA jön, a régi szabály (átlagár + ½ ATR, egyben). Ez váltja a korábbi ablakváltáskori TP-átírást. A napló ezzel újraszámolva" },
-    { v: 2.8, note: "rács swing-cél: a rajzolt nyíl nem cél (több idősík formái); a jelöltek közül a legközelebbi, amelyik az átlagártól legalább 10 $-ra van, ha nincs ilyen: átlagár ± 10 $. A napló ezzel újraszámolva" }] };
+    { v: 2.8, note: "rács swing-cél: a rajzolt nyíl nem cél (több idősík formái); a jelöltek közül a legközelebbi, amelyik az átlagártól legalább 10 $-ra van, ha nincs ilyen: átlagár ± 10 $. A napló ezzel újraszámolva" },
+    { v: 2.9, note: "hibajavítás: a rács láncában egy messze beragadt kereskedés nem tolhatja a többiek TP1-ét a sajátjuknál 1 rácsköznél (3 $) messzebb. Extrém izo lazítva (az 55 napon mérve): 15m RSI < 25, 1h RSI < 40, 15m J < 10 (short: > 75, > 60, > 90). Új Papír-nézet: Összimuláció (55 nap + élő). A napló ezzel újraszámolva" }] };
 // görbe [[t, érték]] → függvény: az utolsó t-ig ismert érték
 function curveAt(c) { return t => { let lo = 0, hi = c.length - 1, r = 0; while (lo <= hi) { const m = (lo + hi) >> 1; if (c[m][0] <= t) { r = c[m][1]; lo = m + 1; } else hi = m - 1; } return r; }; }
 
@@ -236,8 +237,9 @@ export class PlanManager {
   balances() { const b = getPref("paper.bal6", {}); return Object.fromEntries(ALL_ACC.map(a => [a, +b[a] || DEFAULT_BAL])); }
 
   // a folyamatos rács végigjátszása a 15m gyertyákon (csak HYPE-pal kereskedünk: a többinél méretezés nélkül)
-  runSim(key) {
-    const d = this.data.get(key), st = this.store(key), hype = this.insts[key].short === "HYPE";
+  // src: { d, st } – más adatokon (pl. az összimuláció: 55 nap + élő) is lefuttatható; ilyenkor nem kerül a gyorsítótárba
+  runSim(key, src) {
+    const d = src ? src.d : this.data.get(key), st = src ? src.st : this.store(key), hype = this.insts[key].short === "HYPE";
     if (!d || !d.bars15.length) return null;
     const days = Object.values(st.days).sort((a, b) => a.T - b.T).map(x => ({ ...x, L: londonClose(x.T) }));   // v2.8: a rajzolt nyíl nem swing-cél
     const bars = d.bars15.filter(b => b.t >= (days[0] ? days[0].T : Infinity));
@@ -261,9 +263,33 @@ export class PlanManager {
       const halted = t => { let on = false; for (const h of hs) { if (h.t > t) break; on = h.on; } return on; };
       sim.rsi = simulateRSI(d.bars15, d.bars, d.bars4, d.daily, { tick, sized: true, bal: bal[acc], swan: SWAN, acc, from: days[0].T, halted });
     }
-    this.sims.set(key, sim);
+    if (!src) this.sims.set(key, sim);
     return sim;
   }
+
+  // ── Összimuláció: a 10.07–11.28-i (55 napos) visszamérés + az élő adat, a mostani szabályokkal végigjátszva ──
+  // A múlt a data/ossz-hype.json-ból jön (a tervek úgy, ahogy a tablet elkészítette volna őket; gyertyák 11.28-ig), utána az élő.
+  async prepOssz(key) {
+    if (this.insts[key].short !== "HYPE") return null;
+    if (!this.osszBase) {
+      const r = await fetch("data/ossz-hype.json", { cache: "no-cache" });
+      if (!r.ok) throw new Error("az összimuláció adatfájlja nem tölthető be (" + r.status + ")");
+      const j = await r.json(), dec = a => a.map(x => ({ t: x[0], o: x[1], h: x[2], l: x[3], c: x[4], v: x[5], ...(x[6] ? { synth: 1 } : {}) }));
+      this.osszBase = { ...j, bars5: dec(j.b5), bars15: dec(j.b15), bars: dec(j.b1h), bars4: dec(j.b4h), daily: dec(j.d1) };
+    }
+    const d = this.data.get(key), B = this.osszBase, st = this.store(key);
+    const lastLive = d && d.bars15.length ? d.bars15[d.bars15.length - 1].t : 0;
+    if (this.osszSim && this.osszSim.lastLive === lastLive) return this.osszSim.sim;
+    const m = (a, b) => this.merge(a, b || []);
+    const src = { d: { bars5: m(B.bars5, d.bars5), bars15: m(B.bars15, d.bars15), bars: m(B.bars, d.bars), bars4: m(B.bars4, d.bars4), daily: m(B.daily, d.daily) },
+      st: { days: { ...B.days, ...st.days } } };
+    await new Promise(r => setTimeout(r, 30));                     // a „számolás…” felirat kirajzolódhasson
+    const sim = this.runSim(key, src);
+    if (sim) sim.ossz = { from: B.from, until: B.until, synth: B.synth };
+    this.osszSim = { lastLive, sim };
+    return sim;
+  }
+  simOssz(key) { const d = this.data.get(key), lastLive = d && d.bars15.length ? d.bars15[d.bars15.length - 1].t : 0; return this.osszSim && this.osszSim.lastLive === lastLive ? this.osszSim.sim : null; }
   sim(key) { return this.sims.get(key) || this.runSim(key); }
 
   // az adatfülhöz: a napok tervei és a hozzájuk tartozó kereskedések

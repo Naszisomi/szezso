@@ -27,6 +27,7 @@ import { UNITS } from "./engine/tradeutil.js";
 
 export const ACC_NAMES = ["Fő", "Al1", "Al2", "Al3", "Al4"];   // az OKX fő- és első 4 alszámlája; az 5. alszámla az SB (silver bullet + extrém izo)
 const DAY = 86400000, MAKER = 0.0002, TAKER = 0.0005;
+const CHAIN_CAP = 1;                // a lánc legfeljebb 1 rácsköznyire (HYPE: 3 $) tolhatja a TP1-et
 const SHARES = { full: [1, 0, 0, 0], split: [0.6, 0.25, 0.15, 0], swing: [0.6, 0.25, 0, 0.15] };
 
 // a rács helyei egy napi tervből: entry, majd mindig az előző DCA1-e, legalább `gap` lépéssel
@@ -219,7 +220,10 @@ export function simulate(days, bars, cfg, now) {
     list.forEach(t => {
       const k = all.indexOf(t);
       t.role = n === 1 || k === n - 1 ? "swing" : k === 0 ? "full" : "split";
-      t.tps = tpSet(t.plan, t.avg, prev ? prev.tps[0].p : null, cfg.minTp2(t.avg, t.plan)); t.shares = SHARES[t.role];
+      // v2.9: a lánc (TP1 az előző TP1-e után) csak akkor köt, ha az előző TP1-e nincs messze ettől a kereskedéstől – egy messze
+      // beragadt kereskedés nem tolhatja el a többiek kiszállását
+      const own = tpSet(t.plan, t.avg, null, cfg.minTp2(t.avg, t.plan)), cap = CHAIN_CAP * (t.plan.gap || 3);
+      t.tps = prev && d * (prev.tps[0].p - own[0].p) <= cap ? tpSet(t.plan, t.avg, prev.tps[0].p, cfg.minTp2(t.avg, t.plan)) : own; t.shares = SHARES[t.role];
       prev = t;
     });
     // a részben zárt, árhoz legközelebbi kereskedés (ha több fut): a maradék az átlagárából újraszámolt TP1-nél egyben zár
