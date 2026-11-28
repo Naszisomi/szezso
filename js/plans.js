@@ -13,7 +13,6 @@ import { simulate, ACC_NAMES } from "./grid.js";
 import { simulateSB } from "./sb.js";
 import { updateJournal } from "./journal.js";
 import { saveCandles, getPref } from "./store.js";
-import { arrowPlans } from "./drawings.js";
 export { ACC_NAMES };
 
 const H = 3600000, DAY = 86400000, KEEP_DAYS = 30, TV = 7;
@@ -24,7 +23,7 @@ export const SWAN = 50;
 export const DEFAULT_BAL = 102000 / 6;   // 6 OKX-számla: Fő, Al1–Al4 (rács) és Al5 = SB (silver bullet + extrém izo) – 17 000 $ mindegyik
 export const ALL_ACC = [...ACC_NAMES, "SB"];
 // szabályverzió: minden szabályváltozásnál nő; az élő napló eseményei ezt is rögzítik
-export const RULES = { v: 2.7, date: "2026-11-28", reset: 7,
+export const RULES = { v: 2.8, date: "2026-11-28", reset: 8,
   note: "végleges felosztás: 6 OKX-számla, 17 000 $ mindegyik – Fő, Al1–Al4 rács (cross + izo kör, 3 DCA), Al5 = SB (silver bullet + extrém izo); a napló ezzel újraszámolva",
   changes: [
     { v: 1, note: "napló-indító: rács + SB (London/TNY/NY AM/NY PM), szűrők, C2, vészfék 20 %, tick-átütés, csúszás" },
@@ -38,7 +37,8 @@ export const RULES = { v: 2.7, date: "2026-11-28", reset: 7,
     { v: 2.4, note: "silver bullet: DCA legalább 1 × 15m ATR-re, csak vastag (n ≥ 6) vonalon; DCA után a TP átlagár + ½ ATR; lábak 1/1/1/2" },
     { v: 2.5, note: "új: RSI kereskedés (F változat) az Al4-en – 15m RSI 30/70 + J 15/85, előző 4h alj/tető áttörve, 4h RSI 35/65; cél az előző 1h; DCA 4h jel és napi alj/tető; végső kilépés 5 $-ral a 2. DCA után. A napló a v2.4-es SB-vel és az RSI-vel újraszámolva" },
     { v: 2.6, note: "SB javítás: a belépő 0,1 ATR-rel a vonal előtt; ha az ablakban nincs 15m FVG, az ablak után a nyitás FVG-je a jel. A napló ezzel újraszámolva" },
-    { v: 2.7, note: "SB rész-TP: TP1 a legközelebbi másik ablak FVG-je (60 %), utána pozitív stop, a maradék az eredeti célig (TP2); ha a TP1 előtt DCA jön, a régi szabály (átlagár + ½ ATR, egyben). Ez váltja a korábbi ablakváltáskori TP-átírást. A napló ezzel újraszámolva" }] };
+    { v: 2.7, note: "SB rész-TP: TP1 a legközelebbi másik ablak FVG-je (60 %), utána pozitív stop, a maradék az eredeti célig (TP2); ha a TP1 előtt DCA jön, a régi szabály (átlagár + ½ ATR, egyben). Ez váltja a korábbi ablakváltáskori TP-átírást. A napló ezzel újraszámolva" },
+    { v: 2.8, note: "rács swing-cél: a rajzolt nyíl nem cél (több idősík formái); a jelöltek közül a legközelebbi, amelyik az átlagártól legalább 10 $-ra van, ha nincs ilyen: átlagár ± 10 $. A napló ezzel újraszámolva" }] };
 // görbe [[t, érték]] → függvény: az utolsó t-ig ismert érték
 function curveAt(c) { return t => { let lo = 0, hi = c.length - 1, r = 0; while (lo <= hi) { const m = (lo + hi) >> 1; if (c[m][0] <= t) { r = c[m][1]; lo = m + 1; } else hi = m - 1; } return r; }; }
 
@@ -239,12 +239,7 @@ export class PlanManager {
   runSim(key) {
     const d = this.data.get(key), st = this.store(key), hype = this.insts[key].short === "HYPE";
     if (!d || !d.bars15.length) return null;
-    const ap = arrowPlans(key);       // a rajzolt nyilak vége: felfelé mutató → long swing-cél, lefelé → short swing-cél
-    const days = Object.values(st.days).sort((a, b) => a.T - b.T).map(x => ({ ...x, L: londonClose(x.T) }));
-    for (const day of days) {
-      if (day.long) day.long = { ...day.long, swingX: ap.short.map(a => ({ p: a.p, why: "a rajzod nyila" })) };
-      if (day.short) day.short = { ...day.short, swingX: ap.long.map(a => ({ p: a.p, why: "a rajzod nyila" })) };
-    }
+    const days = Object.values(st.days).sort((a, b) => a.T - b.T).map(x => ({ ...x, L: londonClose(x.T) }));   // v2.8: a rajzolt nyíl nem swing-cél
     const bars = d.bars15.filter(b => b.t >= (days[0] ? days[0].T : Infinity));
     // belépési szűrő (volumendivergencia 5m/15m + RSI/KDJ): a rácsra és a silver bulletre is
     const b5 = d.bars5 ? d.bars5.filter(b => b.t >= (days[0] ? days[0].T - 86400000 : 0)) : null;

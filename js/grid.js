@@ -13,7 +13,7 @@
 //      c) a maradék méretével indul; utána mindhárom a szokásos duplázással (minden DCA = a nyitott méret).
 //    A swing (a legtávolabbi entry) 60% TP1, 25% TP2, 15% a swing-célnál, stop nélkül, a DCA-i megmaradnak.
 //  • TP1 a 15m (legalább 1 $-ra az átlagártól), TP2 az 1h (legalább 2 $; a 15m rés pontosítja), TP3 a 4h;
-//    swing-cél: 4h VPOC, 10/10-es golden pocket, POI, az 1D legvastagabb egyezésvonala, minták és a rajzolt nyilak.
+//    swing-cél: 4h VPOC, 10/10-es golden pocket, POI, az 1D legvastagabb egyezésvonala, minták – legalább 10 $-ra az átlagártól (v2.8), különben átlagár ± 10 $.
 //  • Jelzésre zárás (15m gyertyazáráskor, legalább 1 $ nyereségnél, és ha az ár már legalább félúton van a TP felé):
 //    a soron következő TP-részlet (a swing-cél kivételével) azonnal zár, ha
 //    abandoned baby van, vagy legalább kettő a többiből: RSI 70/30, vastag egyezésvonal, Milana-szint (silver bullet cél),
@@ -70,9 +70,9 @@ function targets(p, tf, d, ref) {
   for (const x of c.crt || []) if (d > 0 ? x > ref : x < ref) out.push({ p: x, why: `CRT ${tf}` });
   for (const g of c.cf || []) if (d > 0 ? g.p > ref : g.p < ref) out.push({ p: g.p, why: `EGYEZÉS ${g.n} (${g.codes.join("·")})`, cf: cfRank(g) });
   if (tf === "d1") {
-    // swing-célok: a minták mért távja (4h) és a rajzolt nyilak vége; ha a közelében (1,5%) rés van, arra igazítva –
+    // swing-célok: a minták mért távja (4h), a VPOC/GP/POI/1D-vonal; ha a közelében (1,5%) rés van, arra igazítva –
     // elsősorban az iránnyal ellentétes résre (longnál a fenti medve-rés), különben bármelyik jelentős résre
-    const src = [...((p.cand.h4 && p.cand.h4.pat) || []).filter(x => x.dir === d).map(x => ({ p: x.target, why: "minta: " + x.name })), ...(p.swingX || []), ...(p.cand.sw || [])];
+    const src = [...((p.cand.h4 && p.cand.h4.pat) || []).filter(x => x.dir === d).map(x => ({ p: x.target, why: "minta: " + x.name })), ...(p.cand.sw || [])];
     const gaps = ["d1", "h4", "h1"].flatMap(k => ((p.cand[k] && p.cand[k].gaps) || []).map(g => ({ bot: g[0], top: g[1], bull: g[2], tf: k })));
     for (const x of src) {
       if (!(d > 0 ? x.p > ref : x.p < ref)) continue;
@@ -116,7 +116,11 @@ export function tpSet(p, avg, chain, minTp2) {
   const t2 = nearest(p, "h1", d, d > 0 ? Math.max(t1.p + m1, avg + minTp2) : Math.min(t1.p - m1, avg - minTp2), step);   // TP2 a TP1-től is legalább 1 $
   const sp = Math.max(g, minTp2 / 2);                 // a további TP-k is legalább fél „TP2-távolságra” egymástól
   const t3 = nearest(p, "h4", d, t2.p + d * sp, step);
-  const t4 = nearest(p, "d1", d, t3.p + d * sp, step);
+  // v2.8: a swing-cél a jelöltek (minta, 4h VPOC, 10/10 GP, POI, 1D vastag vonal) közül a legközelebbi, amelyik az átlagártól
+  // legalább 10 $-ra (HYPE; máshol 5 × a min. TP2-táv) és a TP3 után van; ha nincs ilyen, átlagár ± 10 $ (a rajzolt nyíl nem swing-cél)
+  const swMin = 5 * minTp2, f4 = d > 0 ? Math.max(t3.p + sp, avg + swMin) : Math.min(t3.p - sp, avg - swMin);
+  const sw = targets(p, "d1", d, f4).find(x => x.swing && d * (x.p - f4) >= 0);
+  const t4 = sw || { p: f4, why: f4 === avg + d * swMin ? `${+swMin.toFixed(2)} $ ármozgás az átlagártól` : `legalább ${+swMin.toFixed(2)} $, a TP3 után`, swing: true };
   return [t1, t2, t3, t4];
 }
 
