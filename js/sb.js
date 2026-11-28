@@ -14,7 +14,10 @@
 //  • A megbízás addig él, amíg egy újabb ablak ugyanabba az irányba új megbízást nem tesz, vagy Ázsia el nem kezdődik.
 //    Ha épp nincs megfelelő vonal, a következő ablak kezdetéig keres.
 //  • DCA: 3 (1/1/2/4 egység), a belépőn túli következő vastag egyezésvonalakon (nincs 3 $-os korlát; ha nincs vonal, 1 ATR).
-//    DCA után a TP: átlagár + 0,10 $ (az első visszatérésnél kiszáll). DCA nélkül a TP a következő ablak FVG-jéhez igazodik.
+//    DCA után a TP: átlagár + ½ ATR, egyben (az első visszatérésnél kiszáll).
+//  • v2.7: rész-TP. TP1 = a legközelebbi MÁSIK ablak FVG-je (pl. a London kereskedésnél a következő ablaké, a NY AM-nél a
+//    TNY FVG) az átlagár és az eredeti cél között: itt 60 % zár, a maradék pozitív stoppal (átlagár + díjak) fut az eredeti
+//    célig (TP2). Ha az ár a TP1-ig sem jut el: DCA, utána a fenti egyben zárás.
 //  • Ázsia (20:00–00:00 NY = 02:00–06:00 Budapest) alatt nincs új silver bullet: a kezdetekor a várakozó megbízások
 //    törlődnek; a nyitott pozíciók maradnak.
 //  • Szűrő (filters.js): a belépő nem teljesül, amíg friss volumendivergencia tiltja (bikás → short, medvés → long), kivéve,
@@ -68,7 +71,35 @@ export function simulateSB(bars, cfg) {
     if (t.state === "vár") t.state = "aktív";
     wlog(t, `${side(t.dir)} ${k ? "DCA" + k : "belépő"} teljesült ${f3(l.p)}`);
   };
-  const setTp = (t, p, why, b) => { if (t.tp && t.tp.p === p) return; t.tp = { p, why }; t.tps = [t.tp]; t.tpLog.push({ t: b.t, p, why }); };
+  // a végső cél (TP2 – az ablak saját FVG-je, DCA után átlagár + ½ ATR); a TP1 ezt nem írja felül
+  const setTp = (t, p, why, b) => { if (t.tp2 && t.tp2.p === p && t.tp === t.tp2) return; t.tp2 = t.tp = { p, why }; t.tp1 = null; t.tps = [t.tp]; t.shares = [1]; t.tpLog.push({ t: b.t, p, why }); };
+  // v2.7: TP1 = a legközelebbi MÁSIK ablak-FVG (TLO/TNY/NYAM/TPM) az átlagár és az eredeti cél között → 60 % zár, a maradék
+  // pozitív stoppal fut tovább az eredeti célig (TP2). DCA (ha az ár nem ér el a TP1-ig) után a régi szabály: egyben zár.
+  const TP1_SHARE = 0.6;
+  const tp1For = t => {
+    const d = t.dir, a = t.avg ?? t.legs[0].p, tp2 = t.tp2.p; let best = null;
+    for (const k of TARGET) {
+      if (k === t.target) continue;
+      const L = lv[k]; if (!L || !L.fvg || L.t < t.day - 12 * 3600000) continue;
+      const x = tpFor(d, k, L);
+      if (d * (x.p - a) >= 0.1 * (t.atr || 0.4) && d * (tp2 - x.p) > 2 * tick && (!best || d * (x.p - best.p) < 0)) best = { p: x.p, why: x.why, k };
+    }
+    return best;
+  };
+  const refreshTp1 = (t, b) => {
+    if (t.ext || t.tp1Hit || t.noTp1 || !t.tp2) return;
+    const x = tp1For(t);
+    if ((x && x.p) === (t.tp1 && t.tp1.p)) return;
+    t.tp1 = x; t.tps = x ? [x, t.tp2] : [t.tp2]; t.shares = x ? [TP1_SHARE, 1 - TP1_SHARE] : [1]; t.tp = x || t.tp2;
+    if (x) wlog(t, `${side(t.dir)} TP1 (60 %) → ${f3(x.p)} (${x.why}), TP2 marad ${f3(t.tp2.p)}`);
+  };
+  const closePart = (t, q, px, b, why, rate) => {
+    const fee = q * px * rate, pnl = t.dir * (px - t.avg) * q;
+    t.open -= q; t.fees += fee; t.realized += pnl; t.exits.push({ t: b.t, p: px, qty: q, why, pnl, fee });
+    real += pnl - fee; events.push({ t: b.t, acc: "SB", pnl: pnl - fee, trade: t.id, why: `SB ${side(t.dir)} ${why}` });
+    wlog(t, `${side(t.dir)} ${why} ${f3(px)}: ${pnl - fee >= 0 ? "+" : ""}${(pnl - fee).toFixed(2)} $`);
+    if (t.open <= 1e-9) { t.open = 0; t.state = "lezárva"; t.closeT = b.t; }
+  };
   // a cél: a nyitás FVG-jének belépő felőli széle, vagy – ha van – az FVG-n belüli, még ki nem töltött rés túlsó széle
   const tpFor = (dir, k, L) => {
     const [gb, gt] = L.fvg, edge = dir > 0 ? gb : gt, inner = [];
@@ -208,17 +239,25 @@ export function simulateSB(bars, cfg) {
         const f = flt.check(b.t, d, lines);
         if (f) { if (!t.fLog) { t.fLog = true; wlog(t, `${side(d)} belépő kivárva: ${f.why}`); } continue; }
       }
-      if (t.state === "vár" && t.L) { const x = tpFor(d, t.target, t.L); if (x.p !== t.tp.p) { setTp(t, x.p, x.why, b); wlog(t, `${side(d)} TP frissítve → ${f3(x.p)} (${x.why})`); } }
+      if (t.state === "vár" && t.L) { const x = tpFor(d, t.target, t.L); if (x.p !== t.tp2.p) { setTp(t, x.p, x.why, b); wlog(t, `${side(d)} TP frissítve → ${f3(x.p)} (${x.why})`); } }
       let filled = false;
-      while (t.filled < 4 && (d > 0 ? b.l <= t.legs[t.filled].p - tk : b.h >= t.legs[t.filled].p + tk)) { fill(t, t.filled, b); filled = true; }
+      while (!t.tp1Hit && t.filled < 4 && (d > 0 ? b.l <= t.legs[t.filled].p - tk : b.h >= t.legs[t.filled].p + tk)) { fill(t, t.filled, b); filled = true; }
       if (t.state !== "aktív") continue;
-      if (filled && t.filled >= 2) { const be = 0.5 * (t.atr || 0.4); setTp(t, t.avg + d * be, `DCA után: átlagár + ½ ATR (${f3(be)} $)`, b); wlog(t, `${side(d)} DCA után a TP → ${f3(t.tp.p)} (átlagár ${f3(t.avg)} + ½ ATR)`); }
-      if (t.lastFill !== b.t && d * (t.tp.p - t.avg) > 0 && (d > 0 ? b.h >= t.tp.p + tk : b.l <= t.tp.p - tk)) {
-        const px = t.tp.p, q = t.open, fee = q * px * MAKER, pnl = d * (px - t.avg) * q;
-        t.open = 0; t.fees += fee; t.realized += pnl; t.exits.push({ t: b.t, p: px, qty: q, why: "TP", pnl, fee });
-        t.state = "lezárva"; t.closeT = b.t; t.tpHit = [0];
-        wlog(t, `${side(d)} TP ${f3(px)}: ${pnl - fee >= 0 ? "+" : ""}${(pnl - fee).toFixed(2)} $`);
-        real += pnl - fee; events.push({ t: b.t, acc: "SB", pnl: pnl - fee, trade: t.id, why: `SB ${side(d)} TP` });
+      if (filled && t.filled >= 2) { const be = 0.5 * (t.atr || 0.4); t.noTp1 = true; setTp(t, t.avg + d * be, `DCA után: átlagár + ½ ATR (${f3(be)} $)`, b); wlog(t, `${side(d)} DCA után a TP → ${f3(t.tp.p)} (átlagár ${f3(t.avg)} + ½ ATR)`); }
+      refreshTp1(t, b);
+      if (t.lastFill === b.t) continue;
+      const hit = p => d > 0 ? b.h >= p + tk : b.l <= p - tk;
+      // a TP1 után: pozitív stop (az átlagár + a díjak), piaci zárás 2 tick csúszással
+      if (t.tp1Hit && (d > 0 ? b.l <= t.stop - tk : b.h >= t.stop + tk)) { closePart(t, t.open, t.stop - d * 2 * tk, b, "pozitív stop (TP1 után)", MAKER * 2.5); continue; }
+      if (t.tp1 && !t.tp1Hit && hit(t.tp1.p)) {
+        closePart(t, t.open * TP1_SHARE, t.tp1.p, b, `TP1 (60 %, ${t.tp1.k} FVG)`, MAKER);
+        t.tp1Hit = true; t.tpHit = [0]; t.tp = t.tp2;
+        t.stop = t.avg + d * (t.avg * MAKER * 3.5 + 2 * tick); t.stopT = b.t;
+        wlog(t, `${side(d)} a maradék pozitív stoppal (${f3(t.stop)}) fut a TP2-ig (${f3(t.tp2.p)})`);
+      }
+      if (t.state === "aktív" && d * (t.tp2.p - t.avg) > 0 && hit(t.tp2.p)) {
+        closePart(t, t.open, t.tp2.p, b, t.tp1Hit ? "TP2" : "TP", MAKER);
+        t.tpHit = t.tp1 ? [0, 1] : [0];
       }
     }
 
@@ -246,8 +285,7 @@ export function simulateSB(bars, cfg) {
       if (run) {
         act.placed[dir] = true;
         if (run.wkey !== act.key) {
-          if (run.state === "aktív" && run.filled < 2 && d0(run, tpP)) { setTp(run, tpP, why, b); act.log.push(`fut egy korábbi ${side(dir)} (átl. ${f3(run.avg)}) – TP → ${f3(tpP)}`); }
-          else act.log.push(`fut egy korábbi ${side(dir)} – marad a TP-je`);
+          act.log.push(`fut egy korábbi ${side(dir)} – a TP2-je marad; ennek az ablaknak az FVG-je TP1 lehet (60 %), ha közelebb van`);
         }
         continue;
       }

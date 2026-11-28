@@ -24,7 +24,7 @@ export const SWAN = 50;
 export const DEFAULT_BAL = 102000 / 6;   // 6 OKX-számla: Fő, Al1–Al4 (rács) és Al5 = SB (silver bullet + extrém izo) – 17 000 $ mindegyik
 export const ALL_ACC = [...ACC_NAMES, "SB"];
 // szabályverzió: minden szabályváltozásnál nő; az élő napló eseményei ezt is rögzítik
-export const RULES = { v: 2.6, date: "2026-11-28", reset: 6,
+export const RULES = { v: 2.7, date: "2026-11-28", reset: 7,
   note: "végleges felosztás: 6 OKX-számla, 17 000 $ mindegyik – Fő, Al1–Al4 rács (cross + izo kör, 3 DCA), Al5 = SB (silver bullet + extrém izo); a napló ezzel újraszámolva",
   changes: [
     { v: 1, note: "napló-indító: rács + SB (London/TNY/NY AM/NY PM), szűrők, C2, vészfék 20 %, tick-átütés, csúszás" },
@@ -37,7 +37,8 @@ export const RULES = { v: 2.6, date: "2026-11-28", reset: 6,
     { v: 2.3, note: "rács: a napközben felszabadult számla azonnal a lánc végére áll; a swing-maradékot tartó számla nem kap új rács-kereskedést (a várakozó lánc a többi számlával újraépül)" },
     { v: 2.4, note: "silver bullet: DCA legalább 1 × 15m ATR-re, csak vastag (n ≥ 6) vonalon; DCA után a TP átlagár + ½ ATR; lábak 1/1/1/2" },
     { v: 2.5, note: "új: RSI kereskedés (F változat) az Al4-en – 15m RSI 30/70 + J 15/85, előző 4h alj/tető áttörve, 4h RSI 35/65; cél az előző 1h; DCA 4h jel és napi alj/tető; végső kilépés 5 $-ral a 2. DCA után. A napló a v2.4-es SB-vel és az RSI-vel újraszámolva" },
-    { v: 2.6, note: "SB javítás: a belépő 0,1 ATR-rel a vonal előtt; ha az ablakban nincs 15m FVG, az ablak után a nyitás FVG-je a jel. A napló ezzel újraszámolva" }] };
+    { v: 2.6, note: "SB javítás: a belépő 0,1 ATR-rel a vonal előtt; ha az ablakban nincs 15m FVG, az ablak után a nyitás FVG-je a jel. A napló ezzel újraszámolva" },
+    { v: 2.7, note: "SB rész-TP: TP1 a legközelebbi másik ablak FVG-je (60 %), utána pozitív stop, a maradék az eredeti célig (TP2); ha a TP1 előtt DCA jön, a régi szabály (átlagár + ½ ATR, egyben). Ez váltja a korábbi ablakváltáskori TP-átírást. A napló ezzel újraszámolva" }] };
 // görbe [[t, érték]] → függvény: az utolsó t-ig ismert érték
 function curveAt(c) { return t => { let lo = 0, hi = c.length - 1, r = 0; while (lo <= hi) { const m = (lo + hi) >> 1; if (c[m][0] <= t) { r = c[m][1]; lo = m + 1; } else hi = m - 1; } return r; }; }
 
@@ -300,8 +301,8 @@ export class PlanManager {
       const w = !old && primary && !sb ? 3 : 2, base = sb ? "#9C27B0" : old ? COL.old : t.dir > 0 ? COL.long : COL.short;
       const rows = [];
       t.legs.forEach((l, i) => rows.push({ y: l.p, text: `${pre}${sd}${i ? "DCA" + i : "E"} ${f(l.p)}`, done: i < t.filled, width: i ? Math.max(1, w - 1) : w, style: i ? "dotted" : "solid" }));
-      if (t.tps) t.tps.forEach((x, i) => { if (t.shares[i]) rows.push({ y: x.p, text: sb ? `${sd}TP ${f(x.p)}` : `${pre}${sd}${i < 3 ? "TP" + (i + 1) : "SWING"} ${f(x.p)} · ${Math.round(t.shares[i] * 100)}%`, done: t.tpHit.includes(i), width: Math.max(1, w - 1), style: "dashed" }); });
-      if (t.stop != null) rows.push({ y: t.stop, text: `${pre}${sd}SL+ ${f(t.stop)}`, done: t.exits.some(e => e.why === "pozitív stop"), width: 1, style: "dashed", color: "#616161" });
+      if (t.tps) t.tps.forEach((x, i) => { if (t.shares[i]) rows.push({ y: x.p, text: sb ? `${sd}${t.tps.length > 1 ? "TP" + (i + 1) : "TP"} ${f(x.p)}${t.tps.length > 1 ? " · " + Math.round(t.shares[i] * 100) + "%" : ""}` : `${pre}${sd}${i < 3 ? "TP" + (i + 1) : "SWING"} ${f(x.p)} · ${Math.round(t.shares[i] * 100)}%`, done: t.tpHit.includes(i), width: Math.max(1, w - 1), style: "dashed" }); });
+      if (t.stop != null) rows.push({ y: t.stop, text: `${pre}${sd}SL+ ${f(t.stop)}`, done: t.exits.some(e => /^pozitív stop/.test(e.why)), width: 1, style: "dashed", color: "#616161" });
       if (open && t.open > 0) items.push({ type: "dot", t: Math.max(t.fills[0].t, t1), p: t.avg, r: 7, color: "#B8860B", fill: "#FFD700" });   // arany pötty: a futó pozíció átlagára (a látható szakaszon)
       if (open && t.open > 0) {                                     // pozíció-vonal, mint a TradingView papírkereskedésénél
         const u = t.dir * (last - t.avg) * t.open;
