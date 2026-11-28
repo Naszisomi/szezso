@@ -1,6 +1,8 @@
 // Adatfül (HYPE / BTC / BNB adatok): a napi tervek számlánként, az előző napok, az ICT-forgatókönyvek és
 // -értékelések, az indikátorok és a Gann-naptár – szövegesen, hogy a chart tiszta maradhasson.
 import { arrowPlans } from "./drawings.js";
+import { riskPerUnit } from "./grid.js";
+import { SWAN, DEFAULT_BAL } from "./plans.js";
 const fmtT = new Intl.DateTimeFormat("hu-HU", { timeZone: "Europe/Budapest", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const fmtD = new Intl.DateTimeFormat("hu-HU", { timeZone: "Europe/Budapest", month: "short", day: "numeric" });
 const STATE = { "vár": "vár", "aktív": "aktív", "részben": "részben zárva", "védett": "pozitív stoppal", "lezárva": "lezárva", "lejárt": "lejárt" };
@@ -32,12 +34,23 @@ export function renderData(el, key, inst, plans) {
   if (running.length) out.push(`<h3>Korábbi napokról még futó kereskedések</h3>` + tradeTable(running, f, sim, true));
   const prev = hist.filter(r => !today.includes(r));
   if (prev.length) {
-    out.push(`<h3>Előző napok</h3><table><tr><th>Nap</th><th>Irány</th><th>Alap entry</th><th>Kereskedések</th><th>Nettó eredmény</th></tr>`);
+    // a nem HYPE eszközök méretezés nélkül (1 egység = 1 coin) futnak: összevethetőség kedvéért % és 17 000 $-os számlára
+    // méretezve is (ugyanazzal a szabállyal, mint a HYPE: a teljes rács kibír egy SWAN-nyi – az árhoz mért – kedvezőtlen mozgást)
+    const hy = plans.data.get("HYPE"), hyP = hy && hy.bars.length ? hy.bars[hy.bars.length - 1].c : null, swRel = hyP ? SWAN / hyP : 0.8;
+    const bal = DEFAULT_BAL, cmp = sim && !sim.hype;
+    out.push(`<h3>Előző napok</h3>${cmp ? `<p class="muted">Méretezés nélkül: 1 egység = 1 ${esc(inst.short || key)}. A % az egységnyi eredmény a belépő árához mérve; a „${Math.round(bal).toLocaleString("hu-HU")} $-os számlán” oszlop a HYPE-éval azonos méretezéssel (a rács ${Math.round(swRel * 100)} %-os kedvezőtlen mozgást is kibír), kereskedésenként.</p>` : ""}` +
+      `<table><tr><th>Nap</th><th>Irány</th><th>Alap entry</th><th>Kereskedések</th><th>Nettó eredmény${cmp ? " (1 egység)" : ""}</th>${cmp ? `<th>%</th><th>${Math.round(bal).toLocaleString("hu-HU")} $-os számlán</th>` : ""}</tr>`);
     for (const r of prev) {
       const net = r.trades.reduce((s, t) => s + t.realized - t.fees, 0), cnt = {};
       for (const t of r.trades) cnt[t.state] = (cnt[t.state] || 0) + 1;
+      let extra = "";
+      if (cmp) {
+        const scaled = r.trades.reduce((s, t) => s + (t.realized - t.fees) * (t.legs ? bal / 1.1 / riskPerUnit(t.dir, t.legs, t.legs[0].p * swRel) : 0), 0);
+        const p0 = r.plan.entry.p;
+        extra = `<td>${p0 ? (net >= 0 ? "+" : "") + (net / p0 * 100).toFixed(2) + "%" : "–"}</td><td>${scaled >= 0 ? "+" : ""}${scaled.toFixed(2)} $</td>`;
+      }
       out.push(`<tr><td>${esc(r.day)}</td><td class="${r.plan.dir > 0 ? "up" : "dn"}">${r.plan.dir > 0 ? "LONG" : "SHORT"}</td><td>${f(r.plan.entry.p)}</td>` +
-        `<td>${Object.entries(cnt).map(([k, v]) => `${v} ${esc(STATE[k] || k)}`).join(", ")}</td><td>${money(net, sim)}</td></tr>`);
+        `<td>${Object.entries(cnt).map(([k, v]) => `${v} ${esc(STATE[k] || k)}`).join(", ")}</td><td>${money(net, sim)}</td>${extra}</tr>`);
     }
     out.push(`</table>`);
   }
