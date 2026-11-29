@@ -177,6 +177,13 @@ export function simulateSB(bars, cfg) {
       // izolált margin: ha a veszteség eléri a lekötött margint, a tőzsde likvidál (a valóságban ennél kicsit korábban, a fenntartási margin miatt)
       if (V.extLiq && t.state === "aktív" && d * ((d > 0 ? b.l : b.h) - t.avg) * t.open <= -t.margin) { extClose(t, t.avg - d * t.margin / t.open, b, "LIKVIDÁLVA (elfogyott az izolált margin)", TAKER_); continue; }
       if (filled || ((V.winTp || V.extWinTp) && t.state === "aktív")) extTp(t, lines, b);
+      if (V.extBE != null && t.lastFill !== b.t) {
+        // pozitív stop: amint a nyereség eléri a küszöböt (ATR15 többszöröse vagy V.extBEpct %), az átlagár + díjak szintjére; DCA után újraindul
+        const atrN = at15[i15.get(Math.floor(b.t / 900000) * 900000 - 900000)] || at15[at15.length - 1], trig = V.extBEpct ? V.extBEpct * t.avg : V.extBE * atrN;
+        if (t.be != null && b.t > t.beT && (d > 0 ? b.l <= t.be - tk : b.h >= t.be + tk)) { extClose(t, t.be - d * SLIP, b, "pozitív stop", TAKER_); continue; }
+        if (t.be == null && d * ((d > 0 ? b.h : b.l) - t.avg) >= trig) { t.be = t.avg * (1 + d * (MAKER + TAKER_)) + d * 2 * tick; t.beT = b.t; }
+      }
+      if (V.extBE != null && filled) t.be = null;
       if (filled && V.rescueSB && t.filled >= t.legs.length) t.tp = { p: t.avg * (1 + d * 0.0006), why: "mentőöv (minden láb kitelt)" };
       if (!V.extNoTp && t.lastFill !== b.t && (d > 0 ? b.h >= t.tp.p + tk : b.l <= t.tp.p - tk)) { extClose(t, t.tp.p, b, "TP (vastag vonal)", MAKER); continue; }
       // kísérlet: plusz DCA erősebb jelre – ha minden láb kitelt, és a 15m záráskor erősebb extrém jel jön (alapból 15m RSI < 20,
@@ -201,7 +208,8 @@ export function simulateSB(bars, cfg) {
     const dir = r15[k15] < X.r15 && (X.r1h == null || r1 < X.r1h) && J15[k15] < X.j ? 1 : r15[k15] > 100 - X.r15 && (X.r1h == null || r1 > 100 - X.r1h) && J15[k15] > 100 - X.j ? -1 : 0;
     const same = dir ? liveExt().filter(t => t.dir === dir) : [];
     if (!dir || same.length >= (V.extMax || 1) || b.t < extCool[dir]) return;
-    if (dir < 0 && V.extNoShort) return;                                                  // kísérlet: csak long
+    if (dir < 0 && V.extNoShort) return;
+    if (V.noExt) return;                                                  // kísérlet: csak long
     if ((V.trend || V.extTrend) && cfg.trend && cfg.trend(b.t) === -dir) return;          // trendszűrő: trend ellen nincs új belépő
     const atr = at15[k15], c = b.c, gpz = cfg.gpz ? cfg.gpz(b.t) : [];
     // 2. extrém kereskedés ugyanabba az irányba (kísérlet): csak ha az első már fut, és az ár legalább V.extGap ATR-rel az átlagára után van
@@ -285,8 +293,14 @@ export function simulateSB(bars, cfg) {
       if (filled && V.rescueSB && t.filled >= 4) setTp(t, t.avg * (1 + d * 0.0006), "mentőöv (minden láb kitelt)", b);
       refreshTp1(t, b);
       if (V.hardStop && d * (b.c - t.avg) * t.open < -V.hardStop * (cfg.bal || 17000)) { closePart(t, t.open, b.c - d * 2 * tk, b, `vészkijárat (−${Math.round(V.hardStop * 100)} %)`, TAKER_); continue; }
+      if (V.sbBE != null && filled) t.be = null;                       // DCA után az új átlagárhoz kell újra elérnie
       if (t.lastFill === b.t) continue;
       const hit = p => d > 0 ? b.h >= p + tk : b.l <= p - tk;
+      if (V.sbBE != null) {
+        if (t.be != null && b.t > t.beT && (d > 0 ? b.l <= t.be - tk : b.h >= t.be + tk)) { closePart(t, t.open, t.be - d * 2 * tk, b, "pozitív stop", TAKER_); continue; }
+        if (t.be == null && d * ((d > 0 ? b.h : b.l) - t.avg) >= V.sbBE * atr[i]) { t.be = t.avg + d * (t.avg * (MAKER + TAKER_) + 2 * tick); t.beT = b.t; wlog(t, `${side(d)} pozitív stop → ${f3(t.be)}`); }
+      }
+      if (V.sbNoRunner && t.tp1 && !t.tp1Hit && hit(t.tp1.p)) { closePart(t, t.open, t.tp1.p, b, `TP (${t.tp1.k} FVG, egyben – nincs swing)`, MAKER); continue; }
       // a TP1 után: pozitív stop (az átlagár + a díjak), piaci zárás 2 tick csúszással
       if (t.tp1Hit && (d > 0 ? b.l <= t.stop - tk : b.h >= t.stop + tk)) { closePart(t, t.open, t.stop - d * 2 * tk, b, "pozitív stop (TP1 után)", TAKER_); continue; }
       if (t.tp1 && !t.tp1Hit && hit(t.tp1.p)) {
@@ -302,10 +316,10 @@ export function simulateSB(bars, cfg) {
     }
 
     // kísérlet: az SB kereskedések cross marginon – ha a számla tőkéje elfogy, mind likvidálódik, és több SB nem nyílik
-    if (V.sbLiq && !sbDead) {
-      const op = trades.filter(t => !t.ext && t.state === "aktív" && t.open > 0);
+    if ((V.sbLiq || V.extCross) && !sbDead) {
+      const op = trades.filter(t => (V.extCross || !t.ext) && t.state === "aktív" && t.open > 0);
       if (op.length && (cfg.bal || 17000) + real + op.reduce((x, t) => x + t.dir * ((t.dir > 0 ? b.l : b.h) - t.avg) * t.open, 0) <= 0.01 * (cfg.bal || 17000)) {
-        for (const t of op) closePart(t, t.open, t.dir > 0 ? b.l : b.h, b, "LIKVIDÁLVA (a számla tőkéje elfogyott)", TAKER_);
+        for (const t of op) if (t.ext) extClose(t, t.dir > 0 ? b.l : b.h, b, "LIKVIDÁLVA (cross: a számla tőkéje elfogyott)", TAKER_); else closePart(t, t.open, t.dir > 0 ? b.l : b.h, b, "LIKVIDÁLVA (a számla tőkéje elfogyott)", TAKER_);
         for (const t of trades) if (!t.ext && t.state === "vár") { t.state = "lejárt"; t.closeT = b.t; }
         sbDead = true;
       }
