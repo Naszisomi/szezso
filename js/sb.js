@@ -33,13 +33,15 @@ import { rsi, kdj } from "./engine/osc.js";
 
 const V0 = {};
 const EXT_SIG = { r15: 25, r1h: 40, j: 10 };     // v2.9 (lazítva, az 55 napon mérve): 15m RSI < 25, 1h RSI < 40, 15m J < 10 (long; a short a tükre: > 75, > 60, > 90)
-const MAKER = 0.0002, ASIA = 20 * 60, SB_UNITS = [1, 1, 1, 2];   // v2.4: az SB lábai 1/1/1/2 egység (a rácson marad az 1/1/2/4)
+const MAKER0 = 0.0002, ASIA = 20 * 60, SB_UNITS = [1, 1, 1, 2];   // v2.4: az SB lábai 1/1/1/2 egység (a rácson marad az 1/1/2/4)
 const WINDOWS = [[180, 240], [510, 570], [600, 660], [840, 900]];                 // percek NY idő szerint
 const WNAME = ["London 09–10", "TNY 14:30–15:30", "NY AM 16–17", "NY PM 20–21"], TARGET = ["TLO", "TNY", "NYAM", "TPM"];
 const OPENS = [["TWO", 18 * 60, true], ["TDO", 0], ["TAO", 20 * 60 + 30], ["TLO", 2 * 60 + 30], ["TNY", 8 * 60 + 30], ["NYAM", 9 * 60 + 30], ["TPM", 14 * 60 + 30]];
 
 export function simulateSB(bars, cfg) {
-  const V = cfg.v || V0;                                  // kísérleti változatok (alapból mind ki)
+  const V = cfg.v || V0;
+  // díjak: alapból futures (limit 0,02 %, piaci 0,05 %); kísérlet: spot (V.maker / V.taker, pl. 0,08 % / 0,10 %)
+  const MAKER = V.maker ?? MAKER0, TAKER_ = V.taker ?? MAKER0 * 2.5;                                  // kísérleti változatok (alapból mind ki)
   const trades = [], events = [], logs = [], curve = [], halts = [];
   const START = (cfg.bal || 14571) + (cfg.extStart || 0);
   let real = 0, halted = false;
@@ -170,13 +172,23 @@ export function simulateSB(bars, cfg) {
       let filled = false;
       while (t.filled < t.legs.length && (d > 0 ? b.l <= t.legs[t.filled].p - tk : b.h >= t.legs[t.filled].p + tk)) { fill(t, t.filled, b); filled = true; }
       if (t.state !== "aktív") continue;
-      if (V.hardStop && t.state === "aktív" && d * (b.c - t.avg) * t.open < -V.hardStop * (cfg.bal || 17000)) { extClose(t, b.c - d * SLIP, b, `vészkijárat (−${Math.round(V.hardStop * 100)} %)`, MAKER * 2.5); continue; }
+      if (V.hardStop && t.state === "aktív" && d * (b.c - t.avg) * t.open < -V.hardStop * (cfg.bal || 17000)) { extClose(t, b.c - d * SLIP, b, `vészkijárat (−${Math.round(V.hardStop * 100)} %)`, TAKER_); continue; }
       if (filled || ((V.winTp || V.extWinTp) && t.state === "aktív")) extTp(t, lines, b);
       if (filled && V.rescueSB && t.filled >= t.legs.length) t.tp = { p: t.avg * (1 + d * 0.0006), why: "mentőöv (minden láb kitelt)" };
       if (!V.extNoTp && t.lastFill !== b.t && (d > 0 ? b.h >= t.tp.p + tk : b.l <= t.tp.p - tk)) { extClose(t, t.tp.p, b, "TP (vastag vonal)", MAKER); continue; }
+      // kísérlet: plusz DCA erősebb jelre – ha minden láb kitelt, és a 15m záráskor erősebb extrém jel jön (alapból 15m RSI < 20,
+      // 1h RSI < 30, J < 0; short a tükre), legalább V.extD3Gap ATR-rel az utolsó teljesülés után → még egy láb (V.extDca3 egység)
+      if (V.extDca3 && !t.dca3 && k15 != null && t.filled === t.legs.length && t.lastFill !== b.t) {
+        const S = { r15: 20, r1h: 30, j: 0, ...(V.extD3Sig || {}) }, h1 = Math.floor((b.t + 300000) / 3600000) * 3600000 - 3600000, q1 = i1h.get(h1);
+        const strong = q1 != null && (d > 0 ? r15[k15] < S.r15 && r1h[q1] < S.r1h && J15[k15] < S.j : r15[k15] > 100 - S.r15 && r1h[q1] > 100 - S.r1h && J15[k15] > 100 - S.j);
+        if (strong && d * (t.legs[t.legs.length - 1].p - b.c) >= (V.extD3Gap ?? 1) * at15[k15]) {
+          t.dca3 = true; t.legs.push({ p: b.c + d * SLIP, why: `DCA${t.legs.length} (erősebb jel: 15m RSI ${Math.round(r15[k15])}, J ${Math.round(J15[k15])})`, units: V.extDca3 });
+          fill(t, t.legs.length - 1, b, TAKER_); extTp(t, lines, b); continue;
+        }
+      }
       const xR = V.extExR ?? 70, xJ = V.extExJ ?? 100;                 // zárás RSI-KDJ jelre (alapból 70 / 100, short: 30 / 0)
       if (k15 != null && d * (b.c - t.avg) > 0 && (d > 0 ? r15[k15] >= xR && J15[k15] > xJ : r15[k15] <= 100 - xR && J15[k15] < 100 - xJ))
-        extClose(t, b.c - d * SLIP, b, `RSI ${Math.round(r15[k15])} / J ${Math.round(J15[k15])} megállította`, MAKER * 2.5);
+        extClose(t, b.c - d * SLIP, b, `RSI ${Math.round(r15[k15])} / J ${Math.round(J15[k15])} megállította`, TAKER_);
     }
     // új jel a 15m záráskor
     if (k15 == null || halted) return;
@@ -209,7 +221,7 @@ export function simulateSB(bars, cfg) {
       why: `15m RSI ${Math.round(r15[k15])}, 1h RSI ${Math.round(r1h[k1])}, J ${Math.round(J15[k15])}` };
     setTp(t, e + dir * EXT_MIN, "előzetes (átlagár + 1 $)", b);
     trades.push(t);
-    if (!(z && !inside)) { fill(t, 0, b, MAKER * 2.5); extTp(t, lines, b); }
+    if (!(z && !inside)) { fill(t, 0, b, TAKER_); extTp(t, lines, b); }
   }
 
   for (let i = 2; i < bars.length; i++) {
@@ -268,15 +280,15 @@ export function simulateSB(bars, cfg) {
       if (filled && t.filled >= 2) { const be = 0.5 * (t.atr || 0.4); t.noTp1 = true; setTp(t, t.avg + d * be, `DCA után: átlagár + ½ ATR (${f3(be)} $)`, b); wlog(t, `${side(d)} DCA után a TP → ${f3(t.tp.p)} (átlagár ${f3(t.avg)} + ½ ATR)`); }
       if (filled && V.rescueSB && t.filled >= 4) setTp(t, t.avg * (1 + d * 0.0006), "mentőöv (minden láb kitelt)", b);
       refreshTp1(t, b);
-      if (V.hardStop && d * (b.c - t.avg) * t.open < -V.hardStop * (cfg.bal || 17000)) { closePart(t, t.open, b.c - d * 2 * tk, b, `vészkijárat (−${Math.round(V.hardStop * 100)} %)`, MAKER * 2.5); continue; }
+      if (V.hardStop && d * (b.c - t.avg) * t.open < -V.hardStop * (cfg.bal || 17000)) { closePart(t, t.open, b.c - d * 2 * tk, b, `vészkijárat (−${Math.round(V.hardStop * 100)} %)`, TAKER_); continue; }
       if (t.lastFill === b.t) continue;
       const hit = p => d > 0 ? b.h >= p + tk : b.l <= p - tk;
       // a TP1 után: pozitív stop (az átlagár + a díjak), piaci zárás 2 tick csúszással
-      if (t.tp1Hit && (d > 0 ? b.l <= t.stop - tk : b.h >= t.stop + tk)) { closePart(t, t.open, t.stop - d * 2 * tk, b, "pozitív stop (TP1 után)", MAKER * 2.5); continue; }
+      if (t.tp1Hit && (d > 0 ? b.l <= t.stop - tk : b.h >= t.stop + tk)) { closePart(t, t.open, t.stop - d * 2 * tk, b, "pozitív stop (TP1 után)", TAKER_); continue; }
       if (t.tp1 && !t.tp1Hit && hit(t.tp1.p)) {
         closePart(t, t.open * TP1_SHARE, t.tp1.p, b, `TP1 (60 %, ${t.tp1.k} FVG)`, MAKER);
         t.tp1Hit = true; t.tpHit = [0]; t.tp = t.tp2;
-        t.stop = t.avg + d * (t.avg * MAKER * 3.5 + 2 * tick); t.stopT = b.t;
+        t.stop = t.avg + d * (t.avg * (MAKER + TAKER_) + 2 * tick); t.stopT = b.t;
         wlog(t, `${side(d)} a maradék pozitív stoppal (${f3(t.stop)}) fut a TP2-ig (${f3(t.tp2.p)})`);
       }
       if (t.state === "aktív" && d * (t.tp2.p - t.avg) > 0 && hit(t.tp2.p)) {
