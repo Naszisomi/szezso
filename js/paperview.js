@@ -4,7 +4,7 @@ import { ACC_NAMES } from "./grid.js";
 import { getPref, setPref } from "./store.js";
 import { DEFAULT_BAL, ALL_ACC, SWAN, RULES } from "./plans.js";
 import { updateJournal, journalView, loadJournal } from "./journal.js";
-import { binanceKlines } from "./hl.js";
+import { mexcFutures, mexcSpot, binanceFutures } from "./hl.js";
 
 const fmtT = new Intl.DateTimeFormat("hu-HU", { timeZone: "Europe/Budapest", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -51,7 +51,7 @@ export function renderPaper(el, plans, key, rerender) {
   const mg = t => t.iso && t.margin ? t.margin : t.avg * t.open / 10;      // izolált: a lekötött (kiegészített) margin
   const margin = open.reduce((s, t) => s + mg(t), 0);
   const o = [];
-  o.push(`<p style="float:right"><button data-export="1">⇩ Export (elemzéshez)</button> <button data-export-data="1" title="A gyertyák, tervek és beállítások – ezzel a valódi napokon tesztelhetők a szabályok">⇩ Adat export (teszthez)</button> <button data-export-long="1" title="A HYPE 5m/15m/1h/4h/napi gyertyái 365 napra visszamenőleg (amennyire az OKX-en van), közvetlenül az OKX-ről (kb. 5–8 perc). A tárolóhoz és a naplóhoz nem nyúl.">${longStatus || "⇩ Hosszú adat export (365 nap)"}</button> <button data-export-full="1" title="A HYPE teljes elérhető előzménye (legfeljebb 2 év): OKX X-Perp, előtte OKX HYPE-USDT spot, ha az is elfogy, a Binance nyilvános gyertyái. Két fájlba menti (régebbi év + utolsó 365 nap). Több percig tart.">${fullStatus || "⇩ Teljes előzmény export (max. 2 év)"}</button></p>`);
+  o.push(`<p style="float:right"><button data-export="1">⇩ Export (elemzéshez)</button> <button data-export-data="1" title="A gyertyák, tervek és beállítások – ezzel a valódi napokon tesztelhetők a szabályok">⇩ Adat export (teszthez)</button> <button data-export-long="1" title="A HYPE 5m/15m/1h/4h/napi gyertyái a HYPE indulásáig (2024. 11. 29.) visszamenőleg: OKX X-Perp, előtte OKX HYPE-USDT spot, előtte MEXC (futures, majd spot), végül Binance futures. Két fájlba menti (régebbi rész + utolsó 365 nap). 10–20 percig is tarthat. A tárolóhoz és a naplóhoz nem nyúl.">${longStatus || "⇩ Hosszú adat export (teljes előzmény)"}</button></p>`);
   o.push(`<h2>Papírkereskedés – HYPE</h2>`);
   o.push(viewTabs(J ? "naplo" : OS ? view : "ujra"));
   o.push(`<p class="muted">Szabályverzió: v${RULES.v} (${RULES.date}). ${J ? `Napló indult: ${fmtT.format(jv.start)} (előtte a mostani szabályokkal újraszámolt múlt a kiinduló) – ami bekerült, nem számolódik újra.` : OS && KIND === "win" ? `<b>Nyertes stratégia</b> (a 180 napos teszt alapján: a legtöbb pénz úgy, hogy a számlát egyszer sem veszélyeztette): csak extrém izo, egy 102 000 $-os számlán, mindkét irányban irányonként 2 kereskedés (a 2. legalább 2 ATR-rel az első átlagára után), napi trendszűrő (20 napos EMA ellen nem nyit), korai zárás csak RSI ≥ 80 / J > 100 (short: ≤ 20 / < 0). Ha egy izolált pozíció vesztesége eléri a lekötött margint, likvidálódik (mint az OKX-en). <b>Figyelem:</b> az egy éves teszten (2025.12–2026.11) ez a stratégia 4 likvidációval kb. nullszaldós lett – a 180 napos eredmény nem bizonyult tartósnak. ${fmtT.format(sim.ossz.from)} – ${fmtT.format(sim.ossz.until)} a valódi OKX-gyertyákon, utána az élő adattal együtt fut. Az élő napló és a többi nézet a mostani (v${RULES.v}) szabályokkal megy tovább.`
@@ -136,8 +136,6 @@ export function renderPaper(el, plans, key, rerender) {
   if (ex) ex.onclick = () => exportAll(plans);
   const exl = el.querySelector("[data-export-long]");
   if (exl) exl.onclick = () => exportLong(plans);
-  const exf = el.querySelector("[data-export-full]");
-  if (exf) exf.onclick = () => exportLong(plans, 730);
   const exd = el.querySelector("[data-export-data]");
   if (exd) exd.onclick = () => exportData(plans);
   const sv = el.querySelector("[data-save]");
@@ -202,18 +200,16 @@ function exportData(plans) {
   download(out, "szezso-tesztadat");
 }
 // hosszú visszaméréshez: 180 nap gyertyái közvetlenül az OKX-ről (100-asával, a kéréskorlát alatt), csak exportra
-let longBusy = false, longStatus = "", fullStatus = "";
+let longBusy = false, longStatus = "";
 const SPOT_ID = "HYPE-USDT", TFMS = { "5m": 300000, "15m": 900000, "1h": 3600000, "4h": 14400000, "1D": 86400000 };
 // a fül közben újrarajzolódhat: a felirat a modulban él, és mindig az aktuális gombra kerül
-let sayMode = 365;
 const say = t => {
-  if (sayMode > 365) { fullStatus = t; const b = document.querySelector("[data-export-full]"); if (b) b.textContent = t || "⇩ Teljes előzmény export (max. 2 év)"; return; }
-  longStatus = t; const b = document.querySelector("[data-export-long]"); if (b) b.textContent = t || "⇩ Hosszú adat export (365 nap)";
+  longStatus = t; const b = document.querySelector("[data-export-long]"); if (b) b.textContent = t || "⇩ Hosszú adat export (teljes előzmény)";
 };
-export async function exportLong(plans, DAYS = 365) {
+export async function exportLong(plans) {
   if (longBusy) return;
-  longBusy = true; sayMode = DAYS;
-  const key = "HYPE", inst = plans.insts[key], from = Date.now() - DAYS * 86400000;
+  longBusy = true;
+  const key = "HYPE", inst = plans.insts[key], LAUNCH = Date.UTC(2024, 10, 29), from = LAUNCH, DAYS = Math.ceil((Date.now() - LAUNCH) / 86400000);
   const tfs = [["5m", "bars5"], ["15m", "bars15"], ["1h", "bars1h"], ["4h", "bars4h"], ["1D", "daily"]], got = {}, info = {};
   try {
     for (const [tf, name] of tfs) {
@@ -248,12 +244,15 @@ export async function exportLong(plans, DAYS = 365) {
         const pre = sp.filter(b => b.t < first && b.t >= from - 86400000).map(b => ({ ...b, v: b.v * vs, src: "spot" }));
         bars = [...pre, ...bars];
         spot = { instId: SPOT_ID, n: pre.length, first: pre.length ? new Date(pre[0].t).toISOString() : null, until: new Date(first).toISOString(), overlap: ov.length, avgDiffPct: diff == null ? null : +diff.toFixed(4), volScale: +vs.toFixed(6) };
-        // ha a spot előzmény is rövidebb, a még régebbi részt a Binance nyilvános HYPEUSDT gyertyáiból pótoljuk (ha van)
-        if (DAYS > 365 && bars.length && bars[0].t > from + 86400000) {
-          say(`Letöltés: ${tf} Binance…`);
-          const bn = (await binanceKlines("HYPEUSDT", tf, from - 86400000, bars[0].t - 1)).filter(b => b.t < bars[0].t);
-          if (bn.length) { bars = [...bn.map(b => ({ ...b, src: "binance" })), ...bars]; spot.binance = { n: bn.length, first: new Date(bn[0].t).toISOString() }; }
-          else spot.binance = { n: 0 };
+        // ha a spot előzmény is rövidebb: a még régebbi részt sorban a MEXC futures, a MEXC spot és a Binance futures gyertyáiból pótoljuk
+        spot.older = [];
+        for (const [name, fn] of [["MEXC futures", mexcFutures], ["MEXC spot", mexcSpot], ["Binance futures", binanceFutures]]) {
+          if (!bars.length || bars[0].t <= from + 86400000) break;
+          try {
+            const got2 = await fn(tf, from, bars[0].t, say);
+            if (got2.length) { bars = [...got2.map(b => ({ ...b, src: name })), ...bars]; spot.older.push({ src: name, n: got2.length, first: new Date(got2[0].t).toISOString() }); }
+            else spot.older.push({ src: name, n: 0 });
+          } catch (e) { spot.older.push({ src: name, n: 0, error: String(e.message || e) }); }
         }
       }
       got[name] = bars.filter(b => b.t >= from - 86400000);
@@ -262,7 +261,7 @@ export async function exportLong(plans, DAYS = 365) {
     const out = { exported: new Date().toISOString(), app: "szezso", kind: DAYS > 365 ? "testdata-full" : "testdata-long", days: DAYS, info, rules: RULES, balances: plans.balances(),
       prefs: { remMode: getPref("paper.remMode", "a") }, instruments: { [key]: { inst, days: plans.store(key).days, ...got,
         drawings: (() => { try { return JSON.parse(localStorage.getItem("szezso.draw." + key)) || []; } catch { return []; } })(), journal: loadJournal(key) } } };
-    if (DAYS > 365) {
+    if (true) {
       // két fájl: a régebbi rész és az utolsó 365 nap (a feltöltési méretkorlát miatt)
       const cut = Date.now() - 365 * 86400000, part = (lo, hi) => { const I = out.instruments[key], o2 = { ...out, part: lo < cut ? "régebbi" : "utolsó 365 nap", instruments: { [key]: { ...I } } };
         for (const [, name] of tfs) o2.instruments[key][name] = (I[name] || []).filter(b => b.t >= lo - 86400000 && b.t < hi); return o2; };

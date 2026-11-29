@@ -33,6 +33,58 @@ const DAY = 86400000;
 // a teljes előzmény exporthoz: nagy lapszámmal (5m-en 2 év ≈ 210 lap)
 export const binanceKlines = (symbol, tf, start, end) => binance(symbol, tf, start, end, 400);
 
+// ── régi HYPE-előzmény más tőzsdékről (a hosszú exporthoz): mindegyik a [start, end) szakaszt adja, időrendben ──
+const TFMS_X = { "5m": 300000, "15m": 900000, "1h": 3600000, "4h": 14400000, "1D": 86400000 };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+// MEXC határidős (HYPE_USDT perp): contract.mexc.com, lapok legfeljebb 2000 gyertyával, másodpercben
+const MX_F = { "5m": "Min5", "15m": "Min15", "1h": "Min60", "4h": "Hour4", "1D": "Day1" };
+export async function mexcFutures(tf, start, end, say) {
+  const out = [], step = 1900 * TFMS_X[tf];
+  for (let a = start; a < end; a += step) {
+    const b = Math.min(end, a + step);
+    const r = await fetch(`https://contract.mexc.com/api/v1/contract/kline/HYPE_USDT?interval=${MX_F[tf]}&start=${Math.floor(a / 1000)}&end=${Math.floor(b / 1000)}`);
+    if (!r.ok) throw new Error("MEXC futures HTTP " + r.status);
+    const j = await r.json(), d = j && j.data;
+    if (d && d.time) for (let i = 0; i < d.time.length; i++) out.push({ t: d.time[i] * 1000, o: +d.open[i], h: +d.high[i], l: +d.low[i], c: +d.close[i], v: +d.vol[i] });
+    if (say) say(`MEXC futures ${tf} · ${new Date(b).toISOString().slice(0, 10)}…`);
+    await sleep(150);
+  }
+  return dedupe(out, start, end);
+}
+// MEXC spot (HYPEUSDT): api.mexc.com, Binance-szerű klines, 1000-es lapok
+const MX_S = { "5m": "5m", "15m": "15m", "1h": "60m", "4h": "4h", "1D": "1d" };
+export async function mexcSpot(tf, start, end, say) {
+  const out = []; let a = start;
+  for (let k = 0; k < 400 && a < end; k++) {
+    const r = await fetch(`https://api.mexc.com/api/v3/klines?symbol=HYPEUSDT&interval=${MX_S[tf]}&startTime=${a}&endTime=${end}&limit=1000`);
+    if (!r.ok) throw new Error("MEXC spot HTTP " + r.status);
+    const d = await r.json();
+    if (!Array.isArray(d) || !d.length) { a += 1000 * TFMS_X[tf]; continue; }   // üres szakasz: továbblépünk
+    for (const x of d) out.push({ t: +x[0], o: +x[1], h: +x[2], l: +x[3], c: +x[4], v: +x[5] });
+    a = +d[d.length - 1][0] + TFMS_X[tf];
+    if (say) say(`MEXC spot ${tf} · ${new Date(a).toISOString().slice(0, 10)}…`);
+    await sleep(120);
+  }
+  return dedupe(out, start, end);
+}
+// Binance határidős (HYPEUSDT perp, 2025-05-30-tól): fapi.binance.com
+const BN_F = { "5m": "5m", "15m": "15m", "1h": "1h", "4h": "4h", "1D": "1d" };
+export async function binanceFutures(tf, start, end, say) {
+  const out = []; let a = start;
+  for (let k = 0; k < 400 && a < end; k++) {
+    const r = await fetch(`https://fapi.binance.com/fapi/v1/klines?symbol=HYPEUSDT&interval=${BN_F[tf]}&startTime=${a}&endTime=${end}&limit=1500`);
+    if (!r.ok) throw new Error("Binance futures HTTP " + r.status);
+    const d = await r.json();
+    if (!Array.isArray(d) || !d.length) break;
+    for (const x of d) out.push({ t: +x[0], o: +x[1], h: +x[2], l: +x[3], c: +x[4], v: +x[5] });
+    a = +d[d.length - 1][0] + TFMS_X[tf];
+    if (say) say(`Binance futures ${tf} · ${new Date(a).toISOString().slice(0, 10)}…`);
+    await sleep(120);
+  }
+  return dedupe(out, start, end);
+}
+function dedupe(arr, start, end) { const m = new Map(); for (const b of arr) if (b.t >= start && b.t < end && b.h > 0) m.set(b.t, b); return [...m.values()].sort((x, y) => x.t - y.t); }
+
 async function snapshot(coin, interval, startTime, endTime) {
   if (coin.startsWith("BINANCE:")) return binance(coin.slice(8), interval, startTime, endTime);
   const r = await fetch(INFO, {
