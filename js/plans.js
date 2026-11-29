@@ -12,6 +12,9 @@ import { rsi } from "./engine/osc.js";
 import { simulate, ACC_NAMES } from "./grid.js";
 import { simulateSB } from "./sb.js";
 import { wyckoff } from "./engine/wyckoff.js";
+import { supertrend } from "./engine/st.js";
+import { premiumDiscount } from "./engine/struct2.js";
+import { orderBlocks } from "./engine/struct.js";
 import { loadDrawings } from "./drawings.js";
 import { updateJournal } from "./journal.js";
 import { saveCandles, getPref } from "./store.js";
@@ -43,7 +46,7 @@ export const WIN_V = { noGrid: 1, noSB: 1, noRSI: 1, extTrend: 20, extExR: 80, e
 // az összimulációban is a valóság szerint: a cross számlák (rács, SB) és az izolált extrém izo is likvidálódhat
 export const REAL_V = { gridLiq: 1, sbLiq: 1, extLiq: 1 };
 export const WIN_BAL = { Fő: 0, Al1: 0, Al2: 0, Al3: 0, Al4: 0, SB: 102000 };
-export const RULES = { v: 3.3, date: "2026-11-29", reset: 13,
+export const RULES = { v: 4.0, date: "2026-11-29", reset: 14,
   note: "végleges felosztás: 6 OKX-számla, 17 000 $ mindegyik – Fő, Al1–Al4 rács (cross + izo kör, 3 DCA), Al5 = SB (silver bullet + extrém izo); a napló ezzel újraszámolva",
   changes: [
     { v: 1, note: "napló-indító: rács + SB (London/TNY/NY AM/NY PM), szűrők, C2, vészfék 20 %, tick-átütés, csúszás" },
@@ -63,7 +66,8 @@ export const RULES = { v: 3.3, date: "2026-11-29", reset: 13,
     { v: 3.0, note: "SB javítás (Zsófi): 1-1-2-4 láb, DCA-k legalább 3 $-ra; méret: ha minden láb kitelt és még 3 $-t megy, a veszteség ≤ az SB-számla 5 %-a; nincs short Wyckoff-akkumulációban / long disztribúcióban, és a rajzolt nyíllal szemben sem; nincs futtatott maradék (egy TP); pozitív stop ½ ATR (min. 0,3 $) nyereségtől; az ablak után a TP a közelebbi mai vagy tegnapi ablak-FVG; a napló a kezdetétől ezzel újraszámolva" },
     { v: 3.1, note: "SB EMA20-őr: nincs short, ha a napi zárás a napi EMA20 fölött van (a 18 hónapos teszten a két beragadt shortot megfogta); a napló a kezdetétől ezzel újraszámolva" },
     { v: 3.2, note: "nincs swing sehol: a rácsban az egyedül futó és a legtávolabbi kereskedés sem swing (TP1-nél egyben, több kereskedésnél 60/25/15 %), mindegyik pozitív stopot kap; az extrém izo is pozitív stopot kap ½ ATR (min. 0,3 $) nyereségtől; a napló a kezdetétől ezzel újraszámolva" },
-    { v: 3.3, note: "az RSI-kereskedés (Al4) kikerült; a pozitív stop valóban pozitív: az átlagár + 2 × piaci díj + csúszás + 0,1 $ (rács, SB, extrém izo); a napló a kezdetétől ezzel újraszámolva" }] };
+    { v: 3.3, note: "az RSI-kereskedés (Al4) kikerült; a pozitív stop valóban pozitív: az átlagár + 2 × piaci díj + csúszás + 0,1 $ (rács, SB, extrém izo); a napló a kezdetétől ezzel újraszámolva" },
+    { v: 4.0, note: "új felosztás (18 hónapos teszt): a régi rács és az extrém izo kikerült; Fő + Al1–Al4 = SB-rács (körkörösen, számlánként irányonként 2 kör, kör-kockázat 25 %); SB-számla = biztos belépők: SB nagy mozgás után és 4h gapzárás (1h supertrend + PD egyirányú), DCA 1d/4h order blokkon ≥ 4 $, TP ≥ 1 $ szint, a teljes pozíció ≤ 170 000 $; a napló a kezdetétől ezzel újraszámolva" }] };
 // görbe [[t, érték]] → függvény: az utolsó t-ig ismert érték
 function curveAt(c) { return t => { let lo = 0, hi = c.length - 1, r = 0; while (lo <= hi) { const m = (lo + hi) >> 1; if (c[m][0] <= t) { r = c[m][1]; lo = m + 1; } else hi = m - 1; } return r; }; }
 
@@ -283,13 +287,27 @@ export class PlanManager {
     // napi EMA20 (lezárt napi gyertyákból) a short-őrhöz
     const DYc = (d.daily || []).filter(b => b.done !== false), e20 = []; { let v = DYc.length ? DYc[0].c : 0; for (const b of DYc) { v = b.c * 2 / 21 + v * 19 / 21; e20.push(v); } }
     const dailyAt = t => { let lo = 0, hi = DYc.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (DYc[m].t + 86400000 <= t) { k = m; lo = m + 1; } else hi = m - 1; } return k >= 25 ? { c: DYc[k].c, e20: e20[k], e20p: e20[k - 5] } : null; };
-    const sbRun = hype && d.bars5 && days[0] ? extEq => simulateSB(d.bars5.filter(b => b.t >= days[0].T), { v: V, sb3: RULES.v >= 3, bePlus: RULES.v >= 3.3 ? 0.1 : null, extBE: RULES.v >= 3.2 ? 0.5 : null, sbGuard: RULES.v >= 3.1 ? 'ema' : null, wyAt, arrowDir, dailyAt, trend, filter, tick, sized: true, bal: bal.SB * X, swan: SWAN, extStart: ACC_NAMES.reduce((s, a) => s + bal[a], 0), extEq, bars1h: d.bars,
+    // v4.0: a „biztos” belépők jelzői – 1h supertrend és PD (óránként), nagy mozgás (3 nap ≥ 1,5 napi ATR a belépő ellen), 1d/4h order blokkok
+    const V4 = RULES.v >= 4, stC = new Map(), h1At = t => { let lo = 0, hi = H1.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (H1[m].t + 3600000 <= t) { k = m; lo = m + 1; } else hi = m - 1; } return k; };
+    const engAt = t => { const h = Math.floor(t / 3600000); if (stC.has(h)) return stC.get(h); const k = h1At(t); let r = null;
+      if (k >= 200) { const sl = H1.slice(Math.max(0, k - 1499), k + 1).map(b => ({ ...b, done: true })); try { const st = supertrend(sl), pd = premiumDiscount(sl); r = { st: st ? st.trend : 0, pd: pd && pd.sr ? (pd.sr.premium ? -1 : 1) : 0 }; } catch { r = null; } }
+      stC.set(h, r); return r; };
+    const aD = []; { let v = 0; for (let k = 0; k < DYc.length; k++) { const x = DYc[k], p = DYc[k - 1] || x, tr = Math.max(x.h - x.l, Math.abs(x.h - p.c), Math.abs(x.l - p.c)); v = k < 14 ? (v * k + tr) / (k + 1) : (v * 13 + tr) / 14; aD.push(v); } }
+    const bigAt = (t, dir) => { let lo = 0, hi = DYc.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (DYc[m].t + 86400000 <= t) { k = m; lo = m + 1; } else hi = m - 1; } return k >= 15 && dir * (DYc[k].c - DYc[k - 3].c) < -1.5 * aD[k]; };
+    const obC = new Map(), B4c = (d.bars4 || []).filter(b => b.done !== false);
+    const obAt = (t, dir) => { const key = Math.floor(t / 14400000); let o = obC.get(key);
+      if (!o) { const f4 = B4c.filter(b => b.t + 14400000 <= t).slice(-1000).map(b => ({ ...b, done: true })), d1 = DYc.filter(b => b.t + 86400000 <= t).map(b => ({ ...b, done: true }));
+        const a = f4.length > 210 ? orderBlocks(f4) : { bulls: [], bears: [] }, c = d1.length > 210 ? orderBlocks(d1) : { bulls: [], bears: [] };
+        o = { 1: [...a.bulls, ...c.bulls].map(x => x.top), [-1]: [...a.bears, ...c.bears].map(x => x.bot) }; obC.set(key, o); }
+      return o[dir] || []; };
+    const v4cfg = V4 ? { sbAccs: ACC_NAMES.slice(0, 5), safeAcc: "SB", sbRisk: 0.25, subBal: a => bal[a] * X, bigAt, obAt, stAt: t => { const r = engAt(t); return r ? r.st : 0; }, pdAt: t => { const r = engAt(t); return r ? r.pd : 0; }, bars4h: d.bars4 } : {};
+    const sbRun = hype && d.bars5 && days[0] ? extEq => simulateSB(d.bars5.filter(b => b.t >= days[0].T), { ...v4cfg, v: V4 ? { noExt: 1, ...V } : V, sb3: RULES.v >= 3, bePlus: RULES.v >= 3.3 ? 0.1 : null, extBE: RULES.v >= 3.2 ? 0.5 : null, sbGuard: RULES.v >= 3.1 ? 'ema' : null, wyAt, arrowDir, dailyAt, trend, filter, tick, sized: true, bal: bal.SB * X, swan: SWAN, extStart: ACC_NAMES.reduce((s, a) => s + bal[a], 0), extEq, bars1h: d.bars,
       // vastag egyezésvonalak a silver bullet belépőjéhez: az adott nap tervéből (15m, 1h, 4h)
       gpz: t => { const day = days.filter(x => x.T <= t).pop() || days[0]; return (day.long && day.long.cand && day.long.cand.gpz) || (day.short && day.short.cand && day.short.cand.gpz) || []; },
       cfLines: t => { const day = days.filter(x => x.T <= t).pop() || days[0]; return ["long", "short"].flatMap(k => day[k] && day[k].cand ? ["m15", "h1", "h4"].flatMap(f => (day[k].cand[f] && day[k].cand[f].cf) || []) : []).filter(g => g.n >= 5); } }) : null;
     // vészfék a teljes fiókra (rács + SB): az SB előzetes görbéje a rácsnak, a rács görbéje az SB-nek
     const sb0 = sbRun ? sbRun(null) : null;
-    const sim = simulate(V.noGrid ? [] : days, bars, { ...gridCfg, extStart: hype ? bal.SB : 0, extEq: sb0 ? curveAt(sb0.curve) : null }, Date.now());
+    const sim = simulate((V.noGrid ?? RULES.v >= 4) ? [] : days, bars, { ...gridCfg, extStart: hype ? bal.SB : 0, extEq: sb0 ? curveAt(sb0.curve) : null }, Date.now());
     sim.days = days; sim.key = key; sim.hype = hype; sim.rules = RULES;
     if (sbRun) sim.sb = sbRun(curveAt(sim.curve));
     // RSI kereskedés: mindig a legalsó rácsnak fenntartott számlán (Al4); a vészfék itt is megállítja az új belépőt
