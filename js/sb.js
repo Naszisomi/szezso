@@ -31,6 +31,7 @@ import { unitFor } from "./grid.js";
 import { makeFilter, to15 } from "./filters.js";
 import { rsi, kdj } from "./engine/osc.js";
 
+const V0 = {};
 const EXT_SIG = { r15: 25, r1h: 40, j: 10 };     // v2.9 (lazítva, az 55 napon mérve): 15m RSI < 25, 1h RSI < 40, 15m J < 10 (long; a short a tükre: > 75, > 60, > 90)
 const MAKER = 0.0002, ASIA = 20 * 60, SB_UNITS = [1, 1, 1, 2];   // v2.4: az SB lábai 1/1/1/2 egység (a rácson marad az 1/1/2/4)
 const WINDOWS = [[180, 240], [510, 570], [600, 660], [840, 900]];                 // percek NY idő szerint
@@ -38,6 +39,7 @@ const WNAME = ["London 09–10", "TNY 14:30–15:30", "NY AM 16–17", "NY PM 20
 const OPENS = [["TWO", 18 * 60, true], ["TDO", 0], ["TAO", 20 * 60 + 30], ["TLO", 2 * 60 + 30], ["TNY", 8 * 60 + 30], ["NYAM", 9 * 60 + 30], ["TPM", 14 * 60 + 30]];
 
 export function simulateSB(bars, cfg) {
+  const V = cfg.v || V0;                                  // kísérleti változatok (alapból mind ki)
   const trades = [], events = [], logs = [], curve = [], halts = [];
   const START = (cfg.bal || 14571) + (cfg.extStart || 0);
   let real = 0, halted = false;
@@ -137,7 +139,18 @@ export function simulateSB(bars, cfg) {
   const i15 = new Map(b15.map((x, k) => [x.t, k])), i1h = new Map(b1h.map((x, k) => [x.t, k]));
   const EXT_CAP = cfg.extCap ?? 0.10, EXT_SWAN = cfg.extSwan ?? 20, EXT_MIN = cfg.extMin ?? 1, SLIP = 2 * tk;
   let extCool = { 1: 0, [-1]: 0 };
+  const winTp = [];                                    // [t, long cél, short cél]: az aktuális ablak FVG-je (a TP-hez, kísérlet)
+  const curWinTp = d => { const w = win || lastWin; if (!w) return null; const L = lv[TARGET[w.idx]]; return L && L.fvg && L.t >= w.t - 12 * 3600000 ? tpFor(d, TARGET[w.idx], L) : null; };
   const extTp = (t, lines, b) => {
+    if (V.winTp || V.extWinTp) {
+      // TP: a legközelebbi az átlagártól legalább EXT_MIN-re: vastag egyezésvonal vagy az aktuális ablak FVG-je
+      const d = t.dir, cs = lines.map(g => ({ p: g.p - d * 2 * tick, why: `EGYEZÉS ${g.n}` }));
+      const w = curWinTp(d); if (w) cs.push({ p: w.p, why: `ablak-FVG (${w.why})` });
+      const c = cs.filter(x => d * (x.p - t.avg) >= EXT_MIN).sort((x, y) => d * (x.p - y.p))[0];
+      if (c) { if (!t.tp || c.p !== t.tp.p) setTp(t, c.p, c.why + " – a legközelebbi az átlagártól", b); }
+      else if (!t.tp) setTp(t, t.avg + d * EXT_MIN, `átlagár + ${EXT_MIN} $`, b);
+      return;
+    }
     const d = t.dir, c = lines.filter(g => d * (g.p - d * 2 * tick - t.avg) >= EXT_MIN).sort((x, y) => d * (x.p - y.p))[0];
     const p = c ? c.p - d * 2 * tick : t.avg + d * EXT_MIN, why = c ? `EGYEZÉS ${c.n} – legközelebbi vastag vonal az átlagártól (${f3(t.avg)})` : `átlagár + ${EXT_MIN} $`;
     setTp(t, p, why, b);
@@ -157,9 +170,12 @@ export function simulateSB(bars, cfg) {
       let filled = false;
       while (t.filled < t.legs.length && (d > 0 ? b.l <= t.legs[t.filled].p - tk : b.h >= t.legs[t.filled].p + tk)) { fill(t, t.filled, b); filled = true; }
       if (t.state !== "aktív") continue;
-      if (filled) extTp(t, lines, b);
-      if (t.lastFill !== b.t && (d > 0 ? b.h >= t.tp.p + tk : b.l <= t.tp.p - tk)) { extClose(t, t.tp.p, b, "TP (vastag vonal)", MAKER); continue; }
-      if (k15 != null && d * (b.c - t.avg) > 0 && (d > 0 ? r15[k15] >= 70 && J15[k15] > 100 : r15[k15] <= 30 && J15[k15] < 0))
+      if (V.hardStop && t.state === "aktív" && d * (b.c - t.avg) * t.open < -V.hardStop * (cfg.bal || 17000)) { extClose(t, b.c - d * SLIP, b, `vészkijárat (−${Math.round(V.hardStop * 100)} %)`, MAKER * 2.5); continue; }
+      if (filled || ((V.winTp || V.extWinTp) && t.state === "aktív")) extTp(t, lines, b);
+      if (filled && V.rescueSB && t.filled >= t.legs.length) t.tp = { p: t.avg * (1 + d * 0.0006), why: "mentőöv (minden láb kitelt)" };
+      if (!V.extNoTp && t.lastFill !== b.t && (d > 0 ? b.h >= t.tp.p + tk : b.l <= t.tp.p - tk)) { extClose(t, t.tp.p, b, "TP (vastag vonal)", MAKER); continue; }
+      const xR = V.extExR ?? 70, xJ = V.extExJ ?? 100;                 // zárás RSI-KDJ jelre (alapból 70 / 100, short: 30 / 0)
+      if (k15 != null && d * (b.c - t.avg) > 0 && (d > 0 ? r15[k15] >= xR && J15[k15] > xJ : r15[k15] <= 100 - xR && J15[k15] < 100 - xJ))
         extClose(t, b.c - d * SLIP, b, `RSI ${Math.round(r15[k15])} / J ${Math.round(J15[k15])} megállította`, MAKER * 2.5);
     }
     // új jel a 15m záráskor
@@ -168,8 +184,12 @@ export function simulateSB(bars, cfg) {
     if (k1 == null) return;
     const X = { ...EXT_SIG, ...(cfg.extSig || {}) }, r1 = X.r1h == null ? 50 : r1h[k1];
     const dir = r15[k15] < X.r15 && (X.r1h == null || r1 < X.r1h) && J15[k15] < X.j ? 1 : r15[k15] > 100 - X.r15 && (X.r1h == null || r1 > 100 - X.r1h) && J15[k15] > 100 - X.j ? -1 : 0;
-    if (!dir || liveExt().some(t => t.dir === dir) || b.t < extCool[dir]) return;
+    const same = dir ? liveExt().filter(t => t.dir === dir) : [];
+    if (!dir || same.length >= (V.extMax || 1) || b.t < extCool[dir]) return;
+    if ((V.trend || V.extTrend) && cfg.trend && cfg.trend(b.t) === -dir) return;          // trendszűrő: trend ellen nincs új belépő
     const atr = at15[k15], c = b.c, gpz = cfg.gpz ? cfg.gpz(b.t) : [];
+    // 2. extrém kereskedés ugyanabba az irányba (kísérlet): csak ha az első már fut, és az ár legalább V.extGap ATR-rel az átlagára után van
+    if (same.length && !same.every(t => t.state === "aktív" && dir * (t.avg - c) >= (V.extGap ?? 1) * atr)) return;
     // friss 9–10/10-es golden pocket a mozgás irányában, 1 ATR-en belül (long: alatta, short: fölötte)
     const z = gpz.filter(g => dir > 0 ? g.upper <= c + tk && c - g.upper <= atr : g.lower >= c - tk && g.lower - c <= atr)
       .sort((x, y) => Math.abs((dir > 0 ? x.upper : x.lower) - c) - Math.abs((dir > 0 ? y.upper : y.lower) - c))[0];
@@ -246,7 +266,9 @@ export function simulateSB(bars, cfg) {
       while (!t.tp1Hit && t.filled < 4 && (d > 0 ? b.l <= t.legs[t.filled].p - tk : b.h >= t.legs[t.filled].p + tk)) { fill(t, t.filled, b); filled = true; }
       if (t.state !== "aktív") continue;
       if (filled && t.filled >= 2) { const be = 0.5 * (t.atr || 0.4); t.noTp1 = true; setTp(t, t.avg + d * be, `DCA után: átlagár + ½ ATR (${f3(be)} $)`, b); wlog(t, `${side(d)} DCA után a TP → ${f3(t.tp.p)} (átlagár ${f3(t.avg)} + ½ ATR)`); }
+      if (filled && V.rescueSB && t.filled >= 4) setTp(t, t.avg * (1 + d * 0.0006), "mentőöv (minden láb kitelt)", b);
       refreshTp1(t, b);
+      if (V.hardStop && d * (b.c - t.avg) * t.open < -V.hardStop * (cfg.bal || 17000)) { closePart(t, t.open, b.c - d * 2 * tk, b, `vészkijárat (−${Math.round(V.hardStop * 100)} %)`, MAKER * 2.5); continue; }
       if (t.lastFill === b.t) continue;
       const hit = p => d > 0 ? b.h >= p + tk : b.l <= p - tk;
       // a TP1 után: pozitív stop (az átlagár + a díjak), piaci zárás 2 tick csúszással
@@ -263,6 +285,7 @@ export function simulateSB(bars, cfg) {
       }
     }
 
+    if (V.winTp || V.extWinTp || V.rsiWinTp) { const a = curWinTp(1), z = curWinTp(-1); if (a || z) winTp.push([b.t, a ? a.p : null, z ? z.p : null]); }
     extStep(i, b, lines);
 
     // megbízások: az FVG után mindkét irányba, a cél (az ablak nyitóvonala) két oldalán
@@ -291,6 +314,8 @@ export function simulateSB(bars, cfg) {
         }
         continue;
       }
+      if (V.noSB) continue;
+      if (V.trend && cfg.trend && cfg.trend(b.t) === -dir) continue;
       // az FVG túloldalán (short: fölötte, long: alatta) a legvastagabb vonal, az ártól ≤ 2,5 ATR-re
       const c = lines.filter(g => -dir * (g.p - edge) >= 0.5 * atr[i] && -dir * (g.p - b.c) > 2 * tick && Math.abs(g.p - b.c) <= 2.5 * atr[i])
         .sort((x, y) => (y.n - x.n) || Math.abs(x.p - b.c) - Math.abs(y.p - b.c))[0];
@@ -318,5 +343,5 @@ export function simulateSB(bars, cfg) {
   const windows = logs.map(w => ({ t: w.t, window: WNAME[w.idx], log: w.log }));
   // az extrém jel mostani állása (a Papír fül „Extrém izo” nézetéhez)
   const extNow = b15.length > 1 && b1h.length > 1 ? { r15: r15[b15.length - 2], r1h: r1h[b1h.length - 2], j15: J15[b15.length - 2], t15: b15[b15.length - 2].t } : null;
-  return { trades, events, last, windows, curve, halts, extNow };
+  return { trades, events, last, windows, curve, halts, extNow, winTp };
 }

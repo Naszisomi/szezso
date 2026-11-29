@@ -37,7 +37,15 @@ export function simulateRSI(b15, b1h, b4h, daily, cfg) {
     const h = T.h1, d = T.dir, k = Math.min(T.filled, 3) - 1;
     let p = d > 0 ? [h.h, (h.h + h.l) / 2, h.l][k] : [h.l, (h.h + h.l) / 2, h.h][k];
     if (d * (p - T.avg) < 0.1) p = T.avg + d * 0.1;
-    const why = ["az előző 1h teteje/alja", "az előző 1h közepe", "az előző 1h alja/teteje"][k];
+    let why = ["az előző 1h teteje/alja", "az előző 1h közepe", "az előző 1h alja/teteje"][k];
+    if (cfg.v && (cfg.v.winTp || cfg.v.rsiWinTp) && T.x) {
+      // kísérlet: a TP a legközelebbi az átlagártól legalább 0,3 $-ra – az eddigi cél, vastag egyezésvonal vagy az ablak FVG-je
+      const cs = [{ p, why }, ...(cfg.cfLines ? cfg.cfLines(T.x) : []).map(g => ({ p: g.p - d * 2 * tk, why: `EGYEZÉS ${g.n}` }))];
+      const w = cfg.winAt ? cfg.winAt(T.x, d) : null; if (w != null) cs.push({ p: w, why: "ablak-FVG" });
+      const c = cs.filter(x => d * (x.p - T.avg) >= 0.3).sort((a, b) => d * (a.p - b.p))[0];
+      if (c) { p = c.p; why = c.why; }
+    }
+    if (cfg.v && cfg.v.rescueRSI && T.filled >= 3) { const r = T.avg * (1 + d * 0.0006); if (d * (p - r) > 0) { p = r; why = "mentőöv (minden láb kitelt)"; } }
     T.tp = { p, why }; T.tps = [T.tp];
   };
   for (let i = 30; i < b15.length; i++) {
@@ -46,6 +54,7 @@ export function simulateRSI(b15, b1h, b4h, daily, cfg) {
     for (const d of [1, -1]) {
       const T = cur[d];
       if (!T) continue;
+      if (cfg.v && (cfg.v.winTp || cfg.v.rsiWinTp)) { T.x = x.t; tpOf(T); }
       if (T.filled === 1) {
         const k = lastClosed(b4h, tC, 4 * H);
         if (k > 0 && R4[k] != null && (d > 0 ? R4[k] < 30 && J4[k] < 15 : R4[k] > 70 && J4[k] > 85) && d * (T.legs[0].p - x.c) > 0) {
@@ -60,12 +69,18 @@ export function simulateRSI(b15, b1h, b4h, daily, cfg) {
         }
       }
       if (T.filled === 3 && d * (T.legs[2].p - (d > 0 ? x.l : x.h)) >= STOPX) { close(T, T.legs[2].p - d * STOPX - d * slip, x.t, `végső kilépés (${STOPX} $ a 2. DCA után)`, TAKER); cur[d] = null; continue; }
-      if (T.lastFill !== x.t && (d > 0 ? x.h >= T.tp.p + tk : x.l <= T.tp.p - tk)) { close(T, T.tp.p, x.t, `TP (${T.tp.why})`, MAKER); cur[d] = null; }
+      if (T.lastFill !== x.t && (d > 0 ? x.h >= T.tp.p + tk : x.l <= T.tp.p - tk)) { close(T, T.tp.p, x.t, `TP (${T.tp.why})`, MAKER); cur[d] = null; continue; }
+      // kísérlet: zárás RSI-KDJ jelre a 15m záráskor, ha nyereségben van (long: RSI ≥ R és J > J0; short a tükre)
+      const V = cfg.v || {};
+      if (V.rsiExR && R15[i] != null && d * (x.c - T.avg) > 0 && (d > 0 ? R15[i] >= V.rsiExR && J15[i] > (V.rsiExJ ?? 100) : R15[i] <= 100 - V.rsiExR && J15[i] < 100 - (V.rsiExJ ?? 100))) {
+        close(T, x.c - d * slip, x.t, `RSI ${Math.round(R15[i])} / J ${Math.round(J15[i])} jelre`, TAKER); cur[d] = null;
+      }
     }
     // új jel a 15m záráskor
     if (x.t < from || R15[i] == null) continue;
     for (const d of [1, -1]) {
       if (cur[d] || cfg.halted && cfg.halted(x.t)) continue;
+      if (cfg.v && cfg.v.trend && cfg.trend && cfg.trend(x.t) === -d) continue;
       if (!(d > 0 ? R15[i] < 30 && J15[i] < 15 : R15[i] > 70 && J15[i] > 85)) continue;
       const k4 = lastClosed(b4h, tC, 4 * H);
       if (k4 < 0 || R4[k4] == null) continue;
@@ -81,7 +96,7 @@ export function simulateRSI(b15, b1h, b4h, daily, cfg) {
       if (unit <= 0) continue;
       const T = { id: ++id, acc, kind: "rsi", window: "RSI", dir: d, day: x.t, from: x.t, legs: [{ p: e, why: `entry (15m RSI ${Math.round(R15[i])}, J ${Math.round(J15[i])}, 4h RSI ${Math.round(R4[k4])})`, units: UN[0] }],
         unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "aktív", role: "rsi", fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], h1 };
-      fill(T, e, UN[0], x.t, "entry", TAKER); tpOf(T);
+      T.x = x.t; fill(T, e, UN[0], x.t, "entry", TAKER); tpOf(T);
       trades.push(T); cur[d] = T;
     }
   }

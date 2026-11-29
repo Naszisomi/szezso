@@ -16,14 +16,14 @@ export function renderPaper(el, plans, key, rerender) {
   const live = plans.sim(key), bal = plans.balances(), f = x => (+x).toFixed(3);
   if (!live) { el.innerHTML = `<p class="muted">Adatok betöltése…</p>`; return; }
   // összimuláció: az 55 napos visszamérés + az élő adat (külön számolva, a mostani szabályokkal)
-  const OS = view === "ossz";
+  const OS = view === "ossz" || view === "nyertes", KIND = view === "nyertes" ? "win" : "ossz";
   let sim = live;
   if (OS) {
-    sim = plans.simOssz(key);
+    sim = plans.simOssz(key, KIND);
     if (!sim) {
-      el.innerHTML = `<h2>Papírkereskedés – HYPE</h2>${viewTabs("ossz")}<p class="muted">Összimuláció számolása (55 nap + élő)… néhány másodperc.</p>`;
+      el.innerHTML = `<h2>Papírkereskedés – HYPE</h2>${viewTabs(view)}<p class="muted">${KIND === "win" ? "A nyertes stratégia" : "Az összimuláció"} számolása (180 nap + élő)… néhány másodperc.</p>`;
       bindViews(el, rerender);
-      plans.prepOssz(key).then(() => rerender()).catch(e => { el.insertAdjacentHTML("beforeend", `<p class="dn">Hiba: ${String(e.message || e)}</p>`); });
+      plans.prepOssz(key, KIND).then(() => rerender()).catch(e => { el.insertAdjacentHTML("beforeend", `<p class="dn">Hiba: ${String(e.message || e)}</p>`); });
       return;
     }
   }
@@ -35,7 +35,7 @@ export function renderPaper(el, plans, key, rerender) {
   const gT = J ? jv.trades.filter(t => t.acc !== "SB" && !isRsi(t)) : sim.trades, sT = J ? jv.trades.filter(t => t.acc === "SB") : sbs.trades;
   const gE = J ? jv.events.filter(e => e.acc !== "SB" && !rsiE(e)) : sim.events, sE = J ? jv.events.filter(e => e.acc === "SB") : sbs.events;
   const rT = J ? jv.trades.filter(isRsi) : rss.trades, rE = J ? jv.events.filter(rsiE) : rss.events;
-  const B = J ? { ...bal, ...jv.startBal } : bal;
+  const B = J ? { ...bal, ...jv.startBal } : (OS && sim.balUsed) || bal;
   const isExt = t => !!t.ext || t.window === "Extrém izo";
   const extE = e => /^Extrém izo/.test(e.why || "");
   const src = rsiM ? { trades: rT, events: rE } : ext ? { trades: sT.filter(isExt), events: sE.filter(extE) } : sb ? { trades: sT.filter(t => !isExt(t)), events: sE.filter(e => !extE(e)) } : all ? { trades: [...gT, ...rT, ...sT], events: [...gE, ...rE, ...sE].sort((a, b) => a.t - b.t) } : { trades: gT, events: gE };
@@ -50,10 +50,11 @@ export function renderPaper(el, plans, key, rerender) {
   const mg = t => t.iso && t.margin ? t.margin : t.avg * t.open / 10;      // izolált: a lekötött (kiegészített) margin
   const margin = open.reduce((s, t) => s + mg(t), 0);
   const o = [];
-  o.push(`<p style="float:right"><button data-export="1">⇩ Export (elemzéshez)</button> <button data-export-data="1" title="A gyertyák, tervek és beállítások – ezzel a valódi napokon tesztelhetők a szabályok">⇩ Adat export (teszthez)</button> <button data-export-long="1" title="A HYPE 5m/15m/1h/4h/napi gyertyái 180 napra visszamenőleg, közvetlenül az OKX-ről (kb. 1–2 perc). A tárolóhoz és a naplóhoz nem nyúl.">${longStatus || "⇩ Hosszú adat export (180 nap)"}</button></p>`);
+  o.push(`<p style="float:right"><button data-export="1">⇩ Export (elemzéshez)</button> <button data-export-data="1" title="A gyertyák, tervek és beállítások – ezzel a valódi napokon tesztelhetők a szabályok">⇩ Adat export (teszthez)</button> <button data-export-long="1" title="A HYPE 5m/15m/1h/4h/napi gyertyái 365 napra visszamenőleg (amennyire az OKX-en van), közvetlenül az OKX-ről (kb. 5–8 perc). A tárolóhoz és a naplóhoz nem nyúl.">${longStatus || "⇩ Hosszú adat export (365 nap)"}</button></p>`);
   o.push(`<h2>Papírkereskedés – HYPE</h2>`);
-  o.push(viewTabs(J ? "naplo" : OS ? "ossz" : "ujra"));
-  o.push(`<p class="muted">Szabályverzió: v${RULES.v} (${RULES.date}). ${J ? `Napló indult: ${fmtT.format(jv.start)} (előtte a mostani szabályokkal újraszámolt múlt a kiinduló) – ami bekerült, nem számolódik újra.` : OS ? `Összimuláció: az 55 napos visszamérés (${fmtT.format(sim.ossz.from)} – ${fmtT.format(sim.ossz.until)}: a napi tervek úgy, ahogy a tablet elkészítette volna őket) és utána az élő adat, a mostani szabályokkal végigjátszva; a számlák a beállított kezdőegyenlegről indulnak (alapból ${DEFAULT_BAL.toLocaleString("hu-HU")} $). Ez az összkép, ami innentől az élővel együtt fut. Megjegyzés: ${esc(sim.ossz.synth)} – ott az SB és az extrém izo teljesülései becsültek.` : `A mostani szabályokkal újrajátszva ${sim.days[0] ? fmtT.format(sim.days[0].T) : "–"} óta (szebb, mint a valóság).`}</p>`);
+  o.push(viewTabs(J ? "naplo" : OS ? view : "ujra"));
+  o.push(`<p class="muted">Szabályverzió: v${RULES.v} (${RULES.date}). ${J ? `Napló indult: ${fmtT.format(jv.start)} (előtte a mostani szabályokkal újraszámolt múlt a kiinduló) – ami bekerült, nem számolódik újra.` : OS && KIND === "win" ? `<b>Nyertes stratégia</b> (a 180 napos teszt alapján: a legtöbb pénz úgy, hogy a számlát egyszer sem veszélyeztette): csak extrém izo, egy 102 000 $-os számlán, mindkét irányban irányonként 2 kereskedés (a 2. legalább 2 ATR-rel az első átlagára után), napi trendszűrő (20 napos EMA ellen nem nyit), korai zárás csak RSI ≥ 80 / J > 100 (short: ≤ 20 / < 0). ${fmtT.format(sim.ossz.from)} – ${fmtT.format(sim.ossz.until)} a valódi OKX-gyertyákon, utána az élő adattal együtt fut. Az élő napló és a többi nézet a mostani (v${RULES.v}) szabályokkal megy tovább.`
+    : OS ? `Összimuláció: a 180 napos visszamérés (${fmtT.format(sim.ossz.from)} – ${fmtT.format(sim.ossz.until)}: valódi OKX-gyertyák, a napi tervek úgy, ahogy a tablet elkészítette volna őket) és utána az élő adat, a mostani szabályokkal végigjátszva; a számlák a beállított kezdőegyenlegről indulnak (alapból ${DEFAULT_BAL.toLocaleString("hu-HU")} $). Ez az összkép, ami innentől az élővel együtt fut.${sim.ossz.synth ? ` Megjegyzés: ${esc(sim.ossz.synth)}.` : ""}` : `A mostani szabályokkal újrajátszva ${sim.days[0] ? fmtT.format(sim.days[0].T) : "–"} óta (szebb, mint a valóság).`}</p>`);
   if (haltOn) o.push(`<p style="background:#FFEBEE;color:#B71C1C;padding:6px 10px;border-radius:6px"><b>VÉSZFÉK:</b> a fiók saját tőkéje 20 %-nál többet esett – új belépő nincs, csak a meglévők kezelése.</p>`);
   // a rács és a silver bullet külön: így a rácsos kereskedés statisztikája tiszta marad
   o.push(`<div class="ptabs"><button data-mode="all" class="${all ? "on" : ""}">Összesen (rács + SB)</button><button data-mode="grid" class="${mode === "grid" ? "on" : ""}">Rács (cross)</button><button data-mode="sb" class="${sb && !ext ? "on" : ""}">Silver bullet (SB számla)</button><button data-mode="ext" class="${ext ? "on" : ""}">Extrém izo (SB számla)</button><button data-mode="rsi" class="${rsiM ? "on" : ""}">RSI (${ACC_NAMES[ACC_NAMES.length - 1]})</button></div>`);
@@ -145,7 +146,7 @@ export function renderPaper(el, plans, key, rerender) {
   };
 }
 
-const viewTabs = v => `<div class="ptabs"><button data-view="naplo" class="${v === "naplo" ? "on" : ""}">Élő napló</button><button data-view="ujra" class="${v === "ujra" ? "on" : ""}">Újraszámolt (szabályteszt)</button><button data-view="ossz" class="${v === "ossz" ? "on" : ""}">Összimuláció (55 nap + élő)</button></div>`;
+const viewTabs = v => `<div class="ptabs"><button data-view="naplo" class="${v === "naplo" ? "on" : ""}">Élő napló</button><button data-view="ujra" class="${v === "ujra" ? "on" : ""}">Újraszámolt (szabályteszt)</button><button data-view="ossz" class="${v === "ossz" ? "on" : ""}">Összimuláció (180 nap + élő)</button><button data-view="nyertes" class="${v === "nyertes" ? "on" : ""}">Nyertes: csak extrém izo 2-2 (180 nap + élő)</button></div>`;
 function bindViews(el, rerender) { el.querySelectorAll("[data-view]").forEach(b => b.onclick = () => { view = b.dataset.view; rerender(); }); }
 const side = t => `<span class="${t.dir > 0 ? "up" : "dn"}">${t.dir > 0 ? "Long" : "Short"}</span>`;
 const roleTxt = t => ({ full: "egyben TP1", split: "50/30/20", swing: "swing" }[t.role] || "–");
@@ -200,11 +201,11 @@ function exportData(plans) {
 // hosszú visszaméréshez: 180 nap gyertyái közvetlenül az OKX-ről (100-asával, a kéréskorlát alatt), csak exportra
 let longBusy = false, longStatus = "";
 // a fül közben újrarajzolódhat: a felirat a modulban él, és mindig az aktuális gombra kerül
-const say = t => { longStatus = t; const b = document.querySelector("[data-export-long]"); if (b) b.textContent = t || "⇩ Hosszú adat export (180 nap)"; };
+const say = t => { longStatus = t; const b = document.querySelector("[data-export-long]"); if (b) b.textContent = t || "⇩ Hosszú adat export (365 nap)"; };
 export async function exportLong(plans) {
   if (longBusy) return;
   longBusy = true;
-  const key = "HYPE", inst = plans.insts[key], DAYS = 180, from = Date.now() - DAYS * 86400000;
+  const key = "HYPE", inst = plans.insts[key], DAYS = 365, from = Date.now() - DAYS * 86400000;
   const tfs = [["5m", "bars5"], ["15m", "bars15"], ["1h", "bars1h"], ["4h", "bars4h"], ["1D", "daily"]], got = {}, info = {};
   try {
     for (const [tf, name] of tfs) {

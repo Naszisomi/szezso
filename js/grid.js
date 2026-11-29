@@ -137,13 +137,16 @@ export function unitFor(eq, d, legs, swan = 70) { return Math.floor(eq / 1.1 / r
 
 // 15m jelzések gyertyánként: RSI(14), EMA 50/100/200, fordulóminták (a záráshoz: bear = a long zárását segíti)
 function signals(bars) {
-  const n = bars.length, rsi = new Float64Array(n), ema = [50, 100, 200].map(() => new Float64Array(n));
+  const n = bars.length, rsi = new Float64Array(n), ema = [50, 100, 200].map(() => new Float64Array(n)), J = new Float64Array(n);
+  let K = 50, Dk = 50;
   let g = 0, l = 0;
   for (let i = 0; i < n; i++) {
     const ch = i ? bars[i].c - bars[i - 1].c : 0, up = Math.max(ch, 0), dn = Math.max(-ch, 0);
     if (i <= 14) { g += up / 14; l += dn / 14; } else { g = (g * 13 + up) / 14; l = (l * 13 + dn) / 14; }
     rsi[i] = i < 14 ? 50 : l === 0 ? 100 : 100 - 100 / (1 + g / l);
     [50, 100, 200].forEach((len, k) => { const a = 2 / (len + 1); ema[k][i] = i ? ema[k][i - 1] + a * (bars[i].c - ema[k][i - 1]) : bars[i].c; });
+    let hh = -Infinity, ll = Infinity; for (let k = Math.max(0, i - 8); k <= i; k++) { hh = Math.max(hh, bars[k].h); ll = Math.min(ll, bars[k].l); }
+    const rsv = hh > ll ? (bars[i].c - ll) / (hh - ll) * 100 : 50; K = (2 * K + rsv) / 3; Dk = (2 * Dk + K) / 3; J[i] = 3 * K - 2 * Dk;
   }
   const body = b => Math.abs(b.c - b.o), rng = b => b.h - b.l || 1e-9, up = b => b.c > b.o;
   const top = b => Math.max(b.o, b.c), bot = b => Math.min(b.o, b.c);
@@ -169,12 +172,15 @@ function signals(bars) {
     if (body(c) <= rng(c) * 0.1 && c.l <= lo) out.bull.push("doji az alján");
     pat[i] = out;
   }
-  return { rsi, ema, pat };
+  return { rsi, ema, pat, J };
 }
 
 // days: [{T, long, short, L?, rev?}] időrendben; bars: 15m gyertyák; cfg: {bal: {Fő: 17000…}, lo, hi, sized, minTp2, gap}
 export function simulate(days, bars, cfg, now) {
-  const trades = [], events = [], sig = signals(bars);
+  const trades = [], events = [], sig = signals(bars), V = cfg.v || {};      // V: kísérleti változatok (alapból mind ki)
+  const ACCS = V.gridAccs ? ACC_NAMES.slice(0, V.gridAccs) : ACC_NAMES;   // a rács számlái (kísérlet: kevesebb, ha más típus kap saját számlát)
+  const RESCUE = 0.0006;                                                   // mentőöv: átlagár + díjak (≈ nullszaldó, minimális haszon)
+  const rsiSig = (i, d, r, j) => d > 0 ? sig.rsi[i] < r && sig.J[i] < j : sig.rsi[i] > 100 - r && sig.J[i] > 100 - j;
   let id = 0;
   const byDir = { 1: [], [-1]: [] };                  // nyitott (vár / aktív / részben / védett) kereskedések irányonként
   const isOpen = t => t.state === "aktív" || t.state === "részben" || t.state === "védett";
@@ -258,17 +264,17 @@ export function simulate(days, bars, cfg, now) {
   };
   const placeIzo = (d, T) => {
     const p = curPlan[d];
-    if (halted || !p) return;
-    const al5 = byDir[d].find(t => t.kind !== "izo" && t.acc === ACC_NAMES[ACC_NAMES.length - 1] && isOpen(t));
+    if (halted || !p || V.noIzo) return;
+    const al5 = byDir[d].find(t => t.kind !== "izo" && t.acc === ACCS[ACCS.length - 1] && isOpen(t));
     if (!al5) return;
     const busy = new Set([...byDir[d].filter(t => t.kind === "izo").map(t => t.acc), ...swingAccs()]), gap = p.gap || 3;
-    const free = ACC_NAMES.filter(a => !busy.has(a));
+    const free = ACCS.filter(a => !busy.has(a));
     if (!free.length) return;
     // a létra folytatása: az Al5 belépője utáni szint (az Al5 DCA1-e), onnan mindig az előző DCA1-e
-    const ladder = positions({ ...p, entry: { p: al5.legs[1].p, why: "izo: az utolsó cross belépője utáni szint" } }, ACC_NAMES.length);
+    const ladder = positions({ ...p, entry: { p: al5.legs[1].p, why: "izo: az utolsó cross belépője utáni szint" } }, ACCS.length);
     const taken = byDir[d].filter(t => t.kind === "izo").map(t => t.legs[0].p);
     ladder.forEach((pos, k) => {
-      const acc = ACC_NAMES[k];
+      const acc = ACCS[k];
       if (busy.has(acc) || taken.some(x => Math.abs(x - pos.entry.p) < gap / 2)) return;
       const legs = [pos.entry, ...pos.dca].map((l, i) => ({ p: l.p, why: l.why, units: UNITS[i] }));
       const t = mkTrade(p, T, p.T || al5.day, false, acc, legs, "izo", (cfg.bal[acc] || 17000) + (accR[acc] || 0));
@@ -283,8 +289,17 @@ export function simulate(days, bars, cfg, now) {
     const d = p.dir, gap = p.gap || 3, open = byDir[d].filter(t => isOpen(t) && t.kind !== "izo");
     curPlan[d] = { ...p, T: dayT };
     const busy = new Set([...byDir[d].filter(t => t.kind !== "izo").map(t => t.acc), ...swingAccs()]);
-    const free = ACC_NAMES.filter(a => !busy.has(a));
+    const free = ACCS.filter(a => !busy.has(a));
     const occupied = x => open.some(t => Math.abs(t.legs[0].p - x) < gap);
+    if (V.ladder) {
+      // T2: a DCA is számlánként fut – a szintek sorban: 1. kör az entryk (Fő, Al1, …), 2. kör a DCA1-ek, 3. a DCA2-k, 4. a DCA3-ak
+      const lv = positions(p, 40).map(x => x.entry).filter(x => !occupied(x.p) && (beyond == null || d * (beyond - x.p) >= gap));
+      const m = free.length;
+      if (m && lv.length >= 4 * m) free.slice().forEach((acc, k) => {
+        const legs = [0, 1, 2, 3].map(j => ({ p: lv[k + j * m].p, why: j ? `DCA${j} (${j + 1}. kör)` : lv[k].why, units: UNITS[j] }));
+        mkTrade(p, T, dayT, revised, acc, legs, "cross", (cfg.bal[acc] || 17000) + (accR[acc] || 0)); free.shift();
+      });
+    } else
     for (const pos of positions(p)) {
       if (!free.length) break;
       if (occupied(pos.entry.p)) continue;
@@ -370,14 +385,38 @@ export function simulate(days, bars, cfg, now) {
         if (t.stop != null) continue;                    // pozitív stoppal védett kereskedés nem DCA-z
         // szűrő: új belépő nem teljesül, amíg friss volumendivergencia tiltja (RSI/KDJ felülírja) – a DCA-kat nem érinti
         if (t.state === "vár" && halted) continue;          // vészfék: új belépő nem teljesül
+        if (t.state === "vár" && V.trend && cfg.trend && cfg.trend(b.t) === -d) continue;   // trendszűrő: trend ellen nincs új belépő
         if (t.state === "vár" && cfg.filter && touch(b, d, t.legs[0].p)) {
           const lines = ["m15", "h1", "h4"].flatMap(k => (t.plan.cand && t.plan.cand[k] && t.plan.cand[k].cf) || []).filter(g => g.n >= 5);
           const f = cfg.filter.check(b.t, d, lines);
           if (f) { if (!t.fNote) t.fNote = { t: b.t, why: f.why }; continue; }
         }
-        while (t.filled < 4 && touch(b, d, t.legs[t.filled].p)) { fill(t, t.filled, b); ch = true; }
+        if (V.dcaOnlySig && t.filled >= 1 && t.state !== "vár") {
+          // T4b: DCA csak RSI-KDJ jelre (szint nélkül): jelepizódonként egy, legalább V.dcaMin $-ral az előző teljesülésen túl
+          const on = rsiSig(i, d, V.dcaR ?? 30, V.dcaJ ?? 10), prev = t.fills[t.fills.length - 1].p;
+          if (!on) t.sigEp = false;
+          else if (!t.sigEp && t.filled < 4 && t.lastFill !== b.t && d * (prev - b.c) >= (V.dcaMin ?? 1)) {
+            t.sigEp = true; t.legs[t.filled] = { ...t.legs[t.filled], p: b.c, why: "DCA RSI-KDJ jelre" }; fill(t, t.filled, b); ch = true;
+          }
+        } else if (V.dcaSig && t.filled >= 1) {
+          // T4: a DCA a szinten túl, 15m RSI-KDJ jelre teljesül (a gyertya záróárán)
+          while (t.filled < 4) {
+            const l = t.legs[t.filled];
+            if (touch(b, d, l.p)) t.armed = true;
+            if (!(t.armed && rsiSig(i, d, 30, 0) && d * (l.p - b.c) >= 0)) break;
+            t.legs[t.filled] = { ...l, p: b.c, why: (l.why || "") + " · RSI-KDJ jelre" }; t.armed = false; fill(t, t.filled, b); ch = true;
+          }
+        } else while (t.filled < 4 && touch(b, d, t.legs[t.filled].p)) { fill(t, t.filled, b); ch = true; }
+        // T3: kitelt rács (mind a 4 láb) + RSI-jel, legalább egy rácsköznyire a 4. láb után → egy 5. láb, a nyitott méret duplája
+        if (V.dca5 && t.filled === 4 && !t.extra && t.kind !== "izo" && rsiSig(i, d, 30, 15) && d * (t.legs[3].p - b.c) >= (t.plan.gap || 3)) {
+          const q = t.open; t.extra = true;
+          t.legs.push({ p: b.c, why: "DCA4 (RSI-jel, dupla)", units: q / t.unit });
+          t.qty += q; t.open += q; t.cost += q * b.c; t.avg = t.cost / t.qty; t.filled = 5; t.lastFill = b.t;
+          const fee = q * b.c * MAKER; t.fees += fee; t.fills.push({ t: b.t, p: b.c, qty: q, why: "DCA4 (RSI-jel)", fee });
+          ev({ t: b.t, acc: t.acc, pnl: -fee, trade: t.id, why: (t.dir > 0 ? "long " : "short ") + "DCA4 díj" }); ch = true;
+        }
       }
-      if (ch && byDir[d].some(t => t.kind !== "izo" && t.acc === ACC_NAMES[ACC_NAMES.length - 1] && t.lastFill === b.t && t.filled === 1)) placeIzo(d, b.t);   // az Al5 cross beindult → izo kör
+      if (ch && byDir[d].some(t => t.kind !== "izo" && t.acc === ACCS[ACCS.length - 1] && t.lastFill === b.t && t.filled === 1)) placeIzo(d, b.t);   // az Al5 cross beindult → izo kör
       if (ch) {
         for (const t of byDir[d]) if (t.lastFill === b.t && t.exits.length && t.stop == null) {   // maradék + DCA: új átlagár, új TP-k
           t.tps = tpSet(t.plan, t.avg, null, cfg.minTp2(t.avg, t.plan)); t.tpHit = []; t.shares = SHARES[t.role === "full" ? "full" : t.role || "split"];
@@ -387,7 +426,22 @@ export function simulate(days, bars, cfg, now) {
       let re = false;
       for (const t of byDir[d]) {
         if (!isOpen(t) || t.lastFill === b.t) continue;
+        // TP az átlagárhoz legközelebbi egyezésvonalon / tervszinten (DCA után): egyben zár
+        if (V.tpNear && t.filled >= 2) {
+          if (t.tpnFor !== t.lastFill) {
+            const p = t.plan, m = V.tpMin ?? 0.3;
+            const xs = [...["m15", "h1", "h4"].flatMap(k => (p.cand && p.cand[k] && p.cand[k].cf) || []).map(g => g.p), ...(p.cfNow || []).map(g => g.p), ...(p.levels || []).map(x => x.p)];
+            const c = xs.filter(x => d * (x - t.avg) >= m).sort((a, b2) => d * (a - b2))[0];
+            t.tpn = c ?? null; t.tpnFor = t.lastFill;
+          }
+          if (t.tpn != null && reach(b, d, t.tpn)) { exit(t, t.open, t.tpn, b.t, "TP: az átlagárhoz legközelebbi szint", MAKER); re = true; continue; }
+        }
+        // T1 mentőöv: ha mind a 4 láb kitelt, az első lehetőségnél egyben zár, minimális haszonnal
+        // vészkijárat (kísérlet): ha a kereskedés nem realizált vesztesége a számla V.hardStop-hányadát meghaladja, piacon zár
+        if (V.hardStop && t.dir * (b.c - t.avg) * t.open < -V.hardStop * (cfg.bal[t.acc] || 17000)) { exit(t, t.open, b.c, b.t, `vészkijárat (−${Math.round(V.hardStop * 100)} % a számlán)`, TAKER); re = true; continue; }
+        if (V.rescue && t.filled >= 4) { const px = t.avg * (1 + d * RESCUE); if (reach(b, d, px)) { exit(t, t.open, px, b.t, "mentőöv (minden láb kitelt)", MAKER); re = true; continue; } }
         for (let k = 0; k < 4; k++) {
+          if (V.swingKO && k === 3 && t.role === "swing") continue;       // T5: a swing-maradéknak nincs célja – ellentétes össz-TP üti ki
           if (!t.shares[k] || t.tpHit.includes(k) || !t.tps || !reach(b, d, t.tps[k].p)) continue;
           // a TP-k sorrendben teljesülnek
           if (t.shares.slice(0, k).some((s, j) => s && !t.tpHit.includes(j))) break;
@@ -395,8 +449,10 @@ export function simulate(days, bars, cfg, now) {
           const lastTp = !t.shares.slice(k + 1).some(x => x);
           exit(t, lastTp ? t.open : t.qty * t.shares[k], t.tps[k].p, b.t, "TP" + (k + 1), MAKER);
           if (t.state === "lezárva") break;
-          if (t.role !== "swing" && t.stop == null) { t.stop = t.avg * (1 + d * (MAKER + TAKER)); t.stopT = b.t; t.state = "részben"; }
+          if ((t.role !== "swing" || V.swingKO) && t.stop == null) { t.stop = t.avg * (1 + d * (MAKER + TAKER)); t.stopT = b.t; t.state = "részben"; }
           else if (t.state === "aktív") t.state = "részben";
+          // T5: ha egy kereskedés a teljes TP-jével zárt, a szemközti swing-maradékok (pozitív stoppal) piacon zárnak
+          if (V.swingKO && t.state === "lezárva") for (const s of byDir[-d]) if (isOpen(s) && s.role === "swing" && s.exits.length && s.stop != null && -d * (b.c - s.avg) > 0) exit(s, s.open, b.c, b.t, "kiütve (szemközti össz-TP)", TAKER);
         }
         // jelzésre zárás a gyertya záróárán: a soron következő TP-részlet
         if (isOpen(t) && t.tps && d * (b.c - t.avg) >= cfg.minTp2(t.avg, t.plan) / 2) {
