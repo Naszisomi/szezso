@@ -139,7 +139,7 @@ export function simulateSB(bars, cfg) {
   const r15 = rsi(b15.map(x => x.c)), J15 = kdj(b15).J, r1h = rsi(b1h.map(x => x.c));
   const at15 = []; { let a = 0; for (let k = 0; k < b15.length; k++) { const x = b15[k], p = b15[k - 1] || x, tr = Math.max(x.h - x.l, Math.abs(x.h - p.c), Math.abs(x.l - p.c)); a = k < 14 ? (a * k + tr) / (k + 1) : (a * 13 + tr) / 14; at15.push(a); } }
   const i15 = new Map(b15.map((x, k) => [x.t, k])), i1h = new Map(b1h.map((x, k) => [x.t, k]));
-  const EXT_CAP = cfg.extCap ?? 0.10, EXT_SWAN = cfg.extSwan ?? 20, EXT_MIN = cfg.extMin ?? 1, SLIP = 2 * tk;
+  const EXT_CAP = cfg.extCap ?? V.extCap ?? 0.10, EXT_SWAN = cfg.extSwan ?? 20, EXT_MIN = cfg.extMin ?? 1, SLIP = 2 * tk;
   let extCool = { 1: 0, [-1]: 0 };
   const winTp = [];                                    // [t, long cél, short cél]: az aktuális ablak FVG-je (a TP-hez, kísérlet)
   const curWinTp = d => { const w = win || lastWin; if (!w) return null; const L = lv[TARGET[w.idx]]; return L && L.fvg && L.t >= w.t - 12 * 3600000 ? tpFor(d, TARGET[w.idx], L) : null; };
@@ -173,6 +173,8 @@ export function simulateSB(bars, cfg) {
       while (t.filled < t.legs.length && (d > 0 ? b.l <= t.legs[t.filled].p - tk : b.h >= t.legs[t.filled].p + tk)) { fill(t, t.filled, b); filled = true; }
       if (t.state !== "aktív") continue;
       if (V.hardStop && t.state === "aktív" && d * (b.c - t.avg) * t.open < -V.hardStop * (cfg.bal || 17000)) { extClose(t, b.c - d * SLIP, b, `vészkijárat (−${Math.round(V.hardStop * 100)} %)`, TAKER_); continue; }
+      // izolált margin: ha a veszteség eléri a lekötött margint, a tőzsde likvidál (a valóságban ennél kicsit korábban, a fenntartási margin miatt)
+      if (V.extLiq && t.state === "aktív" && d * ((d > 0 ? b.l : b.h) - t.avg) * t.open <= -t.margin) { extClose(t, t.avg - d * t.margin / t.open, b, "LIKVIDÁLVA (elfogyott az izolált margin)", TAKER_); continue; }
       if (filled || ((V.winTp || V.extWinTp) && t.state === "aktív")) extTp(t, lines, b);
       if (filled && V.rescueSB && t.filled >= t.legs.length) t.tp = { p: t.avg * (1 + d * 0.0006), why: "mentőöv (minden láb kitelt)" };
       if (!V.extNoTp && t.lastFill !== b.t && (d > 0 ? b.h >= t.tp.p + tk : b.l <= t.tp.p - tk)) { extClose(t, t.tp.p, b, "TP (vastag vonal)", MAKER); continue; }
@@ -183,7 +185,7 @@ export function simulateSB(bars, cfg) {
         const strong = q1 != null && (d > 0 ? r15[k15] < S.r15 && r1h[q1] < S.r1h && J15[k15] < S.j : r15[k15] > 100 - S.r15 && r1h[q1] > 100 - S.r1h && J15[k15] > 100 - S.j);
         if (strong && d * (t.legs[t.legs.length - 1].p - b.c) >= (V.extD3Gap ?? 1) * at15[k15]) {
           t.dca3 = true; t.legs.push({ p: b.c + d * SLIP, why: `DCA${t.legs.length} (erősebb jel: 15m RSI ${Math.round(r15[k15])}, J ${Math.round(J15[k15])})`, units: V.extDca3 });
-          fill(t, t.legs.length - 1, b, TAKER_); extTp(t, lines, b); continue;
+          fill(t, t.legs.length - 1, b, TAKER_); t.margin += V.extDca3 * t.unit * b.c / 10; extTp(t, lines, b); continue;   // a plusz láb saját 10×-es margint köt le
         }
       }
       const xR = V.extExR ?? 70, xJ = V.extExJ ?? 100;                 // zárás RSI-KDJ jelre (alapból 70 / 100, short: 30 / 0)
@@ -209,8 +211,8 @@ export function simulateSB(bars, cfg) {
     const e = z && !inside ? (dir > 0 ? z.upper : z.lower) : c + dir * SLIP;
     const legs = [{ p: e, why: z && !inside ? `entry (golden pocket ${z.strength}/10)` : "entry (piaci, extrém RSI/KDJ)", units: UNITS[0] }];
     const beyond = lines.filter(g => -dir * (g.p - e) > 0).sort((x, y) => Math.abs(x.p - e) - Math.abs(y.p - e));
-    for (let k = 1; k < 3; k++) { const prev = legs[k - 1].p, g = beyond.find(x => -dir * (x.p - prev) >= 0.5 * atr);
-      legs.push(g ? { p: g.p, why: `DCA${k} (EGYEZÉS ${g.n})`, units: UNITS[k] } : { p: prev - dir * atr, why: `DCA${k} (1 ATR)`, units: UNITS[k] }); }
+    for (let k = 1; k < 3; k++) { const prev = legs[k - 1].p, gap = Math.max(0.5 * atr, (V.extDcaPct || 0) * prev), g = beyond.find(x => -dir * (x.p - prev) >= gap);
+      legs.push(g ? { p: g.p, why: `DCA${k} (EGYEZÉS ${g.n})`, units: UNITS[k] } : { p: prev - dir * Math.max(atr, gap), why: `DCA${k} (${V.extDcaPct ? "min. " + Math.round(V.extDcaPct * 100) + " %" : "1 ATR"})`, units: UNITS[k] }); }
     // izolált margin egységenként: a 10× kezdő margin, de legalább a 20 $-os további mozgás vesztesége (mind a 3 láb kitelve)
     const notional = legs.reduce((s2, l) => s2 + l.units * l.p, 0), worst = e - dir * EXT_SWAN;
     const loss = legs.reduce((s2, l) => s2 + l.units * dir * (l.p - worst), 0), perUnit = Math.max(notional / 10, loss) * 1.05;
