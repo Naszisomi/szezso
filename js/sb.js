@@ -367,6 +367,9 @@ export function simulateSB(bars, cfg) {
       if (S3) {
         const wy = cfg.wyAt ? cfg.wyAt(b.t) : null, wt = wy && wy.type || "";
         if (dir < 0 ? /akkumul/i.test(wt) : /disztrib/i.test(wt)) { if (!act.wyLog) act.wyLog = {}; if (!act.wyLog[dir]) { act.wyLog[dir] = true; act.log.push(`${side(dir)}: nincs belépő – az indikátor Wyckoffja ${wt}${wy.target ? " (cél " + f3(wy.target) + ")" : ""}`); } continue; }
+        const G = V.sbGuard ?? cfg.sbGuard;
+        if (G && cfg.dailyAt) { const z = cfg.dailyAt(b.t); if (z) { const up = z.c > z.e20 && (G === 'ema' || z.e20 > z.e20p), dn = z.c < z.e20 && (G === 'ema' || z.e20 < z.e20p);
+          if (dir < 0 ? up : (V.sbGuardBoth && dn)) { if (!act.gLog) act.gLog = {}; if (!act.gLog[dir]) { act.gLog[dir] = true; act.log.push(`${side(dir)}: nincs belépő – napi EMA20 szerint ${dir < 0 ? "emelkedő" : "eső"} trend`); } continue; } } }
         const ar = cfg.arrowDir ? cfg.arrowDir(b.t) : 0;
         if (ar === -dir) { if (!act.arLog) act.arLog = {}; if (!act.arLog[dir]) { act.arLog[dir] = true; act.log.push(`${side(dir)}: nincs belépő – a rajzolt nyíl ${side(-dir)}-t mutat`); } continue; }
       }
@@ -390,6 +393,7 @@ export function simulateSB(bars, cfg) {
         const byRisk = V.sbRiskPct != null ? V.sbRiskPct * eq / Math.abs(wc) : Infinity;
         const byNot = V.sbNotPct != null ? V.sbNotPct * eq / legs.reduce((x, l) => x + l.units * l.p, 0) : Infinity;
         unit = cfg.sized ? Math.floor(Math.min(byRisk, byNot, (V.sbRiskPct == null && V.sbNotPct == null) ? 0.05 * eq / Math.abs(wc) : Infinity) * 10) / 10 : 1;
+        if (dir < 0 && V.sbShortX != null) unit = Math.floor(unit * V.sbShortX * 10) / 10;
         if (unit <= 0) continue;
       } else {
         for (let k = 1; k < 4; k++) {
