@@ -7,15 +7,15 @@ import { loadCandles, saveCandles } from "./store.js";
 const INFO = "https://api.hyperliquid.xyz/info";
 const SOURCES = { HYPE: ["@107", "HYPE"], BTC: ["BTC"], ETH: ["ETH"], BNB: ["BINANCE:BNBUSDT", "BNB"] };
 const BINANCE = ["https://data-api.binance.vision", "https://api.binance.com"];
-const BN_IV = { "1d": "1d", "1h": "1h", "4h": "4h" };
+const BN_IV = { "1d": "1d", "1D": "1d", "1h": "1h", "4h": "4h", "5m": "5m", "15m": "15m" };
 
 // Binance klines: [nyitás, o, h, l, c, mennyiség, …] – 1000-es lapokban, a startTime-tól
-async function binance(symbol, interval, startTime, endTime) {
+async function binance(symbol, interval, startTime, endTime, maxPages = 20) {
   for (const host of BINANCE) {
     try {
       const out = [];
       let from = startTime;
-      for (let k = 0; k < 20 && from < endTime; k++) {
+      for (let k = 0; k < maxPages && from < endTime; k++) {
         const r = await fetch(`${host}/api/v3/klines?symbol=${symbol}&interval=${BN_IV[interval]}&startTime=${from}&endTime=${endTime}&limit=1000`);
         if (!r.ok) throw new Error("Binance HTTP " + r.status);
         const d = await r.json();
@@ -30,6 +30,8 @@ async function binance(symbol, interval, startTime, endTime) {
   return [];
 }
 const DAY = 86400000;
+// a teljes előzmény exporthoz: nagy lapszámmal (5m-en 2 év ≈ 210 lap)
+export const binanceKlines = (symbol, tf, start, end) => binance(symbol, tf, start, end, 400);
 
 async function snapshot(coin, interval, startTime, endTime) {
   if (coin.startsWith("BINANCE:")) return binance(coin.slice(8), interval, startTime, endTime);
