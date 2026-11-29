@@ -43,7 +43,7 @@ export const WIN_V = { noGrid: 1, noSB: 1, noRSI: 1, extTrend: 20, extExR: 80, e
 // az összimulációban is a valóság szerint: a cross számlák (rács, SB) és az izolált extrém izo is likvidálódhat
 export const REAL_V = { gridLiq: 1, sbLiq: 1, extLiq: 1 };
 export const WIN_BAL = { Fő: 0, Al1: 0, Al2: 0, Al3: 0, Al4: 0, SB: 102000 };
-export const RULES = { v: 3.2, date: "2026-11-29", reset: 12,
+export const RULES = { v: 3.3, date: "2026-11-29", reset: 13,
   note: "végleges felosztás: 6 OKX-számla, 17 000 $ mindegyik – Fő, Al1–Al4 rács (cross + izo kör, 3 DCA), Al5 = SB (silver bullet + extrém izo); a napló ezzel újraszámolva",
   changes: [
     { v: 1, note: "napló-indító: rács + SB (London/TNY/NY AM/NY PM), szűrők, C2, vészfék 20 %, tick-átütés, csúszás" },
@@ -62,7 +62,8 @@ export const RULES = { v: 3.2, date: "2026-11-29", reset: 12,
     { v: 2.9, note: "hibajavítás: a rács láncában egy messze beragadt kereskedés nem tolhatja a többiek TP1-ét a sajátjuknál 1 rácsköznél (3 $) messzebb. Extrém izo lazítva (az 55 napon mérve): 15m RSI < 25, 1h RSI < 40, 15m J < 10 (short: > 75, > 60, > 90). Új Papír-nézet: Összimuláció (55 nap + élő). A napló ezzel újraszámolva" },
     { v: 3.0, note: "SB javítás (Zsófi): 1-1-2-4 láb, DCA-k legalább 3 $-ra; méret: ha minden láb kitelt és még 3 $-t megy, a veszteség ≤ az SB-számla 5 %-a; nincs short Wyckoff-akkumulációban / long disztribúcióban, és a rajzolt nyíllal szemben sem; nincs futtatott maradék (egy TP); pozitív stop ½ ATR (min. 0,3 $) nyereségtől; az ablak után a TP a közelebbi mai vagy tegnapi ablak-FVG; a napló a kezdetétől ezzel újraszámolva" },
     { v: 3.1, note: "SB EMA20-őr: nincs short, ha a napi zárás a napi EMA20 fölött van (a 18 hónapos teszten a két beragadt shortot megfogta); a napló a kezdetétől ezzel újraszámolva" },
-    { v: 3.2, note: "nincs swing sehol: a rácsban az egyedül futó és a legtávolabbi kereskedés sem swing (TP1-nél egyben, több kereskedésnél 60/25/15 %), mindegyik pozitív stopot kap; az extrém izo is pozitív stopot kap ½ ATR (min. 0,3 $) nyereségtől; a napló a kezdetétől ezzel újraszámolva" }] };
+    { v: 3.2, note: "nincs swing sehol: a rácsban az egyedül futó és a legtávolabbi kereskedés sem swing (TP1-nél egyben, több kereskedésnél 60/25/15 %), mindegyik pozitív stopot kap; az extrém izo is pozitív stopot kap ½ ATR (min. 0,3 $) nyereségtől; a napló a kezdetétől ezzel újraszámolva" },
+    { v: 3.3, note: "az RSI-kereskedés (Al4) kikerült; a pozitív stop valóban pozitív: az átlagár + 2 × piaci díj + csúszás + 0,1 $ (rács, SB, extrém izo); a napló a kezdetétől ezzel újraszámolva" }] };
 // görbe [[t, érték]] → függvény: az utolsó t-ig ismert érték
 function curveAt(c) { return t => { let lo = 0, hi = c.length - 1, r = 0; while (lo <= hi) { const m = (lo + hi) >> 1; if (c[m][0] <= t) { r = c[m][1]; lo = m + 1; } else hi = m - 1; } return r; }; }
 
@@ -271,7 +272,7 @@ export class PlanManager {
     const filter = makeFilter(b5, b5 ? to15(b5) : d.bars15);
     const bal = (src && src.bal) || this.balances(), tick = this.insts[key].tick, V = (src && src.v) || this.variant || {}, X = V.stake || 1;
     const trend = V.trend || V.extTrend ? trendFn(d.daily, V.trend || V.extTrend) : null;
-    const gridCfg = { v: V, noSwing: RULES.v >= 3.2, trend, filter, tick, bal, remMode: getPref("paper.remMode", "a"), swan: SWAN, six: hype ? 6 : null, sized: hype, minTp2: (avg, p) => hype ? 2 : Math.max(2 * ((p && p.atr) || avg * 0.004), avg * 0.004) };
+    const gridCfg = { v: V, noSwing: RULES.v >= 3.2, bePlus: RULES.v >= 3.3 ? 0.1 : null, trend, filter, tick, bal, remMode: getPref("paper.remMode", "a"), swan: SWAN, six: hype ? 6 : null, sized: hype, minTp2: (avg, p) => hype ? 2 : Math.max(2 * ((p && p.atr) || avg * 0.004), avg * 0.004) };
     // v3.0 SB: az indikátor Wyckoffja (1h, óránként, csak lezárt gyertyákból) és a rajzolt nyilak iránya
     const wyC = new Map(), H1 = d.bars || [];
     const wyAt = t => { const h = Math.floor(t / 3600000); if (wyC.has(h)) return wyC.get(h); let lo = 0, hi = H1.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (H1[m].t + 3600000 <= t) { k = m; lo = m + 1; } else hi = m - 1; }
@@ -282,7 +283,7 @@ export class PlanManager {
     // napi EMA20 (lezárt napi gyertyákból) a short-őrhöz
     const DYc = (d.daily || []).filter(b => b.done !== false), e20 = []; { let v = DYc.length ? DYc[0].c : 0; for (const b of DYc) { v = b.c * 2 / 21 + v * 19 / 21; e20.push(v); } }
     const dailyAt = t => { let lo = 0, hi = DYc.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (DYc[m].t + 86400000 <= t) { k = m; lo = m + 1; } else hi = m - 1; } return k >= 25 ? { c: DYc[k].c, e20: e20[k], e20p: e20[k - 5] } : null; };
-    const sbRun = hype && d.bars5 && days[0] ? extEq => simulateSB(d.bars5.filter(b => b.t >= days[0].T), { v: V, sb3: RULES.v >= 3, extBE: RULES.v >= 3.2 ? 0.5 : null, sbGuard: RULES.v >= 3.1 ? 'ema' : null, wyAt, arrowDir, dailyAt, trend, filter, tick, sized: true, bal: bal.SB * X, swan: SWAN, extStart: ACC_NAMES.reduce((s, a) => s + bal[a], 0), extEq, bars1h: d.bars,
+    const sbRun = hype && d.bars5 && days[0] ? extEq => simulateSB(d.bars5.filter(b => b.t >= days[0].T), { v: V, sb3: RULES.v >= 3, bePlus: RULES.v >= 3.3 ? 0.1 : null, extBE: RULES.v >= 3.2 ? 0.5 : null, sbGuard: RULES.v >= 3.1 ? 'ema' : null, wyAt, arrowDir, dailyAt, trend, filter, tick, sized: true, bal: bal.SB * X, swan: SWAN, extStart: ACC_NAMES.reduce((s, a) => s + bal[a], 0), extEq, bars1h: d.bars,
       // vastag egyezésvonalak a silver bullet belépőjéhez: az adott nap tervéből (15m, 1h, 4h)
       gpz: t => { const day = days.filter(x => x.T <= t).pop() || days[0]; return (day.long && day.long.cand && day.long.cand.gpz) || (day.short && day.short.cand && day.short.cand.gpz) || []; },
       cfLines: t => { const day = days.filter(x => x.T <= t).pop() || days[0]; return ["long", "short"].flatMap(k => day[k] && day[k].cand ? ["m15", "h1", "h4"].flatMap(f => (day[k].cand[f] && day[k].cand[f].cf) || []) : []).filter(g => g.n >= 5); } }) : null;
@@ -292,7 +293,7 @@ export class PlanManager {
     sim.days = days; sim.key = key; sim.hype = hype; sim.rules = RULES;
     if (sbRun) sim.sb = sbRun(curveAt(sim.curve));
     // RSI kereskedés: mindig a legalsó rácsnak fenntartott számlán (Al4); a vészfék itt is megállítja az új belépőt
-    if (hype && days[0] && V.noRSI) sim.rsi = { trades: [], events: [] };
+    if (hype && days[0] && (V.noRSI ?? RULES.v >= 3.3)) sim.rsi = { trades: [], events: [] };   // v3.3: az RSI-kereskedés kikerült (nullás volt)
     else if (hype && days[0]) {
       const acc = ACC_NAMES[ACC_NAMES.length - 1], hs = sim.halts || [];
       const halted = t => { let on = false; for (const h of hs) { if (h.t > t) break; on = h.on; } return on; };

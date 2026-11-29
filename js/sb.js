@@ -40,7 +40,7 @@ const OPENS = [["TWO", 18 * 60, true], ["TDO", 0], ["TAO", 20 * 60 + 30], ["TLO"
 
 export function simulateSB(bars, cfg) {
   const V = cfg.v || V0;
-  const S3 = V.sb3 ?? cfg.sb3, EXTBE = V.extBE ?? cfg.extBE;                    // v3.0 SB-szabályok (Zsófi, 2026-11-29)
+  const S3 = V.sb3 ?? cfg.sb3, EXTBE = V.extBE ?? cfg.extBE, BEP = cfg.bePlus;                    // v3.0 SB-szabályok (Zsófi, 2026-11-29)
   let sbDead = false;
   // díjak: alapból futures (limit 0,02 %, piaci 0,05 %); kísérlet: spot (V.maker / V.taker, pl. 0,08 % / 0,10 %)
   const MAKER = V.maker ?? MAKER0, TAKER_ = V.taker ?? MAKER0 * 2.5;                                  // kísérleti változatok (alapból mind ki)
@@ -61,6 +61,8 @@ export function simulateSB(bars, cfg) {
     a = i < 14 ? (a * i + tr) / (i + 1) : (a * 13 + tr) / 14; atr.push(a * 1.73);
   }
   const tick = cfg.tick || 0.001, tk = cfg.tick || 0, f3 = x => +x.toFixed(3);
+  // pozitív stop szintje: v3.3-tól a díjak (2 × piaci), a csúszás és BEP $ nyereség felett; előtte nullszaldó
+  const posStop = (avg, d) => BEP != null ? avg + d * (avg * 2 * TAKER_ + 4 * tick + BEP) : avg + d * (avg * (MAKER + TAKER_) + 2 * tick);
   const lv = {}, lvPrev = {}, m15 = []; let c15 = null;
   // volumendivergenciák 5m-en és 15m-en, a megerősítésük (a swing után 5 gyertya) idejével
   const flt = cfg.filter || makeFilter(bars, to15(bars));
@@ -182,7 +184,7 @@ export function simulateSB(bars, cfg) {
         // pozitív stop: amint a nyereség eléri a küszöböt (ATR15 többszöröse vagy V.extBEpct %), az átlagár + díjak szintjére; DCA után újraindul
         const atrN = at15[i15.get(Math.floor(b.t / 900000) * 900000 - 900000)] || at15[at15.length - 1], trig = V.extBEpct ? V.extBEpct * t.avg : Math.max(EXTBE * atrN, 0.3);
         if (t.be != null && b.t > t.beT && (d > 0 ? b.l <= t.be - tk : b.h >= t.be + tk)) { extClose(t, t.be - d * SLIP, b, "pozitív stop", TAKER_); continue; }
-        if (t.be == null && d * ((d > 0 ? b.h : b.l) - t.avg) >= trig) { t.be = t.avg * (1 + d * (MAKER + TAKER_)) + d * 2 * tick; t.beT = b.t; }
+        if (t.be == null && d * ((d > 0 ? b.h : b.l) - t.avg) >= trig) { t.be = posStop(t.avg, d); t.beT = b.t; }
       }
       if (EXTBE != null && filled) t.be = null;
       if (filled && V.rescueSB && t.filled >= t.legs.length) t.tp = { p: t.avg * (1 + d * 0.0006), why: "mentőöv (minden láb kitelt)" };
@@ -307,7 +309,7 @@ export function simulateSB(bars, cfg) {
       const hit = p => d > 0 ? b.h >= p + tk : b.l <= p - tk;
       if (BE != null) {
         if (t.be != null && b.t > t.beT && (d > 0 ? b.l <= t.be - tk : b.h >= t.be + tk)) { closePart(t, t.open, t.be - d * 2 * tk, b, "pozitív stop", TAKER_); continue; }
-        if (t.be == null && d * ((d > 0 ? b.h : b.l) - t.avg) >= Math.max(BE * atr[i], 0.3)) { t.be = t.avg + d * (t.avg * (MAKER + TAKER_) + 2 * tick); t.beT = b.t; wlog(t, `${side(d)} pozitív stop → ${f3(t.be)}`); }
+        if (t.be == null && d * ((d > 0 ? b.h : b.l) - t.avg) >= Math.max(BE * atr[i], 0.3)) { t.be = posStop(t.avg, d); t.beT = b.t; wlog(t, `${side(d)} pozitív stop → ${f3(t.be)}`); }
       }
       if ((V.sbNoRunner || S3) && t.tp1 && !t.tp1Hit && hit(t.tp1.p)) { closePart(t, t.open, t.tp1.p, b, `TP (${t.tp1.k} FVG, egyben – nincs swing)`, MAKER); continue; }
       // a TP1 után: pozitív stop (az átlagár + a díjak), piaci zárás 2 tick csúszással
@@ -315,7 +317,7 @@ export function simulateSB(bars, cfg) {
       if (t.tp1 && !t.tp1Hit && hit(t.tp1.p)) {
         closePart(t, t.open * TP1_SHARE, t.tp1.p, b, `TP1 (60 %, ${t.tp1.k} FVG)`, MAKER);
         t.tp1Hit = true; t.tpHit = [0]; t.tp = t.tp2;
-        t.stop = t.avg + d * (t.avg * (MAKER + TAKER_) + 2 * tick); t.stopT = b.t;
+        t.stop = posStop(t.avg, d); t.stopT = b.t;
         wlog(t, `${side(d)} a maradék pozitív stoppal (${f3(t.stop)}) fut a TP2-ig (${f3(t.tp2.p)})`);
       }
       if (t.state === "aktív" && d * (t.tp2.p - t.avg) > 0 && hit(t.tp2.p)) {
