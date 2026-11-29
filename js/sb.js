@@ -201,6 +201,7 @@ export function simulateSB(bars, cfg) {
     const dir = r15[k15] < X.r15 && (X.r1h == null || r1 < X.r1h) && J15[k15] < X.j ? 1 : r15[k15] > 100 - X.r15 && (X.r1h == null || r1 > 100 - X.r1h) && J15[k15] > 100 - X.j ? -1 : 0;
     const same = dir ? liveExt().filter(t => t.dir === dir) : [];
     if (!dir || same.length >= (V.extMax || 1) || b.t < extCool[dir]) return;
+    if (dir < 0 && V.extNoShort) return;                                                  // kísérlet: csak long
     if ((V.trend || V.extTrend) && cfg.trend && cfg.trend(b.t) === -dir) return;          // trendszűrő: trend ellen nincs új belépő
     const atr = at15[k15], c = b.c, gpz = cfg.gpz ? cfg.gpz(b.t) : [];
     // 2. extrém kereskedés ugyanabba az irányba (kísérlet): csak ha az első már fut, és az ár legalább V.extGap ATR-rel az átlagára után van
@@ -217,7 +218,7 @@ export function simulateSB(bars, cfg) {
     // izolált margin egységenként: a 10× kezdő margin, de legalább a 20 $-os további mozgás vesztesége (mind a 3 láb kitelve)
     const notional = legs.reduce((s2, l) => s2 + l.units * l.p, 0), worst = e - dir * EXT_SWAN;
     const loss = legs.reduce((s2, l) => s2 + l.units * dir * (l.p - worst), 0), perUnit = Math.max(notional / 10, loss) * 1.05;
-    const cap = EXT_CAP * ((cfg.bal || 14571) + real), unit = Math.floor(cap / perUnit * 10) / 10;
+    const cap = EXT_CAP * (dir < 0 && V.extShortCap != null ? V.extShortCap / EXT_CAP : 1) * ((cfg.bal || 14571) + real), unit = Math.floor(cap / perUnit * 10) / 10;
     if (unit <= 0) return;
     const t = { id: ++id, acc: "SB", ext: true, iso: true, dir, legs, unit, margin: perUnit * unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t,
       window: "Extrém izo", wkey: "ext" + b.t, expires: b.t + 3600000, fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [],
