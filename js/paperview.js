@@ -261,7 +261,8 @@ function download(out, name) {
   const blob = new Blob([JSON.stringify(out)], { type: "application/json" });
   const a = document.createElement("a"), d = new Date();
   a.href = URL.createObjectURL(blob);
-  a.download = `${name}-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}.json`;
+  const z = n => String(n).padStart(2, "0");                      // helyi idő: év-hó-nap_óra-perc (pl. 2026-11-29_13-24)
+  a.download = `${name}-${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}_${z(d.getHours())}-${z(d.getMinutes())}.json`;
   document.body.appendChild(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
 }
