@@ -37,7 +37,9 @@ function trendFn(daily, n = 20) {
 }
 // a 180 napos teszt nyertese (2026-11-29): csak extrém izo, mindkét irányban irányonként 2 (a 2. legalább 2 ATR-rel az első
 // átlagára után), napi trendszűrő (20 napos EMA), korai zárás csak RSI ≥ 80 / J > 100 (short: ≤ 20 / < 0); egy 102 000 $-os számla
-export const WIN_V = { noGrid: 1, noSB: 1, noRSI: 1, extTrend: 20, extExR: 80, extExJ: 100, extMax: 2, extGap: 2 };
+export const WIN_V = { noGrid: 1, noSB: 1, noRSI: 1, extTrend: 20, extExR: 80, extExJ: 100, extMax: 2, extGap: 2, extLiq: 1 };   // extLiq: az izolált pozíció likvidálódik, ha elfogy a margin
+// az összimulációban is a valóság szerint: a cross számlák (rács, SB) és az izolált extrém izo is likvidálódhat
+export const REAL_V = { gridLiq: 1, sbLiq: 1, extLiq: 1 };
 export const WIN_BAL = { Fő: 0, Al1: 0, Al2: 0, Al3: 0, Al4: 0, SB: 102000 };
 export const RULES = { v: 2.9, date: "2026-11-29", reset: 9,
   note: "végleges felosztás: 6 OKX-számla, 17 000 $ mindegyik – Fő, Al1–Al4 rács (cross + izo kör, 3 DCA), Al5 = SB (silver bullet + extrém izo); a napló ezzel újraszámolva",
@@ -306,7 +308,7 @@ export class PlanManager {
     if (c && c.lastLive === lastLive) return c.sim;
     const m = (a, b) => this.merge(a, b || []);
     const src = { d: { bars5: m(B.bars5, d.bars5), bars15: m(B.bars15, d.bars15), bars: m(B.bars, d.bars), bars4: m(B.bars4, d.bars4), daily: m(B.daily, d.daily) },
-      st: { days: { ...B.days, ...st.days } }, ...(kind === "win" ? { v: WIN_V, bal: WIN_BAL } : {}) };
+      st: { days: { ...B.days, ...st.days } }, ...(kind === "win" ? { v: WIN_V, bal: WIN_BAL } : { v: REAL_V }) };
     await new Promise(r => setTimeout(r, 30));                     // a „számolás…” felirat kirajzolódhasson
     const sim = this.runSim(key, src);
     if (sim) { sim.ossz = { from: B.from, until: B.until, synth: B.synth, kind }; sim.balUsed = src.bal || null; }

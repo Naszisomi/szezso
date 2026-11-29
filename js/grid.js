@@ -178,7 +178,7 @@ function signals(bars) {
 // days: [{T, long, short, L?, rev?}] időrendben; bars: 15m gyertyák; cfg: {bal: {Fő: 17000…}, lo, hi, sized, minTp2, gap}
 export function simulate(days, bars, cfg, now) {
   const trades = [], events = [], sig = signals(bars), V = cfg.v || {};      // V: kísérleti változatok (alapból mind ki)
-  const ACCS = V.gridAccs ? ACC_NAMES.slice(0, V.gridAccs) : ACC_NAMES;   // a rács számlái (kísérlet: kevesebb, ha más típus kap saját számlát)
+  const ACCS = V.gridAccs ? ACC_NAMES.slice(0, V.gridAccs) : ACC_NAMES, dead = new Set();   // dead: likvidált számlák (V.gridLiq)   // a rács számlái (kísérlet: kevesebb, ha más típus kap saját számlát)
   const RESCUE = 0.0006;                                                   // mentőöv: átlagár + díjak (≈ nullszaldó, minimális haszon)
   const rsiSig = (i, d, r, j) => d > 0 ? sig.rsi[i] < r && sig.J[i] < j : sig.rsi[i] > 100 - r && sig.J[i] > 100 - j;
   let id = 0;
@@ -268,7 +268,7 @@ export function simulate(days, bars, cfg, now) {
     const al5 = byDir[d].find(t => t.kind !== "izo" && t.acc === ACCS[ACCS.length - 1] && isOpen(t));
     if (!al5) return;
     const busy = new Set([...byDir[d].filter(t => t.kind === "izo").map(t => t.acc), ...swingAccs()]), gap = p.gap || 3;
-    const free = ACCS.filter(a => !busy.has(a));
+    const free = ACCS.filter(a => !busy.has(a) && !dead.has(a));
     if (!free.length) return;
     // a létra folytatása: az Al5 belépője utáni szint (az Al5 DCA1-e), onnan mindig az előző DCA1-e
     const ladder = positions({ ...p, entry: { p: al5.legs[1].p, why: "izo: az utolsó cross belépője utáni szint" } }, ACCS.length);
@@ -289,7 +289,7 @@ export function simulate(days, bars, cfg, now) {
     const d = p.dir, gap = p.gap || 3, open = byDir[d].filter(t => isOpen(t) && t.kind !== "izo");
     curPlan[d] = { ...p, T: dayT };
     const busy = new Set([...byDir[d].filter(t => t.kind !== "izo").map(t => t.acc), ...swingAccs()]);
-    const free = ACCS.filter(a => !busy.has(a));
+    const free = ACCS.filter(a => !busy.has(a) && !dead.has(a));
     const occupied = x => open.some(t => Math.abs(t.legs[0].p - x) < gap);
     if (V.ladder) {
       // T2: a DCA is számlánként fut – a szintek sorban: 1. kör az entryk (Fő, Al1, …), 2. kör a DCA1-ek, 3. a DCA2-k, 4. a DCA3-ak
@@ -490,6 +490,19 @@ export function simulate(days, bars, cfg, now) {
       if (curPlan[d]) place(curPlan[d], b.t, curPlan[d].T, false, curBeyond[d]);
     }
     lastPrice = b.c;
+    // kísérlet: cross margin – ha egy számla tőkéje (kezdő egyenleg + realizált + nem realizált a gyertya legrosszabb árán)
+    // elfogy, a tőzsde a számla minden pozícióját likvidálja; a számla ezután nem nyit többet
+    if (V.gridLiq) for (const a of ACCS) {
+      if (dead.has(a)) continue;
+      const open = [...byDir[1], ...byDir[-1]].filter(t => t.acc === a && isOpen(t));
+      if (!open.length) continue;
+      const eqA = (cfg.bal[a] ?? 17000) + (accR[a] || 0) + open.reduce((x, t) => x + t.dir * ((t.dir > 0 ? b.l : b.h) - t.avg) * t.open, 0);
+      if (eqA <= (cfg.bal[a] ?? 17000) * (V.gridMm ?? 0.01)) {
+        for (const t of open) exit(t, t.open, t.dir > 0 ? b.l : b.h, b.t, "LIKVIDÁLVA (a számla tőkéje elfogyott)", TAKER);
+        for (const d of [1, -1]) for (const t of byDir[d]) if (t.acc === a && t.state === "vár") { t.state = "lejárt"; t.closeT = b.t; }
+        dead.add(a);
+      }
+    }
     // a fiók saját tőkéje a gyertya végén (a másik szimuláció – SB – becsült görbéjével együtt); 20 % esés → vészfék
     let eq = 0; for (const a in accR) eq += accR[a];
     for (const d of [1, -1]) for (const t of byDir[d]) if (isOpen(t)) eq += t.dir * (b.c - t.avg) * t.open;

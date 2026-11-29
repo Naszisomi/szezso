@@ -40,6 +40,7 @@ const OPENS = [["TWO", 18 * 60, true], ["TDO", 0], ["TAO", 20 * 60 + 30], ["TLO"
 
 export function simulateSB(bars, cfg) {
   const V = cfg.v || V0;
+  let sbDead = false;
   // díjak: alapból futures (limit 0,02 %, piaci 0,05 %); kísérlet: spot (V.maker / V.taker, pl. 0,08 % / 0,10 %)
   const MAKER = V.maker ?? MAKER0, TAKER_ = V.taker ?? MAKER0 * 2.5;                                  // kísérleti változatok (alapból mind ki)
   const trades = [], events = [], logs = [], curve = [], halts = [];
@@ -299,6 +300,15 @@ export function simulateSB(bars, cfg) {
       }
     }
 
+    // kísérlet: az SB kereskedések cross marginon – ha a számla tőkéje elfogy, mind likvidálódik, és több SB nem nyílik
+    if (V.sbLiq && !sbDead) {
+      const op = trades.filter(t => !t.ext && t.state === "aktív" && t.open > 0);
+      if (op.length && (cfg.bal || 17000) + real + op.reduce((x, t) => x + t.dir * ((t.dir > 0 ? b.l : b.h) - t.avg) * t.open, 0) <= 0.01 * (cfg.bal || 17000)) {
+        for (const t of op) closePart(t, t.open, t.dir > 0 ? b.l : b.h, b, "LIKVIDÁLVA (a számla tőkéje elfogyott)", TAKER_);
+        for (const t of trades) if (!t.ext && t.state === "vár") { t.state = "lejárt"; t.closeT = b.t; }
+        sbDead = true;
+      }
+    }
     if (V.winTp || V.extWinTp || V.rsiWinTp) { const a = curWinTp(1), z = curWinTp(-1); if (a || z) winTp.push([b.t, a ? a.p : null, z ? z.p : null]); }
     extStep(i, b, lines);
 
@@ -328,7 +338,7 @@ export function simulateSB(bars, cfg) {
         }
         continue;
       }
-      if (V.noSB) continue;
+      if (V.noSB || sbDead) continue;
       if (V.trend && cfg.trend && cfg.trend(b.t) === -dir) continue;
       // az FVG túloldalán (short: fölötte, long: alatta) a legvastagabb vonal, az ártól ≤ 2,5 ATR-re
       const c = lines.filter(g => -dir * (g.p - edge) >= 0.5 * atr[i] && -dir * (g.p - b.c) > 2 * tick && Math.abs(g.p - b.c) <= 2.5 * atr[i])
