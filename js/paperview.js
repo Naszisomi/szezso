@@ -200,6 +200,7 @@ function exportData(plans) {
 }
 // hosszú visszaméréshez: 180 nap gyertyái közvetlenül az OKX-ről (100-asával, a kéréskorlát alatt), csak exportra
 let longBusy = false, longStatus = "";
+const SPOT_ID = "HYPE-USDT", TFMS = { "5m": 300000, "15m": 900000, "1h": 3600000, "4h": 14400000, "1D": 86400000 };
 // a fül közben újrarajzolódhat: a felirat a modulban él, és mindig az aktuális gombra kerül
 const say = t => { longStatus = t; const b = document.querySelector("[data-export-long]"); if (b) b.textContent = t || "⇩ Hosszú adat export (365 nap)"; };
 export async function exportLong(plans) {
@@ -218,8 +219,31 @@ export async function exportLong(plans) {
         bars = plans.merge(older, bars);
         if (++n > 2000) break;
       }
+      // ha az X-Perp előzménye rövidebb (2026.05.20-án indult), a korábbi részt a HYPE/USDT spot gyertyáiból pótoljuk
+      let spot = null;
+      if (bars.length && bars[0].t > from + 86400000) {
+        const first = bars[0].t, sp = [];
+        let cur = await plans.fetchOlder(SPOT_ID, tf, first + 100 * TFMS[tf]), k = 0;   // az első lap az átfedést is tartalmazza
+        while (cur.length) {
+          sp.unshift(...cur);
+          if (cur[0].t <= from || ++k > 2000) break;
+          say(`Letöltés: ${tf} spot · ${new Date(cur[0].t).toISOString().slice(0, 10)}…`);
+          await new Promise(r => setTimeout(r, 120));
+          const older = await plans.fetchOlder(SPOT_ID, tf, cur[0].t);
+          if (!older.length || older[0].t >= cur[0].t) break;
+          cur = older;
+        }
+        // átfedés: árkülönbség és a forgalom aránya (a spot darabban, az X-Perp szerződésben számol)
+        const xm = new Map(bars.map(b => [b.t, b])), ov = sp.filter(b => xm.has(b.t));
+        const med = a => { const v = a.filter(x => x > 0).sort((p, q) => p - q); return v.length ? v[v.length >> 1] : 0; };
+        const vs = med(ov.map(b => xm.get(b.t).v)) / (med(ov.map(b => b.v)) || 1) || 1;
+        const diff = ov.length ? ov.reduce((x, b) => x + Math.abs(xm.get(b.t).c / b.c - 1), 0) / ov.length * 100 : null;
+        const pre = sp.filter(b => b.t < first && b.t >= from - 86400000).map(b => ({ ...b, v: b.v * vs, src: "spot" }));
+        bars = [...pre, ...bars];
+        spot = { instId: SPOT_ID, n: pre.length, first: pre.length ? new Date(pre[0].t).toISOString() : null, until: new Date(first).toISOString(), overlap: ov.length, avgDiffPct: diff == null ? null : +diff.toFixed(4), volScale: +vs.toFixed(6) };
+      }
       got[name] = bars.filter(b => b.t >= from - 86400000);
-      info[tf] = { n: got[name].length, first: got[name].length ? new Date(got[name][0].t).toISOString() : null };
+      info[tf] = { n: got[name].length, first: got[name].length ? new Date(got[name][0].t).toISOString() : null, ...(spot ? { spot } : {}) };
     }
     const out = { exported: new Date().toISOString(), app: "szezso", kind: "testdata-long", days: DAYS, info, rules: RULES, balances: plans.balances(),
       prefs: { remMode: getPref("paper.remMode", "a") }, instruments: { [key]: { inst, days: plans.store(key).days, ...got,
