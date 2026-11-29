@@ -50,7 +50,7 @@ export function renderPaper(el, plans, key, rerender) {
   const mg = t => t.iso && t.margin ? t.margin : t.avg * t.open / 10;      // izolált: a lekötött (kiegészített) margin
   const margin = open.reduce((s, t) => s + mg(t), 0);
   const o = [];
-  o.push(`<p style="float:right"><button data-export="1">⇩ Export (elemzéshez)</button> <button data-export-data="1" title="A gyertyák, tervek és beállítások – ezzel a valódi napokon tesztelhetők a szabályok">⇩ Adat export (teszthez)</button></p>`);
+  o.push(`<p style="float:right"><button data-export="1">⇩ Export (elemzéshez)</button> <button data-export-data="1" title="A gyertyák, tervek és beállítások – ezzel a valódi napokon tesztelhetők a szabályok">⇩ Adat export (teszthez)</button> <button data-export-long="1" title="A HYPE 5m/15m/1h/4h/napi gyertyái 180 napra visszamenőleg, közvetlenül az OKX-ről (kb. 1–2 perc). A tárolóhoz és a naplóhoz nem nyúl.">${longStatus || "⇩ Hosszú adat export (180 nap)"}</button></p>`);
   o.push(`<h2>Papírkereskedés – HYPE</h2>`);
   o.push(viewTabs(J ? "naplo" : OS ? "ossz" : "ujra"));
   o.push(`<p class="muted">Szabályverzió: v${RULES.v} (${RULES.date}). ${J ? `Napló indult: ${fmtT.format(jv.start)} (előtte a mostani szabályokkal újraszámolt múlt a kiinduló) – ami bekerült, nem számolódik újra.` : OS ? `Összimuláció: az 55 napos visszamérés (${fmtT.format(sim.ossz.from)} – ${fmtT.format(sim.ossz.until)}: a napi tervek úgy, ahogy a tablet elkészítette volna őket) és utána az élő adat, a mostani szabályokkal végigjátszva; a számlák a beállított kezdőegyenlegről indulnak (alapból ${DEFAULT_BAL.toLocaleString("hu-HU")} $). Ez az összkép, ami innentől az élővel együtt fut. Megjegyzés: ${esc(sim.ossz.synth)} – ott az SB és az extrém izo teljesülései becsültek.` : `A mostani szabályokkal újrajátszva ${sim.days[0] ? fmtT.format(sim.days[0].T) : "–"} óta (szebb, mint a valóság).`}</p>`);
@@ -132,6 +132,8 @@ export function renderPaper(el, plans, key, rerender) {
   el.querySelectorAll("[data-sub]").forEach(b => b.onclick = () => { sub = b.dataset.sub; rerender(); });
   const ex = el.querySelector("[data-export]");
   if (ex) ex.onclick = () => exportAll(plans);
+  const exl = el.querySelector("[data-export-long]");
+  if (exl) exl.onclick = () => exportLong(plans);
   const exd = el.querySelector("[data-export-data]");
   if (exd) exd.onclick = () => exportData(plans);
   const sv = el.querySelector("[data-save]");
@@ -194,6 +196,41 @@ function exportData(plans) {
       drawings: (() => { try { return JSON.parse(localStorage.getItem("szezso.draw." + key)) || []; } catch { return []; } })(), journal: loadJournal(key) };
   }
   download(out, "szezso-tesztadat");
+}
+// hosszú visszaméréshez: 180 nap gyertyái közvetlenül az OKX-ről (100-asával, a kéréskorlát alatt), csak exportra
+let longBusy = false, longStatus = "";
+// a fül közben újrarajzolódhat: a felirat a modulban él, és mindig az aktuális gombra kerül
+const say = t => { longStatus = t; const b = document.querySelector("[data-export-long]"); if (b) b.textContent = t || "⇩ Hosszú adat export (180 nap)"; };
+export async function exportLong(plans) {
+  if (longBusy) return;
+  longBusy = true;
+  const key = "HYPE", inst = plans.insts[key], DAYS = 180, from = Date.now() - DAYS * 86400000;
+  const tfs = [["5m", "bars5"], ["15m", "bars15"], ["1h", "bars1h"], ["4h", "bars4h"], ["1D", "daily"]], got = {}, info = {};
+  try {
+    for (const [tf, name] of tfs) {
+      let bars = await plans.fetchLatest(inst.instId, tf), n = 0;
+      while (bars.length && bars[0].t > from) {
+        say(`Letöltés: ${tf} · ${new Date(bars[0].t).toISOString().slice(0, 10)} (${bars.length} gyertya)…`);
+        await new Promise(r => setTimeout(r, 120));                 // OKX: legfeljebb 20 kérés / 2 mp
+        const older = await plans.fetchOlder(inst.instId, tf, bars[0].t);
+        if (!older.length || older[0].t >= bars[0].t) break;      // elfogyott az előzmény
+        bars = plans.merge(older, bars);
+        if (++n > 2000) break;
+      }
+      got[name] = bars.filter(b => b.t >= from - 86400000);
+      info[tf] = { n: got[name].length, first: got[name].length ? new Date(got[name][0].t).toISOString() : null };
+    }
+    const out = { exported: new Date().toISOString(), app: "szezso", kind: "testdata-long", days: DAYS, info, rules: RULES, balances: plans.balances(),
+      prefs: { remMode: getPref("paper.remMode", "a") }, instruments: { [key]: { inst, days: plans.store(key).days, ...got,
+        drawings: (() => { try { return JSON.parse(localStorage.getItem("szezso.draw." + key)) || []; } catch { return []; } })(), journal: loadJournal(key) } } };
+    download(out, "szezso-hosszu-adat");
+    say(`Kész – 5m ${info["5m"].first ? info["5m"].first.slice(0, 10) : "–"}-tól, 15m ${info["15m"].first ? info["15m"].first.slice(0, 10) : "–"}-tól`);
+  } catch (e) {
+    say("Hiba: " + String(e.message || e));
+  } finally {
+    longBusy = false;
+    setTimeout(() => say(""), 15000);
+  }
 }
 function download(out, name) {
   const blob = new Blob([JSON.stringify(out)], { type: "application/json" });
