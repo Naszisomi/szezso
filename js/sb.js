@@ -40,7 +40,7 @@ const OPENS = [["TWO", 18 * 60, true], ["TDO", 0], ["TAO", 20 * 60 + 30], ["TLO"
 
 export function simulateSB(bars, cfg) {
   const V = cfg.v || V0;
-  const S3 = V.sb3 ?? cfg.sb3;                    // v3.0 SB-szabályok (Zsófi, 2026-11-29)
+  const S3 = V.sb3 ?? cfg.sb3, EXTBE = V.extBE ?? cfg.extBE;                    // v3.0 SB-szabályok (Zsófi, 2026-11-29)
   let sbDead = false;
   // díjak: alapból futures (limit 0,02 %, piaci 0,05 %); kísérlet: spot (V.maker / V.taker, pl. 0,08 % / 0,10 %)
   const MAKER = V.maker ?? MAKER0, TAKER_ = V.taker ?? MAKER0 * 2.5;                                  // kísérleti változatok (alapból mind ki)
@@ -178,13 +178,13 @@ export function simulateSB(bars, cfg) {
       // izolált margin: ha a veszteség eléri a lekötött margint, a tőzsde likvidál (a valóságban ennél kicsit korábban, a fenntartási margin miatt)
       if (V.extLiq && t.state === "aktív" && d * ((d > 0 ? b.l : b.h) - t.avg) * t.open <= -t.margin) { extClose(t, t.avg - d * t.margin / t.open, b, "LIKVIDÁLVA (elfogyott az izolált margin)", TAKER_); continue; }
       if (filled || ((V.winTp || V.extWinTp) && t.state === "aktív")) extTp(t, lines, b);
-      if (V.extBE != null && t.lastFill !== b.t) {
+      if (EXTBE != null && t.lastFill !== b.t) {
         // pozitív stop: amint a nyereség eléri a küszöböt (ATR15 többszöröse vagy V.extBEpct %), az átlagár + díjak szintjére; DCA után újraindul
-        const atrN = at15[i15.get(Math.floor(b.t / 900000) * 900000 - 900000)] || at15[at15.length - 1], trig = V.extBEpct ? V.extBEpct * t.avg : V.extBE * atrN;
+        const atrN = at15[i15.get(Math.floor(b.t / 900000) * 900000 - 900000)] || at15[at15.length - 1], trig = V.extBEpct ? V.extBEpct * t.avg : Math.max(EXTBE * atrN, 0.3);
         if (t.be != null && b.t > t.beT && (d > 0 ? b.l <= t.be - tk : b.h >= t.be + tk)) { extClose(t, t.be - d * SLIP, b, "pozitív stop", TAKER_); continue; }
         if (t.be == null && d * ((d > 0 ? b.h : b.l) - t.avg) >= trig) { t.be = t.avg * (1 + d * (MAKER + TAKER_)) + d * 2 * tick; t.beT = b.t; }
       }
-      if (V.extBE != null && filled) t.be = null;
+      if (EXTBE != null && filled) t.be = null;
       if (filled && V.rescueSB && t.filled >= t.legs.length) t.tp = { p: t.avg * (1 + d * 0.0006), why: "mentőöv (minden láb kitelt)" };
       if (!V.extNoTp && t.lastFill !== b.t && (d > 0 ? b.h >= t.tp.p + tk : b.l <= t.tp.p - tk)) { extClose(t, t.tp.p, b, "TP (vastag vonal)", MAKER); continue; }
       // kísérlet: plusz DCA erősebb jelre – ha minden láb kitelt, és a 15m záráskor erősebb extrém jel jön (alapból 15m RSI < 20,

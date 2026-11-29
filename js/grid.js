@@ -177,7 +177,7 @@ function signals(bars) {
 
 // days: [{T, long, short, L?, rev?}] időrendben; bars: 15m gyertyák; cfg: {bal: {Fő: 17000…}, lo, hi, sized, minTp2, gap}
 export function simulate(days, bars, cfg, now) {
-  const trades = [], events = [], sig = signals(bars), V = cfg.v || {};      // V: kísérleti változatok (alapból mind ki)
+  const trades = [], events = [], sig = signals(bars), V = cfg.v || {}, NOSW = V.noSwing ?? cfg.noSwing;      // V: kísérleti változatok (alapból mind ki)
   const ACCS = V.gridAccs ? ACC_NAMES.slice(0, V.gridAccs) : ACC_NAMES, dead = new Set();   // dead: likvidált számlák (V.gridLiq)   // a rács számlái (kísérlet: kevesebb, ha más típus kap saját számlát)
   const RESCUE = 0.0006;                                                   // mentőöv: átlagár + díjak (≈ nullszaldó, minimális haszon)
   const rsiSig = (i, d, r, j) => d > 0 ? sig.rsi[i] < r && sig.J[i] < j : sig.rsi[i] > 100 - r && sig.J[i] > 100 - j;
@@ -225,7 +225,7 @@ export function simulate(days, bars, cfg, now) {
     let prev = null;
     list.forEach(t => {
       const k = all.indexOf(t);
-      t.role = n === 1 || k === n - 1 ? "swing" : k === 0 ? "full" : "split";
+      t.role = NOSW ? (k === 0 || n === 1 ? "full" : "split") : n === 1 || k === n - 1 ? "swing" : k === 0 ? "full" : "split";   // v3.2: nincs swing
       // v2.9: a lánc (TP1 az előző TP1-e után) csak akkor köt, ha az előző TP1-e nincs messze ettől a kereskedéstől – egy messze
       // beragadt kereskedés nem tolhatja el a többiek kiszállását
       const own = tpSet(t.plan, t.avg, null, cfg.minTp2(t.avg, t.plan)), cap = CHAIN_CAP * (t.plan.gap || 3);
