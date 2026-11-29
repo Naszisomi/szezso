@@ -11,6 +11,8 @@ import { computeGaps, atr } from "./engine/gaps.js";
 import { rsi } from "./engine/osc.js";
 import { simulate, ACC_NAMES } from "./grid.js";
 import { simulateSB } from "./sb.js";
+import { wyckoff } from "./engine/wyckoff.js";
+import { loadDrawings } from "./drawings.js";
 import { updateJournal } from "./journal.js";
 import { saveCandles, getPref } from "./store.js";
 export { ACC_NAMES };
@@ -41,7 +43,7 @@ export const WIN_V = { noGrid: 1, noSB: 1, noRSI: 1, extTrend: 20, extExR: 80, e
 // az összimulációban is a valóság szerint: a cross számlák (rács, SB) és az izolált extrém izo is likvidálódhat
 export const REAL_V = { gridLiq: 1, sbLiq: 1, extLiq: 1 };
 export const WIN_BAL = { Fő: 0, Al1: 0, Al2: 0, Al3: 0, Al4: 0, SB: 102000 };
-export const RULES = { v: 2.9, date: "2026-11-29", reset: 9,
+export const RULES = { v: 3.0, date: "2026-11-29", reset: 10,
   note: "végleges felosztás: 6 OKX-számla, 17 000 $ mindegyik – Fő, Al1–Al4 rács (cross + izo kör, 3 DCA), Al5 = SB (silver bullet + extrém izo); a napló ezzel újraszámolva",
   changes: [
     { v: 1, note: "napló-indító: rács + SB (London/TNY/NY AM/NY PM), szűrők, C2, vészfék 20 %, tick-átütés, csúszás" },
@@ -57,7 +59,8 @@ export const RULES = { v: 2.9, date: "2026-11-29", reset: 9,
     { v: 2.6, note: "SB javítás: a belépő 0,1 ATR-rel a vonal előtt; ha az ablakban nincs 15m FVG, az ablak után a nyitás FVG-je a jel. A napló ezzel újraszámolva" },
     { v: 2.7, note: "SB rész-TP: TP1 a legközelebbi másik ablak FVG-je (60 %), utána pozitív stop, a maradék az eredeti célig (TP2); ha a TP1 előtt DCA jön, a régi szabály (átlagár + ½ ATR, egyben). Ez váltja a korábbi ablakváltáskori TP-átírást. A napló ezzel újraszámolva" },
     { v: 2.8, note: "rács swing-cél: a rajzolt nyíl nem cél (több idősík formái); a jelöltek közül a legközelebbi, amelyik az átlagártól legalább 10 $-ra van, ha nincs ilyen: átlagár ± 10 $. A napló ezzel újraszámolva" },
-    { v: 2.9, note: "hibajavítás: a rács láncában egy messze beragadt kereskedés nem tolhatja a többiek TP1-ét a sajátjuknál 1 rácsköznél (3 $) messzebb. Extrém izo lazítva (az 55 napon mérve): 15m RSI < 25, 1h RSI < 40, 15m J < 10 (short: > 75, > 60, > 90). Új Papír-nézet: Összimuláció (55 nap + élő). A napló ezzel újraszámolva" }] };
+    { v: 2.9, note: "hibajavítás: a rács láncában egy messze beragadt kereskedés nem tolhatja a többiek TP1-ét a sajátjuknál 1 rácsköznél (3 $) messzebb. Extrém izo lazítva (az 55 napon mérve): 15m RSI < 25, 1h RSI < 40, 15m J < 10 (short: > 75, > 60, > 90). Új Papír-nézet: Összimuláció (55 nap + élő). A napló ezzel újraszámolva" },
+    { v: 3.0, note: "SB javítás (Zsófi): 1-1-2-4 láb, DCA-k legalább 3 $-ra; méret: ha minden láb kitelt és még 3 $-t megy, a veszteség ≤ az SB-számla 5 %-a; nincs short Wyckoff-akkumulációban / long disztribúcióban, és a rajzolt nyíllal szemben sem; nincs futtatott maradék (egy TP); pozitív stop ½ ATR (min. 0,3 $) nyereségtől; az ablak után a TP a közelebbi mai vagy tegnapi ablak-FVG; a napló a kezdetétől ezzel újraszámolva" }] };
 // görbe [[t, érték]] → függvény: az utolsó t-ig ismert érték
 function curveAt(c) { return t => { let lo = 0, hi = c.length - 1, r = 0; while (lo <= hi) { const m = (lo + hi) >> 1; if (c[m][0] <= t) { r = c[m][1]; lo = m + 1; } else hi = m - 1; } return r; }; }
 
@@ -267,7 +270,14 @@ export class PlanManager {
     const bal = (src && src.bal) || this.balances(), tick = this.insts[key].tick, V = (src && src.v) || this.variant || {}, X = V.stake || 1;
     const trend = V.trend || V.extTrend ? trendFn(d.daily, V.trend || V.extTrend) : null;
     const gridCfg = { v: V, trend, filter, tick, bal, remMode: getPref("paper.remMode", "a"), swan: SWAN, six: hype ? 6 : null, sized: hype, minTp2: (avg, p) => hype ? 2 : Math.max(2 * ((p && p.atr) || avg * 0.004), avg * 0.004) };
-    const sbRun = hype && d.bars5 && days[0] ? extEq => simulateSB(d.bars5.filter(b => b.t >= days[0].T), { v: V, trend, filter, tick, sized: true, bal: bal.SB * X, swan: SWAN, extStart: ACC_NAMES.reduce((s, a) => s + bal[a], 0), extEq, bars1h: d.bars,
+    // v3.0 SB: az indikátor Wyckoffja (1h, óránként, csak lezárt gyertyákból) és a rajzolt nyilak iránya
+    const wyC = new Map(), H1 = d.bars || [];
+    const wyAt = t => { const h = Math.floor(t / 3600000); if (wyC.has(h)) return wyC.get(h); let lo = 0, hi = H1.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (H1[m].t + 3600000 <= t) { k = m; lo = m + 1; } else hi = m - 1; }
+      let w = null; if (k >= 200) { try { w = wyckoff(H1.slice(Math.max(0, k - 1499), k + 1).map(b => ({ ...b, done: true })), 80); } catch { w = null; } } wyC.set(h, w); return w; };
+    const arrows = (() => { try { return loadDrawings(key).filter(x => (x.type === "arrow" || x.type === "path") && x.pts && x.pts.length >= 2); } catch { return []; } })();
+    // a hozzá időben legközelebbi (±24 óra) nyíl: lefelé mutató nyíl = long belépő (a hegyénél), felfelé = short
+    const arrowDir = t => { let best = null; for (const a of arrows) { const q = a.pts[a.pts.length - 1], p0 = a.pts[a.pts.length - 2]; if (q.p === p0.p || Math.abs(q.t - t) > 86400000) continue; if (!best || Math.abs(q.t - t) < Math.abs(best.q.t - t)) best = { q, dir: q.p < p0.p ? 1 : -1 }; } return best ? best.dir : 0; };
+    const sbRun = hype && d.bars5 && days[0] ? extEq => simulateSB(d.bars5.filter(b => b.t >= days[0].T), { v: V, sb3: RULES.v >= 3, wyAt, arrowDir, trend, filter, tick, sized: true, bal: bal.SB * X, swan: SWAN, extStart: ACC_NAMES.reduce((s, a) => s + bal[a], 0), extEq, bars1h: d.bars,
       // vastag egyezésvonalak a silver bullet belépőjéhez: az adott nap tervéből (15m, 1h, 4h)
       gpz: t => { const day = days.filter(x => x.T <= t).pop() || days[0]; return (day.long && day.long.cand && day.long.cand.gpz) || (day.short && day.short.cand && day.short.cand.gpz) || []; },
       cfLines: t => { const day = days.filter(x => x.T <= t).pop() || days[0]; return ["long", "short"].flatMap(k => day[k] && day[k].cand ? ["m15", "h1", "h4"].flatMap(f => (day[k].cand[f] && day[k].cand[f].cf) || []) : []).filter(g => g.n >= 5); } }) : null;
