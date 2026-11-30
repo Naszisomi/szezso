@@ -72,13 +72,35 @@ export function simulateSB(bars, cfg) {
   let win = null, lastWin = null, id = 0, wasAsia = false;
   const live = () => trades.filter(t => !t.ext && (t.state === "vár" || t.state === "aktív"));
   let tNow = 0, liqs = null;
+  // v4.2: számlánkénti tőke és a teljes kitöltéshez szükséges margin (10×) – ha nem fér bele, a Papír fül átpakolást javasol
+  function statAt(a, px, t) {
+    const op = trades.filter(x => !x.ext && x.sub === a && (x.state === "aktív" || x.state === "vár"));
+    const eq = base(a, t) + (realSub[a] || 0) + op.reduce((x, q) => x + (q.state === "aktív" ? q.dir * (px - q.avg) * q.open : 0), 0);
+    const full = op.reduce((x, q) => x + q.legs.reduce((y, l) => y + l.units * q.unit * l.p, 0), 0), now = op.reduce((x, q) => x + q.open * px, 0);
+    // összeomlás-próba (mint 2025.10.10-én): long −50 % VAGY short +30 % – a kettő nem jön egyszerre, ezért a rosszabbik számít
+    // az összeomlás-próba ugyanaz, mint a méretezésnél: a kör belépőjétől −50 % / +30 %, a lezárt tőkére (realizált) vetítve
+    const crash = a === cfg.safeAcc ? 0 : Math.max(...[1, -1].map(d => op.filter(q => q.dir === d).reduce((x, q) => x + Math.max(0, crashLoss(q, px)), 0)));
+    const cap = base(a, t) + (realSub[a] || 0);
+    return { eq, now, full, crash, spare: 0.9 * cap - crash, need: Math.max(0, full / 10 - eq, crash - 0.9 * cap) };
+  }
+  const needLog = V.needLog ? {} : null;
+  // a számla alaptőkéje t-kor: a beállított kezdőegyenleg + az addig rögzített átpakolások
+  const base = (a, t) => (cfg.subBal ? cfg.subBal(a) : 17000) + (cfg.xfer ? cfg.xfer(a, t) : 0);
+  // összeomlás-próba egy körre (long −50 %, short +30 % a ref. árhoz képest, a ki nem töltött lábakkal együtt)
+  const crashLoss = (t, ref) => { const cp = (t.legs && t.legs[0] ? t.legs[0].p : ref) * (t.dir > 0 ? 0.5 : 1.3); let q = t.open || 0, c = (t.open || 0) * (t.avg || 0);
+    t.legs.forEach((l, k) => { if (k >= (t.filled || 0) && t.dir * (l.p - cp) > 0) { q += l.units * t.unit; c += l.units * t.unit * l.p; } });
+    return q > 0 ? -t.dir * (cp - c / q) * q : 0; };
+  // a méret felső határa: a számla összes köre + az új kör együtt is túlélje az összeomlást (a tőke 90 %-áig)
+  const crashCapUnit = (sub, dir, legs, ref, eq) => { if (!(V.crashCap ?? cfg.crashCap)) return Infinity;
+    const other = trades.filter(t => !t.ext && t.sub === sub && t.dir === dir && (t.state === "aktív" || t.state === "vár")).reduce((x, t) => x + Math.max(0, crashLoss(t, ref)), 0);
+    const one = crashLoss({ dir, legs, unit: 1, filled: 0, open: 0 }, ref); return one > 0 ? Math.max(0, (0.9 * eq - other) / one) : Infinity; };
   // v4.2: számlánkénti cross likvidáció (Fő, Al1–Al4, SB): ha a számla saját tőkéje a gyertya legrosszabb árán a fenntartási
   // margin (a pozíció értékének 1 %-a) alá esik, a számla összes köre ott zárul. Óvatos: a gyertyán belül előbb a rossz irány jön.
   const liqSeen = new Set();
   const subLiqCheck = (a, b) => {
     if (liqSeen.has(a + b.t)) return false; liqSeen.add(a + b.t);
     const ts = trades.filter(t => !t.ext && t.sub === a && t.state === "aktív" && t.open > 0), w = t => t.dir > 0 ? b.l : b.h;
-    const eq = (cfg.subBal ? cfg.subBal(a) : 17000) + (realSub[a] || 0) + ts.reduce((x, t) => x + t.dir * (w(t) - t.avg) * t.open, 0);
+    const eq = base(a, b.t) + (realSub[a] || 0) + ts.reduce((x, t) => x + t.dir * (w(t) - t.avg) * t.open, 0);
     if (eq > ts.reduce((x, t) => x + 0.01 * t.open * w(t), 0)) return false;
     for (const t of ts) { closePart(t, t.open, w(t), b, `LIKVIDÁLVA (a ${a} számla tőkéje elfogyott)`, TAKER_); wlog(t, `${a} számla likvidálva`); }
     for (const t of trades) if (!t.ext && t.sub === a && t.state === "vár") { t.state = "lejárt"; t.closeT = b.t; }
@@ -112,7 +134,7 @@ export function simulateSB(bars, cfg) {
       legs.push({ p: g ?? prev - d * 4, why: g != null ? `DCA${k} (order blokk, ≥ 4 $)` : `DCA${k} (4 $)`, units: [1, 1, 2, 4][k] }); }
     return legs;
   };
-  const safeUnit = (legs, sub) => Math.floor(Math.min(170000, 10 * ((cfg.subBal ? cfg.subBal(sub) : 17000) + (realSub[sub] || 0))) / legs.reduce((x, l) => x + l.units * l.p, 0) * 10) / 10;
+  const safeUnit = (legs, sub) => Math.floor(Math.min(170000, 10 * (base(sub, tNow) + (realSub[sub] || 0))) / legs.reduce((x, l) => x + l.units * l.p, 0) * 10) / 10;
   const liveExt = () => trades.filter(t => t.ext && (t.state === "vár" || t.state === "aktív"));
   const wlog = (t, msg) => { const w = logs.find(x => x.key === t.wkey); if (w) w.log.push(msg); };
   const side = d => d > 0 ? "long" : "short";
@@ -409,6 +431,7 @@ export function simulateSB(bars, cfg) {
     if (V.winTp || V.extWinTp || V.rsiWinTp) { const a = curWinTp(1), z = curWinTp(-1); if (a || z) winTp.push([b.t, a ? a.p : null, z ? z.p : null]); }
     extStep(i, b, lines);
     if (RK && S4) rkStep(i, b, lines);
+    if (needLog && (b.t + 300000) % 3600000 === 0) for (const a of [...cfg.sbAccs, cfg.safeAcc]) { const x = statAt(a, b.c, b.t); if (x.need > 1) { const g = needLog[a] = needLog[a] || { h: 0, max: 0, crash: 0, margin: 0, both: 0 }; g.h++; g.max = Math.max(g.max, x.need); const c1 = x.crash - 0.9 * x.eq > 1, c2 = x.full / 10 - x.eq > 1; if (c1 && c2) g.both++; else if (c1) g.crash++; else g.margin++; } }
 
     // megbízások: az FVG után mindkét irányba, a cél (az ablak nyitóvonala) két oldalán
     const act = asia || halted ? null : win || lastWin;      // az ablak után is keres, amíg a következő ablak el nem indul
@@ -481,8 +504,8 @@ export function simulateSB(bars, cfg) {
         if (cfg.safeAcc && cfg.bigAt && cfg.bigAt(b.t, dir) && liveSub(cfg.safeAcc, dir) < 1) { sub = cfg.safeAcc; safe = true; }
         else for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < 2) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } }
         if (!sub) { if (!act.fullLog) { act.fullLog = true; act.log.push(`${side(dir)}: minden SB-rács számla foglalt – nincs új kör`); } continue; }
-        if (safe) { legs2 = obLegs(b.t, dir, e); unit = safeUnit(legs2, sub); L2 = null; }
-        else { const eq2 = (cfg.subBal ? cfg.subBal(sub) : 17000) + (realSub[sub] || 0), wc2 = legs.reduce((x, l) => x + l.units * dir * (l.p - (legs[3].p - dir * 3)), 0); unit = Math.floor((RISK ?? 0.25) * eq2 / Math.abs(wc2) * 10) / 10; }
+        if (safe) { legs2 = obLegs(b.t, dir, e); unit = safeUnit(legs2, sub); if (V.safeCrash) unit = Math.floor(Math.min(unit, crashCapUnit(sub, dir, legs2, e, base(sub, b.t) + (realSub[sub] || 0))) * 10) / 10; L2 = null; }
+        else { const eq2 = base(sub, b.t) + (realSub[sub] || 0), wc2 = legs.reduce((x, l) => x + l.units * dir * (l.p - (legs[3].p - dir * 3)), 0); unit = Math.floor(Math.min((RISK ?? 0.25) * eq2 / Math.abs(wc2), crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10; }
         if (unit <= 0) continue;
       }
       const t = { id: ++id, acc: "SB", sub, safe, dir, legs: legs2, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: act.t, window: safe ? "Biztos: SB nagy mozgás után" : WNAME[act.idx],
@@ -509,9 +532,9 @@ export function simulateSB(bars, cfg) {
       for (let q = 1; q < 4; q++) { const prev = legs[q - 1].p, g = pool.filter(p => dir * (prev - p) >= 4).sort((x, y) => dir * (y - x))[0];
         legs.push({ p: g ?? prev - dir * 4, why: g != null ? `DCA${q} (1d order blokk / rajzolt vonal, ≥ 4 $)` : `DCA${q} (4 $)`, units: [1, 1, 2, 4][q] }); }
       const worst = legs[3].p - dir * 4, wl = legs.reduce((x, l) => x + l.units * dir * (l.p - worst), 0);
-      const eq2 = (cfg.subBal ? cfg.subBal(sub) : 17000) + (realSub[sub] || 0), vd = cfg.vdAt ? cfg.vdAt(T) : 0, boost = vd === dir ? VDB : 1;
+      const eq2 = base(sub, T) + (realSub[sub] || 0), vd = cfg.vdAt ? cfg.vdAt(T) : 0, boost = vd === dir ? VDB : 1;
       const cap = 10 * eq2 / legs.reduce((x, l) => x + l.units * l.p, 0);          // teljes kitöltésnél se legyen több 10× áttétnél
-      const unit = Math.floor(Math.min((RISK ?? 0.25) * eq2 / wl * boost, cap) * 10) / 10; if (!(unit > 0)) continue;
+      const unit = Math.floor(Math.min((RISK ?? 0.25) * eq2 / wl * boost, cap, crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10; if (!(unit > 0)) continue;
       const t = { id: ++id, acc: "SB", sub, rk: true, dir, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: "RSI-KDJ + alakzat",
         wkey: "rk" + T + dir, fvg: null, target: null, L: null, atr: at15[k], fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true,
         why: `15m RSI ${Math.round(r15[k])}, J ${Math.round(J15[k])}, 1h chartminta${boost > 1 ? `, egyirányú volumendivergencia → ×${VDB} méret` : ""}` };
@@ -529,15 +552,6 @@ export function simulateSB(bars, cfg) {
   const extNow = b15.length > 1 && b1h.length > 1 ? { r15: r15[b15.length - 2], r1h: r1h[b1h.length - 2], j15: J15[b15.length - 2], t15: b15[b15.length - 2].t } : null;
   // v4.2: számlánkénti tőke és a teljes kitöltéshez szükséges margin (10×) – ha nem fér bele, a Papír fül átpakolást javasol
   const subStat = {};
-  if (S4) for (const a of [...cfg.sbAccs, cfg.safeAcc].filter(Boolean)) {
-    const op = trades.filter(t => !t.ext && t.sub === a && (t.state === "aktív" || t.state === "vár"));
-    const eq = (cfg.subBal ? cfg.subBal(a) : 17000) + (realSub[a] || 0) + op.reduce((x, t) => x + (t.state === "aktív" ? t.dir * (last.c - t.avg) * t.open : 0), 0);
-    const full = op.reduce((x, t) => x + t.legs.reduce((y, l) => y + l.units * t.unit * l.p, 0), 0), now = op.reduce((x, t) => x + t.open * last.c, 0);
-    // összeomlás-próba (mint 2025.10.10-én: −50 % kanóc): long −50 %, short +30 % az utolsó árhoz képest, a még ki nem töltött lábakkal együtt
-    const crash = op.reduce((x, t) => { const cp = last.c * (t.dir > 0 ? 0.5 : 1.3); let q = t.open, c = t.open * (t.avg || 0);
-      t.legs.forEach((l, k) => { if (k >= t.filled && t.dir * (l.p - cp) > 0) { q += l.units * t.unit; c += l.units * t.unit * l.p; } });
-      return x + (q > 0 ? t.dir * (cp - c / q) * q : 0); }, 0);
-    subStat[a] = { eq, now, full, crash, need: Math.max(0, full / 10 - eq, -crash - 0.9 * eq) };
-  }
-  return { trades, events, last, windows, curve, halts, extNow, winTp, subStat, liqs: liqs || [] };
+  if (S4) for (const a of [...cfg.sbAccs, cfg.safeAcc].filter(Boolean)) subStat[a] = statAt(a, last.c, Infinity);
+  return { trades, events, last, windows, curve, halts, extNow, winTp, subStat, liqs: liqs || [], needLog };
 }

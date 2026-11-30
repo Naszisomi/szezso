@@ -58,7 +58,8 @@ export function renderPaper(el, plans, key, rerender) {
   }
   const trades = V4 ? src.trades.filter(src.okT) : src.trades.filter(mine), events = V4 ? src.events.filter(src.okE) : src.events.filter(e => (sb && V4 && !ext) ? (acc === "Összes" || subOf(e) === acc) : (sb || all || rsiM || acc === "Összes" || e.acc === acc));
   const ordTrades = V4 ? src.ord : (rsiM ? rss.trades : ext ? sbs.trades.filter(isExt) : sb ? sbs.trades.filter(t => !isExt(t)) : all ? [...sim.trades, ...rss.trades, ...sbs.trades] : sim.trades).filter(mine);     // élő megbízások: mindig a mostani szabályokból
-  const start = V4 ? (acc === "Összes" ? (mode === "safe" ? B.SB : mode === "all" ? ALL_ACC.reduce((x, a) => x + B[a], 0) : ACC_NAMES.reduce((x, a) => x + B[a], 0)) : B[acc]) : rsiM ? B[ACC_NAMES[ACC_NAMES.length - 1]] : (sb && V4 && !ext) ? (acc === "Összes" ? ALL_ACC.reduce((x, a) => x + B[a], 0) : B[acc]) : sb ? B.SB : all ? ALL_ACC.reduce((s, a) => s + B[a], 0) : acc === "Összes" ? ACC_NAMES.reduce((s, a) => s + B[a], 0) : B[acc];
+  const XFL = getPref("paper.transfers", []), xnet = a => (Array.isArray(XFL) ? XFL : []).reduce((x, f) => x + (f.to === a ? f.amt : f.from === a ? -f.amt : 0), 0);
+  const start = V4 ? (acc === "Összes" ? (mode === "safe" ? B.SB + xnet("SB") : mode === "all" ? ALL_ACC.reduce((x, a) => x + B[a], 0) : ACC_NAMES.reduce((x, a) => x + B[a] + xnet(a), 0)) : B[acc] + xnet(acc)) : rsiM ? B[ACC_NAMES[ACC_NAMES.length - 1]] : (sb && V4 && !ext) ? (acc === "Összes" ? ALL_ACC.reduce((x, a) => x + B[a], 0) : B[acc]) : sb ? B.SB : all ? ALL_ACC.reduce((s, a) => s + B[a], 0) : acc === "Összes" ? ACC_NAMES.reduce((s, a) => s + B[a], 0) : B[acc];
   const haltOn = [sim.halts, sbs.halts].some(h => h && h.length && h[h.length - 1].on);
   const realized = events.reduce((s, e) => s + e.pnl, 0);
   const open = trades.filter(t => OPEN.includes(t.state) && t.open > 0), last = sim.last ? sim.last.c : NaN;
@@ -74,10 +75,14 @@ export function renderPaper(el, plans, key, rerender) {
   // a rács és a silver bullet külön: így a rácsos kereskedés statisztikája tiszta marad
   if (V4) {
     // átpakolási figyelmeztetés: ha egy számla a teljes kitöltést (10×) vagy az összeomlás-próbát (long −50 %, short +30 %) nem bírja
-    const ss = (sim.sb && sim.sb.subStat) || {}, need = Object.entries(ss).filter(([, x]) => x.need > 1);
+    const ss = (sim.sb && sim.sb.subStat) || {}, need = Object.entries(ss).filter(([, x]) => x.need >= 100);
     for (const [a, x] of need) {
-      const from = Object.entries(ss).filter(([b]) => b !== a).map(([b, y]) => [b, y.eq * 0.9 + Math.min(0, y.crash) - y.full / 10]).sort((p, q) => q[1] - p[1])[0];
-      o.push(`<p style="background:#FFF3E0;color:#E65100;padding:6px 10px;border-radius:6px"><b>Átpakolás kell:</b> a(z) ${a} számla nyitott köreit (a még ki nem töltött lábakkal) egy összeomlás (long −50 %, short +30 %) vagy a teljes kitöltés 10× marginja nem bírná – tegyél át legalább <b>${Math.ceil(x.need / 100) * 100} $</b>-t${from && from[1] > x.need ? ` (pl. a(z) ${from[0]} számláról)` : ""}.</p>`);
+      const amt = Math.ceil(x.need / 100) * 100;
+      // csak olyan forrás jöhet szóba, amelyik az átadás után is bírja a saját köreit (összeomlás-próba és 10× margin)
+      const from = Object.entries(ss).filter(([b, y]) => b !== a && Math.min(y.spare, y.eq - y.full / 10) - amt >= 0).sort((p, q) => q[1].spare - p[1].spare)[0];
+      o.push(`<p style="background:#FFF3E0;color:#E65100;padding:6px 10px;border-radius:6px"><b>Átpakolás kell:</b> a(z) ${a} számla nyitott köreit (a még ki nem töltött lábakkal) egy összeomlás (long −50 %, short +30 %) vagy a teljes kitöltés 10× marginja nem bírná – ${from
+        ? `tegyél át legalább <b>${amt} $</b>-t a(z) ${from[0]} számláról, és rögzítsd itt: <button data-xf="${from[0]}|${a}|${amt}">Átpakolás rögzítése (${from[0]} → ${a}, ${amt} $)</button>`
+        : `egyik számlán sincs elég szabad tartalék, ezért ne pakolj át; az app a következő köröket kisebbre méretezi, amíg a számla ismét bírja.`}</p>`);
     }
     const lq = (sim.sb && sim.sb.liqs) || [];
     if (lq.length) o.push(`<p style="background:#FFEBEE;color:#B71C1C;padding:6px 10px;border-radius:6px"><b>Likvidáció a szimulációban:</b> ${lq.map(x => `${x.sub} ${fmtT.format(x.t)}`).join(", ")}</p>`);
@@ -147,11 +152,15 @@ export function renderPaper(el, plans, key, rerender) {
     }), "Még nincs lezárt kereskedés."));
     o.push(`<h3>Kumulált PnL</h3>` + spark(pts, start));
   } else if (sub === "set") {
-    o.push(`<p>Számlánkénti kezdőegyenleg (alapból ${DEFAULT_BAL.toLocaleString("hu-HU")} $, 6 számla, mint az OKX-en, összesen 102 000 $: Fő és Al1–Al4 a rács, az SB az 5. alszámla – silver bullet és extrém izo). A méretezés ebből számol: ${SWAN} $-os esés (long, legfeljebb 0-ig) vagy emelkedés (short) se likvidálja a számlát, mind a 4 láb kitelve.</p>`);
+    o.push(`<p>Számlánkénti kezdőegyenleg (alapból ${DEFAULT_BAL.toLocaleString("hu-HU")} $, 6 számla, összesen 102 000 $: Fő és Al1–Al4 az SB-rács és az RSI-KDJ körök, az SB számla a biztos körök). Ez a teljes múlt kiinduló egyenlege – ha pénzt pakolsz a számlák között, ne ezt írd át, hanem lent az „Átpakolás” részt használd.</p>`);
     o.push(`<table>${ALL_ACC.map(a => `<tr><th>${a}</th><td><input type="number" step="100" min="0" data-bal="${a}" value="${bal[a]}"> $</td></tr>`).join("")}</table>`);
-    if (V4) { const rk = +getPref("paper.risk", RISK_DEF);
-      o.push(`<h3>Kör-kockázat (az SB-rács és az RSI-KDJ körök mérete)</h3><p class="muted">Egy kör mérete: ha mind a 4 láb kitelt és az ár még 3 $-t (RSI-KDJ: 4 $-t) megy, a veszteség a számla ennyi százaléka. A 18 hónapos teszten (Binance + OKX gyertyák, számlánkénti likvidációval): 25 % → +36 200 $, likvidáció nincs; 30 % → +42 000 $, likvidáció nincs, de a 2025.10.10-i kanócnál az Al2 kb. 1 400 $-ra volt tőle; 35 % → az Al2 likvidálódott volna (összesen +26 700 $).</p>` +
-        [[0.25, "25 % (ajánlott)"], [0.3, "30 % (határeset)"], [0.35, "35 % (a teszten likvidált)"], [0.5, "50 %"]].map(([v, l]) => `<label style="display:block;margin:4px 0"><input type="radio" name="rk" value="${v}" ${Math.abs(rk - v) < 1e-9 ? "checked" : ""}> ${l}</label>`).join("")); }
+    if (V4) { const rk = +getPref("paper.risk2", RISK_DEF);
+      o.push(`<h3>Kör-kockázat (az SB-rács és az RSI-KDJ körök mérete)</h3><p class="muted">Egy kör mérete: ha mind a 4 láb kitelt és az ár még 3 $-t (RSI-KDJ: 4 $-t) megy, a veszteség a számla ennyi százaléka. Mellé az összeomlás-korlát: egy új kör csak akkora lehet, hogy a számla egyirányú körei együtt is túléljenek egy −50 %-os esést (long) / +30 %-os emelkedést (short), a tőke 90 %-áig. A 18 hónapos teszten a korláttal: 25 % → kb. +33 000 $, 35 % → kb. +40 000 $, 50 % → +47 900 $ – likvidáció és mínuszos hónap egyiknél sem.</p>` +
+        [[0.25, "25 %"], [0.35, "35 %"], [0.5, "50 % (ajánlott)"]].map(([v, l]) => `<label style="display:block;margin:4px 0"><input type="radio" name="rk" value="${v}" ${Math.abs(rk - v) < 1e-9 ? "checked" : ""}> ${l}</label>`).join(""));
+      const xs = getPref("paper.transfers", []), XS = Array.isArray(xs) ? xs : [], opt = ALL_ACC.map(a => `<option>${a}</option>`).join("");
+      o.push(`<h3>Átpakolás a számlák között</h3><p class="muted">A kezdőegyenleget ne írd át, ha pénzt pakolsz – az visszamenőleg az egész múltat átméretezné. Itt rögzítsd: az app a rögzítés pillanatától számol vele.</p>
+        <p>Honnan <select data-xf-from>${opt}</select> hová <select data-xf-to>${opt.replace("<option>Al1</option>", "<option selected>Al1</option>")}</select> mennyit <input data-xf-amt type="number" min="0" step="100" style="width:90px"> $ <button data-xf-add="1">Rögzítés (most)</button></p>` +
+        (XS.length ? table(["Mikor", "Honnan", "Hová", "Összeg", ""], XS.map((f, k) => [fmtT.format(f.t), f.from, f.to, usd(f.amt, false), `<button data-xf-del="${k}">törlés</button>`]), "") : `<p class="muted">Még nincs rögzített átpakolás.</p>`)); }
     const rm = getPref("paper.remMode", "a");
     o.push(`<h3>Részben zárt kereskedés DCA-ja (a maradék kiegészítése)</h3>` + [["a", "a) az első DCA az eredeti entry + DCA1 méretére egészít ki"], ["b", "b) az első DCA az eredeti entry méretére egészít ki"], ["c", "c) az első DCA a maradék méretével, utána duplázva"]]
       .map(([k, l]) => `<label style="display:block;margin:4px 0"><input type="radio" name="rm" value="${k}" ${rm === k ? "checked" : ""}> ${l}</label>`).join("") + `<p class="muted">Utána mindhárom a szokásos duplázással megy: minden további DCA a nyitott mérettel egyenlő.</p>`);
@@ -168,13 +177,21 @@ export function renderPaper(el, plans, key, rerender) {
   if (exl) exl.onclick = () => exportLong(plans);
   const exd = el.querySelector("[data-export-data]");
   if (exd) exd.onclick = () => exportData(plans);
+  // minden beállítás-változás után az élő ÉS a 180 napos / 18 hónapos szimuláció is újraszámol
+  const redo = () => { plans.osszSims = {}; plans.runSim(key); rerender(); };
+  const addXf = (from, to, amt) => { if (!(amt > 0) || from === to) return; const xs = getPref("paper.transfers", []); (Array.isArray(xs) ? xs : []);
+    setPref("paper.transfers", [...(Array.isArray(xs) ? xs : []), { t: Date.now(), from, to, amt }]); redo(); };
+  el.querySelectorAll("[data-xf]").forEach(b => b.onclick = () => { const [f, t, a] = b.dataset.xf.split("|"); addXf(f, t, +a); });
+  const xa = el.querySelector("[data-xf-add]");
+  if (xa) xa.onclick = () => addXf(el.querySelector("[data-xf-from]").value, el.querySelector("[data-xf-to]").value, +el.querySelector("[data-xf-amt]").value);
+  el.querySelectorAll("[data-xf-del]").forEach(b => b.onclick = () => { const xs = getPref("paper.transfers", []); if (Array.isArray(xs)) { xs.splice(+b.dataset.xfDel, 1); setPref("paper.transfers", xs); } redo(); });
   const sv = el.querySelector("[data-save]");
   if (sv) sv.onclick = () => {
     const nb = {}; el.querySelectorAll("[data-bal]").forEach(i => nb[i.dataset.bal] = Math.max(0, +i.value || DEFAULT_BAL));
     setPref("paper.bal6", nb);
     const r = el.querySelector('input[name="rm"]:checked'); if (r) setPref("paper.remMode", r.value);
-    const r2 = el.querySelector('input[name="rk"]:checked'); if (r2) setPref("paper.risk", +r2.value);
-    plans.runSim(key); rerender();
+    const r2 = el.querySelector('input[name="rk"]:checked'); if (r2) setPref("paper.risk2", +r2.value);
+    redo();
   };
 }
 

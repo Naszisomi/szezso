@@ -48,7 +48,7 @@ export const WIN_V = { noGrid: 1, noSB: 1, noRSI: 1, extTrend: 20, extExR: 80, e
 // az összimulációban is a valóság szerint: a cross számlák (rács, SB) és az izolált extrém izo is likvidálódhat
 export const REAL_V = { gridLiq: 1, sbLiq: 1, extLiq: 1 };
 export const WIN_BAL = { Fő: 0, Al1: 0, Al2: 0, Al3: 0, Al4: 0, SB: 102000 };
-export const RULES = { v: 4.2, date: "2026-11-30", reset: 16,
+export const RULES = { v: 4.3, date: "2026-11-30", reset: 17,
   note: "végleges felosztás: 6 OKX-számla, 17 000 $ mindegyik – Fő, Al1–Al4 rács (cross + izo kör, 3 DCA), Al5 = SB (silver bullet + extrém izo); a napló ezzel újraszámolva",
   changes: [
     { v: 1, note: "napló-indító: rács + SB (London/TNY/NY AM/NY PM), szűrők, C2, vészfék 20 %, tick-átütés, csúszás" },
@@ -71,8 +71,9 @@ export const RULES = { v: 4.2, date: "2026-11-30", reset: 16,
     { v: 3.3, note: "az RSI-kereskedés (Al4) kikerült; a pozitív stop valóban pozitív: az átlagár + 2 × piaci díj + csúszás + 0,1 $ (rács, SB, extrém izo); a napló a kezdetétől ezzel újraszámolva" },
     { v: 4.0, note: "új felosztás (18 hónapos teszt): a régi rács és az extrém izo kikerült; Fő + Al1–Al4 = SB-rács (körkörösen, számlánként irányonként 2 kör, kör-kockázat 25 %); SB-számla = biztos belépők: SB nagy mozgás után és 4h gapzárás (1h supertrend + PD egyirányú), DCA 1d/4h order blokkon ≥ 4 $, TP ≥ 1 $ szint, a teljes pozíció ≤ 170 000 $; a napló a kezdetétől ezzel újraszámolva" },
     { v: 4.1, note: "javítás: az SB-rács körei a saját számlájukon (Fő, Al1–Al4) könyvelődnek – a teljes 102 000 $ látszik; a „❗” gomb: csak a lezárt rajzok számítanak, a lezárás pillanatától (nyíl = irány, vízszintes vonal/sugár = DCA-jelölt); a napló a kezdetétől ezzel újraszámolva" },
-    { v: 4.2, note: "az SB-rács számláin (Fő, Al1–Al4) RSI-KDJ + alakzat körök is: 15m RSI < 30 és J < 15 + egyirányú 1h chartminta (short: > 70, > 85), piaci belépő, DCA 1d order blokkon ≥ 4 $ (1-1-2-4), TP a legközelebbi szint ≥ 0,3 $-ra, pozitív stop, EMA20-őr; egyirányú volumendivergenciánál ×1,5 méret; a rajzolt nyilak hegye TP-jelölt (fordulópont); számlánkénti likvidáció a szimulációban (a 18 hónapos teszten 35 %-os kör-kockázatnál a 2025.10.10-i kanóc likvidálta volna az Al2-t – ezért marad 25 %, állítható), teljes kitöltésnél legfeljebb 10× áttét, átpakolási figyelmeztetés (összeomlás-próba: long −50 %, short +30 %); a napló a kezdetétől ezzel újraszámolva" }] };
-export const RISK_DEF = 0.25;
+    { v: 4.2, note: "az SB-rács számláin (Fő, Al1–Al4) RSI-KDJ + alakzat körök is: 15m RSI < 30 és J < 15 + egyirányú 1h chartminta (short: > 70, > 85), piaci belépő, DCA 1d order blokkon ≥ 4 $ (1-1-2-4), TP a legközelebbi szint ≥ 0,3 $-ra, pozitív stop, EMA20-őr; egyirányú volumendivergenciánál ×1,5 méret; a rajzolt nyilak hegye TP-jelölt (fordulópont); számlánkénti likvidáció a szimulációban (a 18 hónapos teszten 35 %-os kör-kockázatnál a 2025.10.10-i kanóc likvidálta volna az Al2-t – ezért marad 25 %, állítható), teljes kitöltésnél legfeljebb 10× áttét, átpakolási figyelmeztetés (összeomlás-próba: long −50 %, short +30 %); a napló a kezdetétől ezzel újraszámolva" },
+    { v: 4.3, note: "kör-kockázat 50 % összeomlás-korláttal: egy új kör csak akkora lehet, hogy a számla egyirányú körei együtt is túléljenek egy −50 %-os esést (long) / +30 %-os emelkedést (short), a tőke 90 %-áig (18 hónapos teszt: +47 946 $, likvidáció és mínuszos hónap nélkül); az átpakolás dátummal rögzül és csak onnantól számít (a kezdőegyenleget nem írja át); a figyelmeztetés csak olyan forrásszámlát javasol, amelyik utána is bírja a saját köreit; a napló a kezdetétől ezzel újraszámolva" }] };
+export const RISK_DEF = 0.5;
 // görbe [[t, érték]] → függvény: az utolsó t-ig ismert érték
 function curveAt(c) { return t => { let lo = 0, hi = c.length - 1, r = 0; while (lo <= hi) { const m = (lo + hi) >> 1; if (c[m][0] <= t) { r = c[m][1]; lo = m + 1; } else hi = m - 1; } return r; }; }
 
@@ -313,8 +314,9 @@ export class PlanManager {
     const ob1C = new Map(), ob1dAt = (t, dir) => { const key = Math.floor(t / 86400000); let o = ob1C.get(key);
       if (!o) { const d1 = DYc.filter(b => b.t + 86400000 <= t).map(b => ({ ...b, done: true })), c = d1.length > 210 ? orderBlocks(d1) : { bulls: [], bears: [] }; o = { 1: c.bulls.map(x => x.top), [-1]: c.bears.map(x => x.bot) }; ob1C.set(key, o); }
       return o[dir] || []; };
-    const RISKP = V.sbRiskPct ?? +getPref("paper.risk", RISK_DEF);
-    const v4cfg = V4 ? { sbAccs: ACC_NAMES.slice(0, 5), safeAcc: "SB", sbRisk: RULES.v >= 4.2 ? RISKP : 0.25, rsiK: RULES.v >= 4.2, subLiq: RULES.v >= 4.2, vdBoost: RULES.v >= 4.2 ? 1.5 : 1, ob1dAt, arrowTips, chAt: t => { const r = engAt(t); return r && r.ch || []; }, vdAt: t => { const r = engAt(t); return r && r.vd || 0; }, subBal: a => bal[a] * X, bigAt, obAt, stAt: t => { const r = engAt(t); return r ? r.st : 0; }, pdAt: t => { const r = engAt(t); return r ? r.pd : 0; }, bars4h: d.bars4 } : {};
+    const RISKP = V.sbRiskPct ?? +getPref("paper.risk2", RISK_DEF);
+    const XF = V.transfers ?? (() => { const x = getPref("paper.transfers", []); return Array.isArray(x) ? x : []; })();
+    const v4cfg = V4 ? { sbAccs: ACC_NAMES.slice(0, 5), safeAcc: "SB", sbRisk: RULES.v >= 4.2 ? RISKP : 0.25, rsiK: RULES.v >= 4.2, crashCap: RULES.v >= 4.3, xfer: (a, t) => XF.reduce((x, f) => x + (f.t <= t ? (f.to === a ? f.amt : f.from === a ? -f.amt : 0) : 0), 0), subLiq: RULES.v >= 4.2, vdBoost: RULES.v >= 4.2 ? 1.5 : 1, ob1dAt, arrowTips, chAt: t => { const r = engAt(t); return r && r.ch || []; }, vdAt: t => { const r = engAt(t); return r && r.vd || 0; }, subBal: a => bal[a] * X, bigAt, obAt, stAt: t => { const r = engAt(t); return r ? r.st : 0; }, pdAt: t => { const r = engAt(t); return r ? r.pd : 0; }, bars4h: d.bars4 } : {};
     const sbRun = hype && d.bars5 && days[0] ? extEq => simulateSB(d.bars5.filter(b => b.t >= days[0].T), { ...v4cfg, userLines, v: V4 ? { noExt: 1, ...V } : V, sb3: RULES.v >= 3, bePlus: RULES.v >= 3.3 ? 0.1 : null, extBE: RULES.v >= 3.2 ? 0.5 : null, sbGuard: RULES.v >= 3.1 ? 'ema' : null, wyAt, arrowDir, dailyAt, trend, filter, tick, sized: true, bal: bal.SB * X, swan: SWAN, extStart: ACC_NAMES.reduce((s, a) => s + bal[a], 0), extEq, bars1h: d.bars,
       // vastag egyezésvonalak a silver bullet belépőjéhez: az adott nap tervéből (15m, 1h, 4h)
       gpz: t => { const day = days.filter(x => x.T <= t).pop() || days[0]; return (day.long && day.long.cand && day.long.cand.gpz) || (day.short && day.short.cand && day.short.cand.gpz) || []; },
