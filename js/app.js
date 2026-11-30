@@ -472,8 +472,20 @@ class ChartPanel {
     const pd = this.showBias && plans.data.get(this.key), bias = pd && pd.info ? biasText(pd.info, x => (+x).toFixed(decimals(this.inst.tick))) : "";
     this.titleEl.innerHTML = `${acc}<b>${name}</b> · ${hub.tf}` +
       (last ? ` · <span style="color:${last.c >= last.o ? UP : DOWN}">${last.c.toFixed(decimals(this.inst.tick))}</span>` : "") +
-      (bias ? ` · <b style="color:${pd.info.bias.dir > 0 ? UP : DOWN}">${bias}</b>` : "");
+      (bias ? ` · <b style="color:${pd.info.bias.dir > 0 ? UP : DOWN}">${bias}</b>` : "") + btcRef(this.inst, last);
   }
+}
+
+// HYPE mellé: a BTC/1000 és az eltérés tőle (2026 júniusa óta a HYPE átlagosan a BTC ezredrésze; 5 % fölötti eltérés
+// 3 nap alatt átlagosan 2–3 %-pontot visszahúzott – háttér-információ, nem belépő)
+function btcRef(inst, last) {
+  try {
+    if (!last || inst.short !== "HYPE") return "";
+    const d = plans.data.get("BTC"), a = d && (d.bars15 || d.bars || []), b = a && a[a.length - 1];
+    if (!b) return "";
+    const ref = b.c / 1000, dev = (last.c / ref - 1) * 100;
+    return ` · <span title="HYPE eltérése a BTC/1000-től">BTC/1000 ${ref.toFixed(2)} (<b style="color:${Math.abs(dev) >= 5 ? (dev > 0 ? DOWN : UP) : "inherit"}">${dev >= 0 ? "+" : ""}${dev.toFixed(1)} %</b>)</span>`;
+  } catch { return ""; }
 }
 
 // ── Fülek és elrendezések ──

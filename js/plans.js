@@ -17,6 +17,7 @@ import { premiumDiscount } from "./engine/struct2.js";
 import { orderBlocks } from "./engine/struct.js";
 import { allPatterns } from "./engine/patterns.js";
 import { volDivergence } from "./engine/extra.js";
+import { vol3 } from "./engine/crt3.js";
 import { loadDrawings } from "./drawings.js";
 import { updateJournal } from "./journal.js";
 import { saveCandles, getPref } from "./store.js";
@@ -48,7 +49,7 @@ export const WIN_V = { noGrid: 1, noSB: 1, noRSI: 1, extTrend: 20, extExR: 80, e
 // az összimulációban is a valóság szerint: a cross számlák (rács, SB) és az izolált extrém izo is likvidálódhat
 export const REAL_V = { gridLiq: 1, sbLiq: 1, extLiq: 1 };
 export const WIN_BAL = { Fő: 0, Al1: 0, Al2: 0, Al3: 0, Al4: 0, SB: 102000 };
-export const RULES = { v: 4.3, date: "2026-11-30", reset: 17,
+export const RULES = { v: 4.4, date: "2026-11-30", reset: 18,
   note: "végleges felosztás: 6 OKX-számla, 17 000 $ mindegyik – Fő, Al1–Al4 rács (cross + izo kör, 3 DCA), Al5 = SB (silver bullet + extrém izo); a napló ezzel újraszámolva",
   changes: [
     { v: 1, note: "napló-indító: rács + SB (London/TNY/NY AM/NY PM), szűrők, C2, vészfék 20 %, tick-átütés, csúszás" },
@@ -72,7 +73,8 @@ export const RULES = { v: 4.3, date: "2026-11-30", reset: 17,
     { v: 4.0, note: "új felosztás (18 hónapos teszt): a régi rács és az extrém izo kikerült; Fő + Al1–Al4 = SB-rács (körkörösen, számlánként irányonként 2 kör, kör-kockázat 25 %); SB-számla = biztos belépők: SB nagy mozgás után és 4h gapzárás (1h supertrend + PD egyirányú), DCA 1d/4h order blokkon ≥ 4 $, TP ≥ 1 $ szint, a teljes pozíció ≤ 170 000 $; a napló a kezdetétől ezzel újraszámolva" },
     { v: 4.1, note: "javítás: az SB-rács körei a saját számlájukon (Fő, Al1–Al4) könyvelődnek – a teljes 102 000 $ látszik; a „❗” gomb: csak a lezárt rajzok számítanak, a lezárás pillanatától (nyíl = irány, vízszintes vonal/sugár = DCA-jelölt); a napló a kezdetétől ezzel újraszámolva" },
     { v: 4.2, note: "az SB-rács számláin (Fő, Al1–Al4) RSI-KDJ + alakzat körök is: 15m RSI < 30 és J < 15 + egyirányú 1h chartminta (short: > 70, > 85), piaci belépő, DCA 1d order blokkon ≥ 4 $ (1-1-2-4), TP a legközelebbi szint ≥ 0,3 $-ra, pozitív stop, EMA20-őr; egyirányú volumendivergenciánál ×1,5 méret; a rajzolt nyilak hegye TP-jelölt (fordulópont); számlánkénti likvidáció a szimulációban (a 18 hónapos teszten 35 %-os kör-kockázatnál a 2025.10.10-i kanóc likvidálta volna az Al2-t – ezért marad 25 %, állítható), teljes kitöltésnél legfeljebb 10× áttét, átpakolási figyelmeztetés (összeomlás-próba: long −50 %, short +30 %); a napló a kezdetétől ezzel újraszámolva" },
-    { v: 4.3, note: "kör-kockázat 50 % összeomlás-korláttal: egy új kör csak akkora lehet, hogy a számla egyirányú körei együtt is túléljenek egy −50 %-os esést (long) / +30 %-os emelkedést (short), a tőke 90 %-áig (18 hónapos teszt: +47 946 $, likvidáció és mínuszos hónap nélkül); az átpakolás dátummal rögzül és csak onnantól számít (a kezdőegyenleget nem írja át); a figyelmeztetés csak olyan forrásszámlát javasol, amelyik utána is bírja a saját köreit; a napló a kezdetétől ezzel újraszámolva" }] };
+    { v: 4.3, note: "kör-kockázat 50 % összeomlás-korláttal: egy új kör csak akkora lehet, hogy a számla egyirányú körei együtt is túléljenek egy −50 %-os esést (long) / +30 %-os emelkedést (short), a tőke 90 %-áig (18 hónapos teszt: +47 946 $, likvidáció és mínuszos hónap nélkül); az átpakolás dátummal rögzül és csak onnantól számít (a kezdőegyenleget nem írja át); a figyelmeztetés csak olyan forrásszámlát javasol, amelyik utána is bírja a saját köreit; a napló a kezdetétől ezzel újraszámolva" },
+    { v: 4.4, note: "a volumendivergencia már 3 gyertyán is számít (3 egymás utáni magasabb csúcs / alacsonyabb mélypont csökkenő volumennel, 1h): az egyirányú körök ×1,5 mérettel (18 hónapos teszt: +48 385 $, 14 helyett 46 ilyen kör); a chartra új jelölők: CRT 3 gyertyás minták, 3 gyertyás volumendivergencia, Wyckoff-tartomány fázisokkal; HYPE mellett a BTC/1000 és az eltérés tőle; a Papír Elemzés fülön kereskedéstípusonkénti táblázat; a napló a kezdetétől ezzel újraszámolva" }] };
 export const RISK_DEF = 0.5;
 // görbe [[t, érték]] → függvény: az utolsó t-ig ismert érték
 function curveAt(c) { return t => { let lo = 0, hi = c.length - 1, r = 0; while (lo <= hi) { const m = (lo + hi) >> 1; if (c[m][0] <= t) { r = c[m][1]; lo = m + 1; } else hi = m - 1; } return r; }; }
@@ -301,7 +303,8 @@ export class PlanManager {
     const engAt = t => { const h = Math.floor(t / 3600000); if (stC.has(h)) return stC.get(h); const k = h1At(t); let r = null;
       if (k >= 200) { const sl = H1.slice(Math.max(0, k - 1499), k + 1).map(b => ({ ...b, done: true })); try { const st = supertrend(sl), pd = premiumDiscount(sl); r = { st: st ? st.trend : 0, pd: pd && pd.sr ? (pd.sr.premium ? -1 : 1) : 0 }; } catch { r = null; }
         if (r && V4) { try { const n = sl.length, ch = (allPatterns(sl).chart || []).map(x => x.dir ?? (x.bull ? 1 : x.bull === false ? -1 : 0)), vd = volDivergence(sl, 5, 6, atr(sl, 14)).filter(v => v.b >= n - 7).pop();
-          r.ch = ch; r.vd = vd ? (vd.bear ? -1 : 1) : 0; } catch { r.ch = []; r.vd = 0; } } }
+          r.ch = ch; r.vd = vd ? (vd.bear ? -1 : 1) : 0;
+          if (!r.vd && (V.vd3 ?? RULES.v >= 4.4)) { const v3 = vol3(sl, n - 3).pop(); if (v3) r.vd = v3.bear ? -1 : 1; }   /* v4.4: 3 gyertyás volumendivergencia is számít */ } catch { r.ch = []; r.vd = 0; } } }
       stC.set(h, r); return r; };
     const aD = []; { let v = 0; for (let k = 0; k < DYc.length; k++) { const x = DYc[k], p = DYc[k - 1] || x, tr = Math.max(x.h - x.l, Math.abs(x.h - p.c), Math.abs(x.l - p.c)); v = k < 14 ? (v * k + tr) / (k + 1) : (v * 13 + tr) / 14; aD.push(v); } }
     const bigAt = (t, dir) => { let lo = 0, hi = DYc.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (DYc[m].t + 86400000 <= t) { k = m; lo = m + 1; } else hi = m - 1; } return k >= 15 && dir * (DYc[k].c - DYc[k - 3].c) < -1.5 * aD[k]; };

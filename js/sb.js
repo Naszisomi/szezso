@@ -72,6 +72,7 @@ export function simulateSB(bars, cfg) {
   let win = null, lastWin = null, id = 0, wasAsia = false;
   const live = () => trades.filter(t => !t.ext && (t.state === "vár" || t.state === "aktív"));
   let tNow = 0, liqs = null;
+  const U0 = V.u0 ?? cfg.u0 ?? 1;   // az első láb egysége (a DCA-k 1-2-4)
   // v4.2: számlánkénti tőke és a teljes kitöltéshez szükséges margin (10×) – ha nem fér bele, a Papír fül átpakolást javasol
   function statAt(a, px, t) {
     const op = trades.filter(x => !x.ext && x.sub === a && (x.state === "aktív" || x.state === "vár"));
@@ -476,7 +477,7 @@ export function simulateSB(bars, cfg) {
       if (!c) { if (!act.miss[dir]) { act.miss[dir] = true; act.log.push(`${side(dir)}: nincs vastag vonal az FVG ${dir > 0 ? "alatt" : "fölött"} 2,5 ATR-en belül (ár ${f3(b.c)}) – keres tovább`); } continue; }
       // DCA-k (v2.4): a belépőn túli következő vastag (n ≥ 6) vonalakon, egymástól legalább 1 × 15m ATR-re; ha nincs, 1 ATR-es lépéssel (a 2 napos valódi adaton ez volt a legjobb arány)
       // v2.6: a belépő 0,1 ATR-rel a vonal előtt (az ár gyakran pont a vonal előtt fordul)
-      const e = c.p + dir * 0.1 * atr[i], legs = [{ p: e, why: `entry (EGYEZÉS ${c.n}, 0,1 ATR-rel előtte)`, units: SB_UNITS[0] }];
+      const e = c.p + dir * 0.1 * atr[i], legs = [{ p: e, why: `entry (EGYEZÉS ${c.n}, 0,1 ATR-rel előtte)`, units: S3 ? U0 : SB_UNITS[0] }];
       const beyond = [...lines, ...(cfg.userLines ? cfg.userLines(b.t) : [])].filter(g => g.n >= 6 && -dir * (g.p - e) > 0).sort((x, y) => Math.abs(x.p - e) - Math.abs(y.p - e));
       let unit;
       if (S3) {
@@ -528,7 +529,7 @@ export function simulateSB(bars, cfg) {
       if (dir < 0 ? /akkumul/i.test(wt) : /disztrib/i.test(wt)) continue;
       let sub = null; for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < 2) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } }
       if (!sub) continue;
-      const e = b15[k].c, pool = [...(cfg.ob1dAt ? cfg.ob1dAt(T, dir) : []), ...(cfg.userLines ? cfg.userLines(T).map(x => x.p) : [])], legs = [{ p: e, why: "entry (piaci, a 15m záráskor)", units: 1 }];
+      const e = b15[k].c, pool = [...(cfg.ob1dAt ? cfg.ob1dAt(T, dir) : []), ...(cfg.userLines ? cfg.userLines(T).map(x => x.p) : [])], legs = [{ p: e, why: "entry (piaci, a 15m záráskor)", units: U0 }];
       for (let q = 1; q < 4; q++) { const prev = legs[q - 1].p, g = pool.filter(p => dir * (prev - p) >= 4).sort((x, y) => dir * (y - x))[0];
         legs.push({ p: g ?? prev - dir * 4, why: g != null ? `DCA${q} (1d order blokk / rajzolt vonal, ≥ 4 $)` : `DCA${q} (4 $)`, units: [1, 1, 2, 4][q] }); }
       const worst = legs[3].p - dir * 4, wl = legs.reduce((x, l) => x + l.units * dir * (l.p - worst), 0);

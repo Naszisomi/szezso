@@ -19,6 +19,8 @@ import { narrativeLayer } from "./narrative.js";
 import { planPair } from "./trade.js";
 import { dgtMove, mostTouched, premiumDiscount, goldenPocketZones, elliott, oteAbc, pois, angleStructure } from "./struct2.js";
 import { tgif, tgifLayer, volDivergence, volDivLayer } from "./extra.js";
+import { crtSignals, vol3, crtLayer } from "./crt3.js";
+import { wyckoffScan, wyckoffLayer } from "./wyckoff2.js";
 
 export const LAYERS = [
   { key: "kz",     label: "Killzone",  def: true },
@@ -29,6 +31,8 @@ export const LAYERS = [
   { key: "fib",    label: "Auto Fib",  def: false },
   { key: "tgif",   label: "TGIF",      def: true },
   { key: "voldiv", label: "Vol. div.", def: true },
+  { key: "crt3",   label: "CRT 3 gy.", def: true },
+  { key: "wy",     label: "Wyckoff",   def: true },
   { key: "cf",     label: "Egyezés",   def: true },
   { key: "ict",    label: "ICT-rajz",  def: true },
   { key: "plan",   label: "Javaslat",  def: true },
@@ -55,6 +59,9 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap }) {
   ctx.st = supertrend(bars);
   ctx.tgif = barSec <= 3600 ? tgif(bars, barSec, ny) : [];
   ctx.voldiv = volDivergence(bars, 5, 6, atr14);
+  // 3 gyertyás volumendivergencia és CRT-minták (az utolsó 300 gyertyán, hogy ne zsúfolja a chartot)
+  ctx.vol3 = vol3(bars, Math.max(0, bars.length - 300)).slice(-8);
+  ctx.crt3 = crtSignals(bars, atr14, Math.max(0, bars.length - 300));
   ctx.move = dgtMove(bars);
   ctx.touched = mostTouched(bars);
   ctx.pd = premiumDiscount(bars);
@@ -82,7 +89,9 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap }) {
   if (layers.vp) items.push(...vpArrowLayer(bars, vp));
   if (layers.fib) items.push(...fibLayer(bars, barSec, ctx.fib));
   if (layers.tgif) items.push(...tgifLayer(bars, barSec, ctx.tgif));
-  if (layers.voldiv) items.push(...volDivLayer(bars, ctx.voldiv));
+  if (layers.voldiv) items.push(...volDivLayer(bars, ctx.voldiv), ...volDivLayer(bars, ctx.vol3));
+  if (layers.crt3) items.push(...crtLayer(bars, ctx.crt3));
+  if (layers.wy) { try { items.push(...wyckoffLayer(bars, wyckoffScan(bars.filter(b => b.done !== false)), 2)); } catch (e) { /* a Wyckoff-réteg hibája ne állítsa meg a motort */ } }
   if (layers.cf) items.push(...confluenceLayer(bars, barSec, ctx.cf));
   if (layers.ict) items.push(...nr.items);
   const barColors = layers.crt ? crtColors(bars) : null;

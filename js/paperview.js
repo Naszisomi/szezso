@@ -132,6 +132,19 @@ export function renderPaper(el, plans, key, rerender) {
     let b = start; const rows = events.map(e => { b += e.pnl; return [fmtT.format(e.t), e.sub || e.acc, esc(e.why), `<span class="${cls(e.pnl)}">${usd(e.pnl)}</span>`, usd(b, false)]; }).reverse();
     o.push(table(["Idő", "Számla", "Esemény", "Realizált", "Egyenleg utána"], rows, "Még nincs esemény."));
   } else if (sub === "ana") {
+    if (V4) {
+      // típusonként: mennyit hoz, mennyi pénzt köt le, és mennyit hoz a lekötött pénzre
+      const END = sbs.last ? sbs.last.t : Date.now(), kindOf = t => t.rk || t.window === "RSI-KDJ + alakzat" ? "RSI-KDJ + alakzat" : t.safe || /^Biztos/.test(t.window || "") ? "Biztos (SB számla)" : "SB-rács";
+      const all = sbs.trades.filter(t => t.fills.length && (acc === "Összes" || subOf(t) === acc)), G = {};
+      const t0 = all.length ? Math.min(...all.map(t => t.fills[0].t)) : END, days = Math.max(1, (END - t0) / 86400000);
+      for (const t of all) { const g = G[kindOf(t)] = G[kindOf(t)] || { n: 0, neg: 0, net: 0, hrs: 0, nh: 0, peak: 0, open: 0 }, t1 = t.closeT || END, net = t.realized - t.fees + (t.state === "aktív" ? t.dir * (sbs.last.c - t.avg) * t.open : 0);
+        g.n++; g.net += net; if (net < 0) g.neg++; g.hrs += (t1 - t.fills[0].t) / 3600000; if (t.state === "aktív") g.open++;
+        for (const f of t.fills) g.nh += f.qty * f.p * (t1 - f.t) / 3600000; g.peak = Math.max(g.peak, t.fills.reduce((x, f) => x + f.qty * f.p, 0)); }
+      const cap = acc === "Összes" ? ALL_ACC.reduce((x, a) => x + B[a], 0) : B[acc];
+      o.push(`<h3>Kereskedéstípusok (${acc === "Összes" ? "minden számla" : acc + " számla"}, ${days.toFixed(0)} nap)</h3>` + table(["Típus", "Körök", "Mínuszos", "Nettó", "Átl. kör", "Átl. tartás", "Átl. lekötött pozíció", "A tőke lekötve (10×)", "Hozam 1000 $ pozícióra / nap", "Legnagyobb pozíció"],
+        Object.entries(G).sort((p, q) => q[1].net - p[1].net).map(([k, g]) => { const avgN = g.nh / (days * 24); return [k, g.n + (g.open ? ` (${g.open} nyitva)` : ""), g.neg, usd(g.net), usd(g.net / g.n), `${(g.hrs / g.n).toFixed(1)} óra`, usd(avgN, false), `${(avgN / 10 / cap * 100).toFixed(1)} %`, g.nh > 0 ? usd(g.net / (g.nh / 24) * 1000) : "–", usd(g.peak, false)]; }), "Még nincs kereskedés.") +
+        `<p class="muted">A nettó a díjakkal és a nyitott körök lebegő eredményével együtt. „Átl. lekötött pozíció”: a nyitott pozíciók értéke átlagosan, a teljes időszakra elosztva. A pénz nagy része azért áll, mert a körök többsége már az első lábon TP-t ér, a méretezés viszont a teljes (4 lábas) kitöltésre és az összeomlás-próbára van szabva.</p>`);
+    }
     const done = trades.filter(t => t.state === "lezárva"), nets = done.map(t => t.realized - t.fees);
     const win = nets.filter(x => x > 0).length, gp = nets.filter(x => x > 0).reduce((s, x) => s + x, 0), gl = -nets.filter(x => x < 0).reduce((s, x) => s + x, 0);
     let cum = 0, peak = 0, dd = 0; const pts = events.map(e => { cum += e.pnl; peak = Math.max(peak, cum); dd = Math.max(dd, peak - cum); return [e.t, cum]; });
