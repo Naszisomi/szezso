@@ -4,7 +4,7 @@ import { ACC_NAMES } from "./grid.js";
 import { getPref, setPref } from "./store.js";
 import { DEFAULT_BAL, ALL_ACC, SWAN, RULES, RISK_DEF } from "./plans.js";
 import { updateJournal, journalView, loadJournal } from "./journal.js";
-import { mexcFutures, mexcSpot, binanceFutures } from "./hl.js";
+import { mexcFutures, mexcSpot, binanceFutures, kucoinSpot, bitgetSpot, hyperliquidPerp } from "./hl.js";
 
 const fmtT = new Intl.DateTimeFormat("hu-HU", { timeZone: "Europe/Budapest", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -67,8 +67,10 @@ export function renderPaper(el, plans, key, rerender) {
   const mg = t => t.iso && t.margin ? t.margin : t.avg * t.open / 10;      // izolált: a lekötött (kiegészített) margin
   const margin = open.reduce((s, t) => s + mg(t), 0);
   const o = [];
-  o.push(`<p style="float:right"><button data-export="1">⇩ Export (elemzéshez)</button> <button data-export-data="1" title="A gyertyák, tervek és beállítások – ezzel a valódi napokon tesztelhetők a szabályok">⇩ Adat export (teszthez)</button> <button data-export-long="1" title="A HYPE 5m/15m/1h/4h/napi gyertyái a HYPE indulásáig (2024. 11. 29.) visszamenőleg: OKX X-Perp, előtte OKX HYPE-USDT spot, előtte MEXC (futures, majd spot), végül Binance futures; mellé a BTC (OKX BTC-USDT-SWAP) ugyanettől a naptól. Két fájlba menti (régebbi rész + utolsó 365 nap). 10–20 percig is tarthat. A tárolóhoz és a naplóhoz nem nyúl.">${longStatus || "⇩ Hosszú adat export (HYPE + BTC, teljes előzmény)"}</button></p>`);
+  o.push(`<p style="float:right"><button data-export="1">⇩ Export (elemzéshez)</button> <button data-export-data="1" title="A gyertyák, tervek és beállítások – ezzel a valódi napokon tesztelhetők a szabályok">⇩ Adat export (teszthez)</button> <button data-export-long="1" title="A HYPE 5m/15m/1h/4h/napi gyertyái a HYPE indulásáig (2024. 11. 29.) visszamenőleg: OKX X-Perp, előtte OKX HYPE-USDT spot, előtte MEXC (futures, majd spot), utána Binance futures, KuCoin spot, Bitget spot és Hyperliquid (ahol a korábbi forrás nem ér vissza); mellé a BTC (OKX BTC-USDT-SWAP) ugyanettől a naptól. Két fájlba menti (régebbi rész + utolsó 365 nap). 10–20 percig is tarthat. A tárolóhoz és a naplóhoz nem nyúl.">${longStatus || "⇩ Hosszú adat export (HYPE + BTC, teljes előzmény)"}</button></p>`);
   o.push(`<h2>Papírkereskedés – HYPE</h2>`);
+  if (globalThis.szezsoFlow) { const fl = globalThis.szezsoFlow.summary();
+    o.push(`<p class="muted">Order flow rögzítő: ${fl.map(x => `${x.instId.split("-")[0]} ${x.instId.includes("XPERP") ? "X-Perp" : "perp"}: ${x.err ? `<span style="color:#B71C1C">hiba – ${esc(String(x.err))}</span>` : x.live ? "<b style='color:#089981'>fut</b>" : "vár adatra"}, ${x.bars} × 5m${x.since ? ` (${fmtT.format(x.since)} óta)` : ""}${x.delta != null ? `, utolsó delta ${x.delta >= 0 ? "+" : ""}${x.delta.toFixed(1)}` : ""}`).join(" · ")}. Az „Adat export” gomb ezt is menti.</p>`); }
   o.push(viewTabs(OS ? view : "naplo"));
   o.push(`<p class="muted">Szabályverzió: v${RULES.v} (${RULES.date}). ${!OS ? `Élő: a mostani szabályokkal a kezdettől (${sim.days[0] ? fmtT.format(sim.days[0].T) : "–"}) teljesen újraszámolva, minden frissítéssel bővül.` : OS ? `${KIND_TXT[KIND]}: ${fmtT.format(sim.ossz.from)} – ${fmtT.format(sim.ossz.until)} a valódi gyertyákon (${KIND === "h18" ? "2025.11.04-ig Binance futures, 2026.05.20-ig OKX spot, utána OKX X-Perp" : "OKX X-Perp"}; a napi tervek úgy, ahogy a tablet elkészítette volna őket), utána az élő adat, a mostani szabályokkal végigjátszva, számlánkénti likvidációval. A számlák a beállított kezdőegyenlegről indulnak.${sim.ossz.synth ? ` Megjegyzés: ${esc(sim.ossz.synth)}.` : ""}` : ""}</p>`);
   if (haltOn) o.push(`<p style="background:#FFEBEE;color:#B71C1C;padding:6px 10px;border-radius:6px"><b>VÉSZFÉK:</b> a fiók saját tőkéje 20 %-nál többet esett – új belépő nincs, csak a meglévők kezelése.</p>`);
@@ -258,6 +260,7 @@ function exportData(plans) {
     out.instruments[key] = { inst: plans.insts[key], days: plans.store(key).days, bars5: d.bars5 || [], bars15: d.bars15, bars1h: d.bars, bars4h: d.bars4, daily: d.daily,
       drawings: (() => { try { return JSON.parse(localStorage.getItem("szezso.draw." + key)) || []; } catch { return []; } })(), journal: loadJournal(key) };
   }
+  if (globalThis.szezsoFlow) out.orderflow = globalThis.szezsoFlow.export();
   download(out, "szezso-tesztadat");
 }
 // hosszú visszaméréshez: 180 nap gyertyái közvetlenül az OKX-ről (100-asával, a kéréskorlát alatt), csak exportra
@@ -307,7 +310,7 @@ export async function exportLong(plans) {
         spot = { instId: SPOT_ID, n: pre.length, first: pre.length ? new Date(pre[0].t).toISOString() : null, until: new Date(first).toISOString(), overlap: ov.length, avgDiffPct: diff == null ? null : +diff.toFixed(4), volScale: +vs.toFixed(6) };
         // ha a spot előzmény is rövidebb: a még régebbi részt sorban a MEXC futures, a MEXC spot és a Binance futures gyertyáiból pótoljuk
         spot.older = [];
-        for (const [name, fn] of [["MEXC futures", mexcFutures], ["MEXC spot", mexcSpot], ["Binance futures", binanceFutures]]) {
+        for (const [name, fn] of [["MEXC futures", mexcFutures], ["MEXC spot", mexcSpot], ["Binance futures", binanceFutures], ["KuCoin spot", kucoinSpot], ["Bitget spot", bitgetSpot], ["Hyperliquid perp", hyperliquidPerp]]) {
           if (!bars.length || bars[0].t <= from + 86400000) break;
           try {
             const got2 = await fn(tf, from, bars[0].t, say);

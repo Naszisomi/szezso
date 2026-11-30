@@ -83,6 +83,52 @@ export async function binanceFutures(tf, start, end, say) {
   }
   return dedupe(out, start, end);
 }
+// KuCoin spot (HYPE-USDT, 2024.12.07-től): api.kucoin.com, visszafelé lapozva, laponként legfeljebb 1500 gyertya, másodpercben
+const KC = { "5m": "5min", "15m": "15min", "1h": "1hour", "4h": "4hour", "1D": "1day" };
+export async function kucoinSpot(tf, start, end, say) {
+  const out = [], step = 1400 * TFMS_X[tf];
+  for (let b = end; b > start;) {
+    const a = Math.max(start, b - step);
+    const r = await fetch(`https://api.kucoin.com/api/v1/market/candles?type=${KC[tf]}&symbol=HYPE-USDT&startAt=${Math.floor(a / 1000)}&endAt=${Math.floor(b / 1000)}`);
+    if (!r.ok) throw new Error("KuCoin HTTP " + r.status);
+    const j = await r.json(), d = j && j.data;
+    if (Array.isArray(d)) for (const x of d) out.push({ t: +x[0] * 1000, o: +x[1], c: +x[2], h: +x[3], l: +x[4], v: +x[5] });
+    if (say) say(`KuCoin spot ${tf} · ${new Date(a).toISOString().slice(0, 10)}…`);
+    if (Array.isArray(d) && !d.length && a < Date.UTC(2024, 11, 7)) break;     // a listázás előtt nincs adat
+    b = a; await sleep(150);
+  }
+  return dedupe(out, start, end);
+}
+// Bitget spot (HYPEUSDT, 2024.12.18-tól): history-candles, endTime-tól visszafelé, lapok 200 gyertyával
+const BG = { "5m": "5min", "15m": "15min", "1h": "1h", "4h": "4h", "1D": "1day" };
+export async function bitgetSpot(tf, start, end, say) {
+  const out = []; let b = end;
+  for (let k = 0; k < 1500 && b > start; k++) {
+    const r = await fetch(`https://api.bitget.com/api/v2/spot/market/history-candles?symbol=HYPEUSDT&granularity=${BG[tf]}&endTime=${b}&limit=200`);
+    if (!r.ok) throw new Error("Bitget HTTP " + r.status);
+    const j = await r.json(), d = j && j.data;
+    if (!Array.isArray(d) || !d.length) break;
+    for (const x of d) out.push({ t: +x[0], o: +x[1], h: +x[2], l: +x[3], c: +x[4], v: +x[5] });
+    const first = Math.min(...d.map(x => +x[0])); if (first >= b) break; b = first;
+    if (say) say(`Bitget spot ${tf} · ${new Date(b).toISOString().slice(0, 10)}…`);
+    await sleep(120);
+  }
+  return dedupe(out, start, end);
+}
+// Hyperliquid HYPE perp: csak a legutóbbi 5000 gyertya érhető el (4h-n és napin ez a teljes előzmény)
+const HLI = { "5m": "5m", "15m": "15m", "1h": "1h", "4h": "4h", "1D": "1d" };
+export async function hyperliquidPerp(tf, start, end, say) {
+  const out = []; let a = start;
+  for (let k = 0; k < 40 && a < end; k++) {
+    const d = await snapshot("HYPE", HLI[tf], a, end);
+    if (!d.length) break;
+    for (const x of d) out.push({ t: +x.t, o: +x.o, h: +x.h, l: +x.l, c: +x.c, v: +x.v });
+    const last = Math.max(...d.map(x => +x.t)); if (last <= a) break; a = last + TFMS_X[tf];
+    if (say) say(`Hyperliquid ${tf} · ${new Date(a).toISOString().slice(0, 10)}…`);
+    await sleep(200);
+  }
+  return dedupe(out, start, end);
+}
 function dedupe(arr, start, end) { const m = new Map(); for (const b of arr) if (b.t >= start && b.t < end && b.h > 0) m.set(b.t, b); return [...m.values()].sort((x, y) => x.t - y.t); }
 
 async function snapshot(coin, interval, startTime, endTime) {
