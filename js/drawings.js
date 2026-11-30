@@ -257,6 +257,13 @@ export function buildDrawBar(box, controllers) {
   btn("🧲", "Mágnes (OHLC)", s.magnet, () => { s.magnet = !s.magnet; setPref("draw.magnet", s.magnet); s.changed(); });
   btn("🗑", "Kijelölt rajz törlése", false, () => { if (!sel) return; remember(s.sel.key); saveDrawings(s.sel.key, loadDrawings(s.sel.key).filter(d => d.id !== sel.id)); s.sel = null; s.changed(); });
   btn("↶", "Visszavonás", false, () => { const u = s.undo.pop(); if (u) { localStorage.setItem("szezso.draw." + u.key, u.list); s.sel = null; s.changed(); } });
+  // „!” – kész a chart: a mostani rajzok ettől a pillanattól számítanak a kereskedésben (nyíl = irány, vízszintes vonal = DCA/TP-jelölt)
+  btn("❗", "Kész a chart: a rajzaimat vegye figyelembe (ettől a pillanattól)", false, () => {
+    const keys = [...new Set(controllers().map(c => c.p && c.p.key).filter(Boolean))], now = Date.now(); let n = 0;
+    for (const k of keys) { const l = loadDrawings(k); for (const d of l) if (!d.fin) { d.fin = now; n++; } saveDrawings(k, l); }
+    try { const log = JSON.parse(localStorage.getItem("szezso.draw.fin") || "[]"); log.push({ t: now, n }); localStorage.setItem("szezso.draw.fin", JSON.stringify(log.slice(-500))); } catch {}
+    s.changed(); alertLite(n ? `${n} rajz figyelembe véve` : "nincs új rajz");
+  }, "tog");
   btn(s.visible ? "👁" : "🚫", "Rajzok mutatása / elrejtése", false, () => { s.visible = !s.visible; setPref("draw.visible", s.visible); s.changed(); });
   btn("📋 Rajzok", "A rajzok listája (törlés innen is)", s.list, () => { s.list = !s.list; s.changed(); });
   if (s.list) {
@@ -292,3 +299,6 @@ export function arrowPlans(key, since = 0) {
   out.long.sort((x, y) => y.p - x.p); out.short.sort((x, y) => x.p - y.p);
   return out;
 }
+
+// rövid, nem blokkoló visszajelzés (a böngésző alert-je helyett)
+function alertLite(msg) { try { const d = document.createElement("div"); d.textContent = msg; d.style.cssText = "position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#222;color:#fff;padding:8px 14px;border-radius:8px;z-index:9999;font-size:14px"; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); } catch {} }

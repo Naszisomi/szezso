@@ -40,10 +40,12 @@ export function renderPaper(el, plans, key, rerender) {
   const isExt = t => !!t.ext || t.window === "Extrém izo";
   const extE = e => /^Extrém izo/.test(e.why || "");
   const src = rsiM ? { trades: rT, events: rE } : ext ? { trades: sT.filter(isExt), events: sE.filter(extE) } : sb ? { trades: sT.filter(t => !isExt(t)), events: sE.filter(e => !extE(e)) } : all ? { trades: [...gT, ...rT, ...sT], events: [...gE, ...rE, ...sE].sort((a, b) => a.t - b.t) } : { trades: gT, events: gE };
-  const mine = t => sb || all || rsiM || acc === "Összes" || t.acc === acc;
-  const trades = src.trades.filter(mine), events = src.events.filter(e => sb || all || rsiM || acc === "Összes" || e.acc === acc);
+  // v4: az SB-rács körei a saját számlájukon (sub) – SB nézetben számlánként is szűrhető
+  const V4 = RULES.v >= 4, subOf = x => x.sub || x.acc;
+  const mine = t => (sb && V4 && !ext) ? (acc === "Összes" || subOf(t) === acc) : (sb || all || rsiM || acc === "Összes" || t.acc === acc);
+  const trades = src.trades.filter(mine), events = src.events.filter(e => (sb && V4 && !ext) ? (acc === "Összes" || subOf(e) === acc) : (sb || all || rsiM || acc === "Összes" || e.acc === acc));
   const ordTrades = (rsiM ? rss.trades : ext ? sbs.trades.filter(isExt) : sb ? sbs.trades.filter(t => !isExt(t)) : all ? [...sim.trades, ...rss.trades, ...sbs.trades] : sim.trades).filter(mine);     // élő megbízások: mindig a mostani szabályokból
-  const start = rsiM ? B[ACC_NAMES[ACC_NAMES.length - 1]] : sb ? B.SB : all ? ALL_ACC.reduce((s, a) => s + B[a], 0) : acc === "Összes" ? ACC_NAMES.reduce((s, a) => s + B[a], 0) : B[acc];
+  const start = rsiM ? B[ACC_NAMES[ACC_NAMES.length - 1]] : (sb && V4 && !ext) ? (acc === "Összes" ? ALL_ACC.reduce((x, a) => x + B[a], 0) : B[acc]) : sb ? B.SB : all ? ALL_ACC.reduce((s, a) => s + B[a], 0) : acc === "Összes" ? ACC_NAMES.reduce((s, a) => s + B[a], 0) : B[acc];
   const haltOn = [sim.halts, sbs.halts].some(h => h && h.length && h[h.length - 1].on);
   const realized = events.reduce((s, e) => s + e.pnl, 0);
   const open = trades.filter(t => OPEN.includes(t.state) && t.open > 0), last = sim.last ? sim.last.c : NaN;
@@ -66,6 +68,7 @@ export function renderPaper(el, plans, key, rerender) {
     o.push(`<p class="muted">Jel (v2.9, lazítva): long, ha a 15m RSI < 25, az 1h RSI < 40 és a 15m J < 10; short, ha a 15m RSI > 75, az 1h RSI > 60 és a J > 90 (Ázsiában is). Izolált, a margin ≤ az SB tőke 10 %-a (+20 $ védelem), 2 DCA, zárás a vastag vonalnál vagy az RSI/KDJ megállításakor.</p>`);
     o.push(`<p>Most (utolsó lezárt gyertyák): 15m RSI <b>${v(x && x.r15)}</b> · 1h RSI <b>${v(x && x.r1h)}</b> · 15m J <b>${v(x && x.j15)}</b>${near ? " – <b>közel az extrém zónához</b>" : ""}</p>`);
   }
+  if (sb && V4 && !ext) o.push(`<div class="ptabs">${["Összes", ...ALL_ACC].map(a => `<button data-acc="${a}" class="${a === acc ? "on" : ""}">${a}</button>`).join("")}</div>`);
   if (!sb && !all) o.push(`<div class="ptabs">${["Összes", ...ACC_NAMES].map(a => `<button data-acc="${a}" class="${a === acc ? "on" : ""}">${a}</button>`).join("")}</div>`);
   o.push(`<div class="cards">` + [
     ["Egyenleg", usd(start + realized, false)], ["Saját tőke (equity)", usd(start + realized + unreal, false)],
@@ -78,7 +81,7 @@ export function renderPaper(el, plans, key, rerender) {
   if (sub === "pos") {
     o.push(table(["Számla", "Irány", "Menny.", "Átlagár", "Utolsó ár", "Nem real. PnL", "%", "Érték", "Margin", "Szerep", "SL+"], open.map(t => {
       const u = t.dir * (last - t.avg) * t.open;
-      return [t.acc + (t.window ? " " + t.window : ""), side(t), t.open.toFixed(1), f(t.avg), f(last), `<span class="${cls(u)}">${usd(u)}</span>`, `${(u / mg(t) * 100).toFixed(2)}%`,
+      return [(t.sub ? t.sub + " · SB" : t.acc) + (t.window ? " " + t.window : ""), side(t), t.open.toFixed(1), f(t.avg), f(last), `<span class="${cls(u)}">${usd(u)}</span>`, `${(u / mg(t) * 100).toFixed(2)}%`,
         usd(t.avg * t.open, false), usd(mg(t), false) + (t.iso ? " (izo)" : ""), t.acc === "SB" || isRsi(t) ? (t.tps && t.tps.length > 1 ? t.tps.map((x, i) => `TP${i + 1} ${f(x.p)}${t.tpHit.includes(i) ? " ✓" : ""}`).join(" · ") : t.tp ? "TP " + f(t.tp.p) : "–") : roleTxt(t), t.stop != null ? f(t.stop) : "–"];
     }), "Nincs nyitott pozíció."));
   } else if (sub === "ord") {
@@ -93,11 +96,11 @@ export function renderPaper(el, plans, key, rerender) {
     const done = trades.filter(t => t.state === "lezárva" && t.fills.length).sort((a, b) => b.closeT - a.closeT);
     o.push(table(["Számla", "Irány", "Nyitás", "Zárás", "Menny.", "Átlagár", "Zárások", "Díj", "Nettó"], done.map(t => {
       const net = t.realized - t.fees;
-      return [t.acc + (t.window ? " " + t.window : ""), side(t), fmtT.format(t.fills[0].t), fmtT.format(t.closeT), t.qty.toFixed(1), f(t.avg),
+      return [(t.sub ? t.sub + " · SB" : t.acc) + (t.window ? " " + t.window : ""), side(t), fmtT.format(t.fills[0].t), fmtT.format(t.closeT), t.qty.toFixed(1), f(t.avg),
         t.exits.map(e => `${esc(e.why)} ${f(e.p)} × ${e.qty.toFixed(1)}`).join("<br>"), usd(-t.fees), `<span class="${cls(net)}">${usd(net)}</span>`];
     }), "Még nincs lezárt kereskedés."));
   } else if (sub === "bal") {
-    let b = start; const rows = events.map(e => { b += e.pnl; return [fmtT.format(e.t), e.acc, esc(e.why), `<span class="${cls(e.pnl)}">${usd(e.pnl)}</span>`, usd(b, false)]; }).reverse();
+    let b = start; const rows = events.map(e => { b += e.pnl; return [fmtT.format(e.t), e.sub || e.acc, esc(e.why), `<span class="${cls(e.pnl)}">${usd(e.pnl)}</span>`, usd(b, false)]; }).reverse();
     o.push(table(["Idő", "Számla", "Esemény", "Realizált", "Egyenleg utána"], rows, "Még nincs esemény."));
   } else if (sub === "ana") {
     const done = trades.filter(t => t.state === "lezárva"), nets = done.map(t => t.realized - t.fees);

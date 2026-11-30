@@ -80,7 +80,7 @@ export function simulateSB(bars, cfg) {
     return x ? { p: x.p - d * 2 * tick, why: `${x.why} (≥ 1 $ az átlagártól)` } : { p: avg + d * 1.5, why: "átlagár ± 1,5 $" };
   };
   const obLegs = (t0, d, e) => {
-    const pool = cfg.obAt ? cfg.obAt(t0, d) : [], legs = [{ p: e, why: "entry", units: 1 }];
+    const pool = [...(cfg.obAt ? cfg.obAt(t0, d) : []), ...(cfg.userLines ? cfg.userLines(t0).map(x => x.p) : [])], legs = [{ p: e, why: "entry", units: 1 }];
     for (let k = 1; k < 4; k++) { const prev = legs[k - 1].p, g = pool.filter(p => d * (prev - p) >= 4).sort((x, y) => d * (y - x))[0];
       legs.push({ p: g ?? prev - d * 4, why: g != null ? `DCA${k} (order blokk, ≥ 4 $)` : `DCA${k} (4 $)`, units: [1, 1, 2, 4][k] }); }
     return legs;
@@ -95,7 +95,7 @@ export function simulateSB(bars, cfg) {
     if (t.sub) realSub[t.sub] = (realSub[t.sub] || 0) - fee;
     t.qty += q; t.open += q; t.cost += q * l.p; t.avg = t.cost / t.qty; t.filled = k + 1; t.lastFill = b.t; t.fees += fee;
     t.fills.push({ t: b.t, p: l.p, qty: q, why: k ? "DCA" + k : "entry", fee });
-    real += -fee; events.push({ t: b.t, acc: "SB", pnl: -fee, trade: t.id, why: `SB ${side(t.dir)} ${k ? "DCA" + k : "entry"} díj` });
+    real += -fee; events.push({ t: b.t, acc: "SB", sub: t.sub || undefined, pnl: -fee, trade: t.id, why: `SB ${side(t.dir)} ${k ? "DCA" + k : "entry"} díj` });
     if (t.state === "vár") t.state = "aktív";
     wlog(t, `${side(t.dir)} ${k ? "DCA" + k : "belépő"} teljesült ${f3(l.p)}`);
   };
@@ -125,7 +125,7 @@ export function simulateSB(bars, cfg) {
     const fee = q * px * rate, pnl = t.dir * (px - t.avg) * q;
     if (t.sub) realSub[t.sub] = (realSub[t.sub] || 0) + pnl - fee;
     t.open -= q; t.fees += fee; t.realized += pnl; t.exits.push({ t: b.t, p: px, qty: q, why, pnl, fee });
-    real += pnl - fee; events.push({ t: b.t, acc: "SB", pnl: pnl - fee, trade: t.id, why: `SB ${side(t.dir)} ${why}` });
+    real += pnl - fee; events.push({ t: b.t, acc: "SB", sub: t.sub || undefined, pnl: pnl - fee, trade: t.id, why: `SB ${side(t.dir)} ${why}` });
     wlog(t, `${side(t.dir)} ${why} ${f3(px)}: ${pnl - fee >= 0 ? "+" : ""}${(pnl - fee).toFixed(2)} $`);
     if (t.open <= 1e-9) { t.open = 0; t.state = "lezárva"; t.closeT = b.t; }
   };
@@ -423,14 +423,14 @@ export function simulateSB(bars, cfg) {
       // DCA-k (v2.4): a belépőn túli következő vastag (n ≥ 6) vonalakon, egymástól legalább 1 × 15m ATR-re; ha nincs, 1 ATR-es lépéssel (a 2 napos valódi adaton ez volt a legjobb arány)
       // v2.6: a belépő 0,1 ATR-rel a vonal előtt (az ár gyakran pont a vonal előtt fordul)
       const e = c.p + dir * 0.1 * atr[i], legs = [{ p: e, why: `entry (EGYEZÉS ${c.n}, 0,1 ATR-rel előtte)`, units: SB_UNITS[0] }];
-      const beyond = lines.filter(g => g.n >= 6 && -dir * (g.p - e) > 0).sort((x, y) => Math.abs(x.p - e) - Math.abs(y.p - e));
+      const beyond = [...lines, ...(cfg.userLines ? cfg.userLines(b.t) : [])].filter(g => g.n >= 6 && -dir * (g.p - e) > 0).sort((x, y) => Math.abs(x.p - e) - Math.abs(y.p - e));
       let unit;
       if (S3) {
         // v3.0: 1-1-2-4 láb, mindegyik legalább 3 $-ra az előzőtől (vastag vonalra, ha 3–5 $ között van ilyen)
         legs[0].units = 1;
         for (let k = 1; k < 4; k++) {
           const prev = legs[k - 1].p, g = beyond.find(x => -dir * (x.p - prev) >= 3 && -dir * (x.p - prev) <= 5);
-          legs.push(g ? { p: g.p, why: `DCA${k} (EGYEZÉS ${g.n}, ≥ 3 $)`, units: [1, 1, 2, 4][k] } : { p: prev - dir * 3, why: `DCA${k} (3 $)`, units: [1, 1, 2, 4][k] });
+          legs.push(g ? { p: g.p, why: g.why === "rajzolt vonal" ? `DCA${k} (rajzolt vonal, ≥ 3 $)` : `DCA${k} (EGYEZÉS ${g.n}, ≥ 3 $)`, units: [1, 1, 2, 4][k] } : { p: prev - dir * 3, why: `DCA${k} (3 $)`, units: [1, 1, 2, 4][k] });
         }
         const eq = (cfg.bal || 14571) + real, wc = legs.reduce((x, l) => x + l.units * (-dir) * (legs[3].p - dir * 3 - l.p) * -1, 0);   // a veszteség egységenként, ha minden láb kitelt és még 3 $-t megy
         const byRisk = RISK != null ? RISK * eq / Math.abs(wc) : Infinity;

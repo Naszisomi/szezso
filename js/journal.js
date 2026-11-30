@@ -51,8 +51,8 @@ export function updateJournal(sim, bal, rules) {
     const from = j.lastT;
     for (const t of all) {
       const k = keyOf(t), w = t.window || null;
-      for (const f of t.fills) if (f.t >= from && f.t < cut) j.ev.push({ t: f.t, k, acc: t.acc, dir: t.dir, w, kind: "fill", p: f.p, qty: f.qty, fee: f.fee, why: f.why, rv: rules.v });
-      for (const x of t.exits) if (x.t >= from && x.t < cut) j.ev.push({ t: x.t, k, acc: t.acc, dir: t.dir, w, kind: "exit", p: x.p, qty: x.qty, fee: x.fee, pnl: x.pnl, why: x.why, rv: rules.v });
+      for (const f of t.fills) if (f.t >= from && f.t < cut) j.ev.push({ t: f.t, k, acc: t.acc, sub: t.sub || undefined, dir: t.dir, w, kind: "fill", p: f.p, qty: f.qty, fee: f.fee, why: f.why, rv: rules.v });
+      for (const x of t.exits) if (x.t >= from && x.t < cut) j.ev.push({ t: x.t, k, acc: t.acc, sub: t.sub || undefined, dir: t.dir, w, kind: "exit", p: x.p, qty: x.qty, fee: x.fee, pnl: x.pnl, why: x.why, rv: rules.v });
     }
     j.ev.sort((a, b) => a.t - b.t);
     j.lastT = cut; dirty = true;
@@ -74,7 +74,7 @@ export function journalView(j, sim) {
   const simBy = new Map([...sim.trades, ...(sim.sb ? sim.sb.trades : []), ...(sim.rsi ? sim.rsi.trades : [])].map(t => [keyOf(t), t]));
   const byK = new Map(), events = [];
   const get = (k, x) => {
-    if (!byK.has(k)) byK.set(k, { k, acc: x.acc, dir: x.dir, window: x.w, fills: [], exits: [], qty: 0, open: 0, cost: 0, avg: null, realized: 0, fees: 0, state: "aktív", closeT: null });
+    if (!byK.has(k)) byK.set(k, { k, acc: x.acc, sub: x.sub, dir: x.dir, window: x.w, fills: [], exits: [], qty: 0, open: 0, cost: 0, avg: null, realized: 0, fees: 0, state: "aktív", closeT: null });
     return byK.get(k);
   };
   for (const p of j.pos) {
@@ -87,11 +87,11 @@ export function journalView(j, sim) {
     if (e.kind === "fill") {
       T.fills.push({ t: e.t, p: e.p, qty: e.qty, why: e.why + (e.fix ? " (javítás)" : ""), fee: e.fee }); if (e.fix) T.fixed = e.fix;
       T.qty += e.qty; T.open += e.qty; T.cost += e.qty * e.p; T.avg = T.cost / T.qty; T.fees += e.fee;
-      events.push({ t: e.t, acc: e.acc, pnl: -e.fee, why: `${pfx(e)}${e.dir > 0 ? "long" : "short"} ${e.why} díj${e.fix ? " (javítás)" : ""}` });
+      events.push({ t: e.t, acc: e.acc, sub: e.sub, pnl: -e.fee, why: `${pfx(e)}${e.dir > 0 ? "long" : "short"} ${e.why} díj${e.fix ? " (javítás)" : ""}` });
     } else {
       T.exits.push({ t: e.t, p: e.p, qty: e.qty, why: e.why, pnl: e.pnl, fee: e.fee });
       T.open -= e.qty; T.realized += e.pnl; T.fees += e.fee;
-      events.push({ t: e.t, acc: e.acc, pnl: e.pnl - e.fee, why: `${pfx(e)}${e.dir > 0 ? "long" : "short"} ${e.why}${e.fix ? " (javítás: " + e.fix + ")" : ""}` });
+      events.push({ t: e.t, acc: e.acc, sub: e.sub, pnl: e.pnl - e.fee, why: `${pfx(e)}${e.dir > 0 ? "long" : "short"} ${e.why}${e.fix ? " (javítás: " + e.fix + ")" : ""}` });
       if (T.open <= 1e-9) { T.open = 0; T.state = "lezárva"; T.closeT = e.t; }
     }
   }
