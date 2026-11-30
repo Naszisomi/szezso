@@ -15,6 +15,8 @@ import { wyckoff } from "./engine/wyckoff.js";
 import { supertrend } from "./engine/st.js";
 import { premiumDiscount } from "./engine/struct2.js";
 import { orderBlocks } from "./engine/struct.js";
+import { allPatterns } from "./engine/patterns.js";
+import { volDivergence } from "./engine/extra.js";
 import { loadDrawings } from "./drawings.js";
 import { updateJournal } from "./journal.js";
 import { saveCandles, getPref } from "./store.js";
@@ -46,7 +48,7 @@ export const WIN_V = { noGrid: 1, noSB: 1, noRSI: 1, extTrend: 20, extExR: 80, e
 // az összimulációban is a valóság szerint: a cross számlák (rács, SB) és az izolált extrém izo is likvidálódhat
 export const REAL_V = { gridLiq: 1, sbLiq: 1, extLiq: 1 };
 export const WIN_BAL = { Fő: 0, Al1: 0, Al2: 0, Al3: 0, Al4: 0, SB: 102000 };
-export const RULES = { v: 4.1, date: "2026-11-30", reset: 15,
+export const RULES = { v: 4.2, date: "2026-11-30", reset: 16,
   note: "végleges felosztás: 6 OKX-számla, 17 000 $ mindegyik – Fő, Al1–Al4 rács (cross + izo kör, 3 DCA), Al5 = SB (silver bullet + extrém izo); a napló ezzel újraszámolva",
   changes: [
     { v: 1, note: "napló-indító: rács + SB (London/TNY/NY AM/NY PM), szűrők, C2, vészfék 20 %, tick-átütés, csúszás" },
@@ -68,7 +70,9 @@ export const RULES = { v: 4.1, date: "2026-11-30", reset: 15,
     { v: 3.2, note: "nincs swing sehol: a rácsban az egyedül futó és a legtávolabbi kereskedés sem swing (TP1-nél egyben, több kereskedésnél 60/25/15 %), mindegyik pozitív stopot kap; az extrém izo is pozitív stopot kap ½ ATR (min. 0,3 $) nyereségtől; a napló a kezdetétől ezzel újraszámolva" },
     { v: 3.3, note: "az RSI-kereskedés (Al4) kikerült; a pozitív stop valóban pozitív: az átlagár + 2 × piaci díj + csúszás + 0,1 $ (rács, SB, extrém izo); a napló a kezdetétől ezzel újraszámolva" },
     { v: 4.0, note: "új felosztás (18 hónapos teszt): a régi rács és az extrém izo kikerült; Fő + Al1–Al4 = SB-rács (körkörösen, számlánként irányonként 2 kör, kör-kockázat 25 %); SB-számla = biztos belépők: SB nagy mozgás után és 4h gapzárás (1h supertrend + PD egyirányú), DCA 1d/4h order blokkon ≥ 4 $, TP ≥ 1 $ szint, a teljes pozíció ≤ 170 000 $; a napló a kezdetétől ezzel újraszámolva" },
-    { v: 4.1, note: "javítás: az SB-rács körei a saját számlájukon (Fő, Al1–Al4) könyvelődnek – a teljes 102 000 $ látszik; a „❗” gomb: csak a lezárt rajzok számítanak, a lezárás pillanatától (nyíl = irány, vízszintes vonal/sugár = DCA-jelölt); a napló a kezdetétől ezzel újraszámolva" }] };
+    { v: 4.1, note: "javítás: az SB-rács körei a saját számlájukon (Fő, Al1–Al4) könyvelődnek – a teljes 102 000 $ látszik; a „❗” gomb: csak a lezárt rajzok számítanak, a lezárás pillanatától (nyíl = irány, vízszintes vonal/sugár = DCA-jelölt); a napló a kezdetétől ezzel újraszámolva" },
+    { v: 4.2, note: "az SB-rács számláin (Fő, Al1–Al4) RSI-KDJ + alakzat körök is: 15m RSI < 30 és J < 15 + egyirányú 1h chartminta (short: > 70, > 85), piaci belépő, DCA 1d order blokkon ≥ 4 $ (1-1-2-4), TP a legközelebbi szint ≥ 0,3 $-ra, pozitív stop, EMA20-őr; egyirányú volumendivergenciánál ×1,5 méret; a rajzolt nyilak hegye TP-jelölt (fordulópont); számlánkénti likvidáció a szimulációban (a 18 hónapos teszten 35 %-os kör-kockázatnál a 2025.10.10-i kanóc likvidálta volna az Al2-t – ezért marad 25 %, állítható), teljes kitöltésnél legfeljebb 10× áttét, átpakolási figyelmeztetés (összeomlás-próba: long −50 %, short +30 %); a napló a kezdetétől ezzel újraszámolva" }] };
+export const RISK_DEF = 0.25;
 // görbe [[t, érték]] → függvény: az utolsó t-ig ismert érték
 function curveAt(c) { return t => { let lo = 0, hi = c.length - 1, r = 0; while (lo <= hi) { const m = (lo + hi) >> 1; if (c[m][0] <= t) { r = c[m][1]; lo = m + 1; } else hi = m - 1; } return r; }; }
 
@@ -284,16 +288,19 @@ export class PlanManager {
       let w = null; if (k >= 200) { try { w = wyckoff(H1.slice(Math.max(0, k - 1499), k + 1).map(b => ({ ...b, done: true })), 80); } catch { w = null; } } wyC.set(h, w); return w; };
     const drw = (() => { try { return loadDrawings(key).filter(x => x.fin && x.pts && x.pts.length); } catch { return []; } })();   // v4.1: csak a „!”-lel lezárt rajzok, a lezárás pillanatától
     const arrows = drw.filter(x => (x.type === "arrow" || x.type === "path") && x.pts.length >= 2);
+    const arrowTips = t => arrows.filter(a => a.fin <= t).map(a => ({ p: a.pts[a.pts.length - 1].p, why: "nyílhegy" }));
     const userLines = t => drw.filter(x => (x.type === "hline" || x.type === "ray") && x.fin <= t).map(x => ({ p: x.pts[0].p, n: 9, why: "rajzolt vonal" }));
     // a hozzá időben legközelebbi (±24 óra) nyíl: lefelé mutató nyíl = long belépő (a hegyénél), felfelé = short
     const arrowDir = t => { let best = null; for (const a of arrows) { const q = a.pts[a.pts.length - 1], p0 = a.pts[a.pts.length - 2]; if (a.fin > t || q.p === p0.p || Math.abs(q.t - t) > 86400000) continue; if (!best || Math.abs(q.t - t) < Math.abs(best.q.t - t)) best = { q, dir: q.p < p0.p ? 1 : -1 }; } return best ? best.dir : 0; };
     // napi EMA20 (lezárt napi gyertyákból) a short-őrhöz
     const DYc = (d.daily || []).filter(b => b.done !== false), e20 = []; { let v = DYc.length ? DYc[0].c : 0; for (const b of DYc) { v = b.c * 2 / 21 + v * 19 / 21; e20.push(v); } }
-    const dailyAt = t => { let lo = 0, hi = DYc.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (DYc[m].t + 86400000 <= t) { k = m; lo = m + 1; } else hi = m - 1; } return k >= 25 ? { c: DYc[k].c, e20: e20[k], e20p: e20[k - 5] } : null; };
+    const dailyAt = t => { let lo = 0, hi = DYc.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (DYc[m].t + 86400000 <= t) { k = m; lo = m + 1; } else hi = m - 1; } return k >= 25 ? { c: DYc[k].c, h: DYc[k].h, l: DYc[k].l, e20: e20[k], e20p: e20[k - 5] } : null; };
     // v4.0: a „biztos” belépők jelzői – 1h supertrend és PD (óránként), nagy mozgás (3 nap ≥ 1,5 napi ATR a belépő ellen), 1d/4h order blokkok
     const V4 = RULES.v >= 4, stC = new Map(), h1At = t => { let lo = 0, hi = H1.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (H1[m].t + 3600000 <= t) { k = m; lo = m + 1; } else hi = m - 1; } return k; };
     const engAt = t => { const h = Math.floor(t / 3600000); if (stC.has(h)) return stC.get(h); const k = h1At(t); let r = null;
-      if (k >= 200) { const sl = H1.slice(Math.max(0, k - 1499), k + 1).map(b => ({ ...b, done: true })); try { const st = supertrend(sl), pd = premiumDiscount(sl); r = { st: st ? st.trend : 0, pd: pd && pd.sr ? (pd.sr.premium ? -1 : 1) : 0 }; } catch { r = null; } }
+      if (k >= 200) { const sl = H1.slice(Math.max(0, k - 1499), k + 1).map(b => ({ ...b, done: true })); try { const st = supertrend(sl), pd = premiumDiscount(sl); r = { st: st ? st.trend : 0, pd: pd && pd.sr ? (pd.sr.premium ? -1 : 1) : 0 }; } catch { r = null; }
+        if (r && V4) { try { const n = sl.length, ch = (allPatterns(sl).chart || []).map(x => x.dir ?? (x.bull ? 1 : x.bull === false ? -1 : 0)), vd = volDivergence(sl, 5, 6, atr(sl, 14)).filter(v => v.b >= n - 7).pop();
+          r.ch = ch; r.vd = vd ? (vd.bear ? -1 : 1) : 0; } catch { r.ch = []; r.vd = 0; } } }
       stC.set(h, r); return r; };
     const aD = []; { let v = 0; for (let k = 0; k < DYc.length; k++) { const x = DYc[k], p = DYc[k - 1] || x, tr = Math.max(x.h - x.l, Math.abs(x.h - p.c), Math.abs(x.l - p.c)); v = k < 14 ? (v * k + tr) / (k + 1) : (v * 13 + tr) / 14; aD.push(v); } }
     const bigAt = (t, dir) => { let lo = 0, hi = DYc.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (DYc[m].t + 86400000 <= t) { k = m; lo = m + 1; } else hi = m - 1; } return k >= 15 && dir * (DYc[k].c - DYc[k - 3].c) < -1.5 * aD[k]; };
@@ -303,7 +310,11 @@ export class PlanManager {
         const a = f4.length > 210 ? orderBlocks(f4) : { bulls: [], bears: [] }, c = d1.length > 210 ? orderBlocks(d1) : { bulls: [], bears: [] };
         o = { 1: [...a.bulls, ...c.bulls].map(x => x.top), [-1]: [...a.bears, ...c.bears].map(x => x.bot) }; obC.set(key, o); }
       return o[dir] || []; };
-    const v4cfg = V4 ? { sbAccs: ACC_NAMES.slice(0, 5), safeAcc: "SB", sbRisk: 0.25, subBal: a => bal[a] * X, bigAt, obAt, stAt: t => { const r = engAt(t); return r ? r.st : 0; }, pdAt: t => { const r = engAt(t); return r ? r.pd : 0; }, bars4h: d.bars4 } : {};
+    const ob1C = new Map(), ob1dAt = (t, dir) => { const key = Math.floor(t / 86400000); let o = ob1C.get(key);
+      if (!o) { const d1 = DYc.filter(b => b.t + 86400000 <= t).map(b => ({ ...b, done: true })), c = d1.length > 210 ? orderBlocks(d1) : { bulls: [], bears: [] }; o = { 1: c.bulls.map(x => x.top), [-1]: c.bears.map(x => x.bot) }; ob1C.set(key, o); }
+      return o[dir] || []; };
+    const RISKP = V.sbRiskPct ?? +getPref("paper.risk", RISK_DEF);
+    const v4cfg = V4 ? { sbAccs: ACC_NAMES.slice(0, 5), safeAcc: "SB", sbRisk: RULES.v >= 4.2 ? RISKP : 0.25, rsiK: RULES.v >= 4.2, subLiq: RULES.v >= 4.2, vdBoost: RULES.v >= 4.2 ? 1.5 : 1, ob1dAt, arrowTips, chAt: t => { const r = engAt(t); return r && r.ch || []; }, vdAt: t => { const r = engAt(t); return r && r.vd || 0; }, subBal: a => bal[a] * X, bigAt, obAt, stAt: t => { const r = engAt(t); return r ? r.st : 0; }, pdAt: t => { const r = engAt(t); return r ? r.pd : 0; }, bars4h: d.bars4 } : {};
     const sbRun = hype && d.bars5 && days[0] ? extEq => simulateSB(d.bars5.filter(b => b.t >= days[0].T), { ...v4cfg, userLines, v: V4 ? { noExt: 1, ...V } : V, sb3: RULES.v >= 3, bePlus: RULES.v >= 3.3 ? 0.1 : null, extBE: RULES.v >= 3.2 ? 0.5 : null, sbGuard: RULES.v >= 3.1 ? 'ema' : null, wyAt, arrowDir, dailyAt, trend, filter, tick, sized: true, bal: bal.SB * X, swan: SWAN, extStart: ACC_NAMES.reduce((s, a) => s + bal[a], 0), extEq, bars1h: d.bars,
       // vastag egyezésvonalak a silver bullet belépőjéhez: az adott nap tervéből (15m, 1h, 4h)
       gpz: t => { const day = days.filter(x => x.T <= t).pop() || days[0]; return (day.long && day.long.cand && day.long.cand.gpz) || (day.short && day.short.cand && day.short.cand.gpz) || []; },
@@ -328,15 +339,18 @@ export class PlanManager {
   }
 
   // ── Összimuláció: a 10.07–11.28-i (55 napos) visszamérés + az élő adat, a mostani szabályokkal végigjátszva ──
-  // A múlt a data/ossz-hype.json-ból jön (a tervek úgy, ahogy a tablet elkészítette volna őket; gyertyák 11.28-ig), utána az élő.
-  // kind: "ossz" – a mostani szabályok; "win" – a 180 napos teszt nyertese (csak extrém izo, irányonként 2, egy 102 000 $-os számlán)
+  // A múlt a data/h18-hype.json-ból jön (18 hónap: gyertyák és a tervek úgy, ahogy a tablet elkészítette volna őket), utána az élő.
+  // kind: "ossz" – az utolsó 180 nap; "h18" – a teljes 18 hónap (mindkettő a mostani szabályokkal)
   async prepOssz(key, kind = "ossz") {
     if (this.insts[key].short !== "HYPE") return null;
     if (!this.osszBase) {
-      const r = await fetch("data/ossz-hype.json", { cache: "no-cache" });
-      if (!r.ok) throw new Error("az összimuláció adatfájlja nem tölthető be (" + r.status + ")");
-      const j = await r.json(), dec = a => a.map(x => ({ t: x[0], o: x[1], h: x[2], l: x[3], c: x[4], v: x[5], ...(x[6] ? { synth: 1 } : {}) }));
-      this.osszBase = { ...j, bars5: dec(j.b5), bars15: dec(j.b15), bars: dec(j.b1h), bars4: dec(j.b4h), daily: dec(j.d1) };
+      const r = await fetch("data/h18-hype.json", { cache: "no-cache" });
+      if (!r.ok) throw new Error("a 18 hónapos adatfájl nem tölthető be (" + r.status + ")");
+      const j = await r.json(), dec = a => a.map(x => ({ t: x[0], o: x[1], h: x[2], l: x[3], c: x[4], v: x[5] }));
+      const b5 = dec(j.b5), b15 = [];                                // a 15m gyertyák az 5m-ből
+      for (const b of b5) { const t = Math.floor(b.t / 900000) * 900000, y = b15[b15.length - 1];
+        if (y && y.t === t) { y.h = Math.max(y.h, b.h); y.l = Math.min(y.l, b.l); y.c = b.c; y.v += b.v; } else b15.push({ ...b, t }); }
+      this.osszBase = { ...j, bars5: b5, bars15: b15, bars: dec(j.b1h), bars4: dec(j.b4h), daily: dec(j.d1) };
     }
     const d = this.data.get(key), B = this.osszBase, st = this.store(key);
     const lastLive = d && d.bars15.length ? d.bars15[d.bars15.length - 1].t : 0;
@@ -344,11 +358,13 @@ export class PlanManager {
     const c = this.osszSims[kind];
     if (c && c.lastLive === lastLive) return c.sim;
     const m = (a, b) => this.merge(a, b || []);
+    // 180 nap: ugyanabból az adatból, csak az utolsó 180 nap tervei (a jelzők a teljes előzményből számolnak)
+    const from = kind === "h18" ? B.from : B.until - 180 * DAY, bd = Object.fromEntries(Object.entries(B.days).filter(([, x]) => x.T >= from));
     const src = { d: { bars5: m(B.bars5, d.bars5), bars15: m(B.bars15, d.bars15), bars: m(B.bars, d.bars), bars4: m(B.bars4, d.bars4), daily: m(B.daily, d.daily) },
-      st: { days: { ...B.days, ...st.days } }, ...(kind === "win" ? { v: WIN_V, bal: WIN_BAL } : { v: REAL_V }) };
+      st: { days: { ...bd, ...st.days } }, v: REAL_V };
     await new Promise(r => setTimeout(r, 30));                     // a „számolás…” felirat kirajzolódhasson
     const sim = this.runSim(key, src);
-    if (sim) { sim.ossz = { from: B.from, until: B.until, synth: B.synth, kind }; sim.balUsed = src.bal || null; }
+    if (sim) { sim.ossz = { from, until: B.until, synth: kind === "h18" ? B.synth : null, kind }; sim.balUsed = null; }
     this.osszSims[kind] = { lastLive, sim };
     return sim;
   }
@@ -372,14 +388,14 @@ export class PlanManager {
     const acc = account || "Fő", T0 = asiaClose(Date.now()), items = [], bs = barSec * 1000;
     const t2 = lastT + 6 * bs, f = p => +p.toPrecision(6);
     const rsiFlag = this.rsiFlag(key), last = s.last ? s.last.c : NaN;
-    const sbT = acc === "SB" && s.sb ? s.sb.trades.filter(t => t.state === "vár" || t.state === "aktív" || (t.state === "lezárva" && t.closeT >= T0)) : [];
+    const sbT = s.sb ? s.sb.trades.filter(t => (t.sub || "SB") === acc).filter(t => t.state === "vár" || t.state === "aktív" || (t.state === "lezárva" && t.closeT >= T0)) : [];
     const rsT = s.rsi ? s.rsi.trades.filter(t => t.acc === acc && (t.state === "aktív" || (t.state === "lezárva" && t.closeT >= T0))) : [];
     for (const t of [...s.trades, ...sbT, ...rsT]) {
-      if (t.acc !== acc) continue;
+      if ((t.sub || t.acc) !== acc) continue;
       const open = t.state === "aktív" || t.state === "részben" || t.state === "védett", today = t.day === T0;
       // nyitott, várakozó, és a ma lezárt kereskedések (szürkén); a lejárt megbízások nem
       if (!(open || t.state === "vár" || (t.state === "lezárva" && (today || t.closeT >= T0)))) continue;
-      const sb = t.acc === "SB", sd = (sb ? "SB " : "") + (t.dir > 0 ? "L" : "S"), old = !today && !sb, pre = old ? `${fmtDay.format(t.day)} ` : "";
+      const sb = t.acc === "SB", sd = (t.rk ? "RSI " : t.safe ? "B " : sb ? "SB " : "") + (t.dir > 0 ? "L" : "S"), old = !today && !sb, pre = old ? `${fmtDay.format(t.day)} ` : "";
       const t1 = Math.min(Math.max(t.from, lastT - 40 * bs), lastT - 12 * bs);
       const day = s.days.find(x => x.T === t.day), primary = day && day.primary === t.dir;
       const w = !old && primary && !sb ? 3 : 2, base = sb ? "#9C27B0" : old ? COL.old : t.dir > 0 ? COL.long : COL.short;

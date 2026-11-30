@@ -2,7 +2,7 @@
 // kereskedései számlánként – pozíciók, megbízások, lezárt kereskedések, egyenlegtörténet, elemzés, egyenlegek.
 import { ACC_NAMES } from "./grid.js";
 import { getPref, setPref } from "./store.js";
-import { DEFAULT_BAL, ALL_ACC, SWAN, RULES } from "./plans.js";
+import { DEFAULT_BAL, ALL_ACC, SWAN, RULES, RISK_DEF } from "./plans.js";
 import { updateJournal, journalView, loadJournal } from "./journal.js";
 import { mexcFutures, mexcSpot, binanceFutures } from "./hl.js";
 
@@ -12,25 +12,30 @@ const usd = (x, sign = true) => !isFinite(x) ? "–" : `${sign && x >= 0 ? "+" :
 const cls = x => x >= 0 ? "up" : "dn";
 const OPEN = ["aktív", "részben", "védett"];
 let acc = "Összes", sub = "pos", mode = "all", view = "naplo";
+const KIND_OF = { ossz: "ossz", h18: "h18" }, KIND_TXT = { ossz: "180 nap + élő", h18: "18 hónap + élő" };
 
 export function renderPaper(el, plans, key, rerender) {
   const live = plans.sim(key), bal = plans.balances(), f = x => (+x).toFixed(3);
   if (!live) { el.innerHTML = `<p class="muted">Adatok betöltése…</p>`; return; }
   // összimuláció: az 55 napos visszamérés + az élő adat (külön számolva, a mostani szabályokkal)
-  const OS = view === "ossz" || view === "nyertes", KIND = view === "nyertes" ? "win" : "ossz";
+  if (!KIND_OF[view] && view !== "naplo") view = "naplo";
+  const OS = !!KIND_OF[view], KIND = KIND_OF[view];
   let sim = live;
   if (OS) {
     sim = plans.simOssz(key, KIND);
     if (!sim) {
-      el.innerHTML = `<h2>Papírkereskedés – HYPE</h2>${viewTabs(view)}<p class="muted">${KIND === "win" ? "A nyertes stratégia" : "Az összimuláció"} számolása (180 nap + élő)… néhány másodperc.</p>`;
+      el.innerHTML = `<h2>Papírkereskedés – HYPE</h2>${viewTabs(view)}<p class="muted">Számolás (${KIND_TXT[KIND]})… ${KIND === "h18" ? "1–2 perc" : "fél perc"}.</p>`;
       bindViews(el, rerender);
       plans.prepOssz(key, KIND).then(() => rerender()).catch(e => { el.insertAdjacentHTML("beforeend", `<p class="dn">Hiba: ${String(e.message || e)}</p>`); });
       return;
     }
   }
-  const ext = mode === "ext", sb = mode === "sb" || ext, all = mode === "all", sbs = sim.sb || { trades: [], events: [] };
+  const V4 = RULES.v >= 4;
+  if (V4 && !["all", "sb", "rk", "safe"].includes(mode)) mode = "all";
+  const ext = !V4 && mode === "ext", sb = !V4 && (mode === "sb" || ext), all = mode === "all", sbs = sim.sb || { trades: [], events: [] };
   // élő napló (befagyasztott) vagy újraszámolt (a mostani szabályokkal az egész múlt)
-  const jv = journalView(updateJournal(live, bal, RULES), live), J = view === "naplo" && !!jv;
+  // v4.2: egy változat – az „Élő” a mostani szabályokkal a kezdettől újraszámolt; a napló csak a háttérben rögzít (exporthoz)
+  const jv = journalView(updateJournal(live, bal, RULES), live), J = false;
   const rss = sim.rsi || { trades: [], events: [] }, rsiM = mode === "rsi";
   const isRsi = t => t.kind === "rsi" || t.window === "RSI", rsiE = e => /^RSI /.test(e.why || "");
   const gT = J ? jv.trades.filter(t => t.acc !== "SB" && !isRsi(t)) : sim.trades, sT = J ? jv.trades.filter(t => t.acc === "SB") : sbs.trades;
@@ -41,11 +46,19 @@ export function renderPaper(el, plans, key, rerender) {
   const extE = e => /^Extrém izo/.test(e.why || "");
   const src = rsiM ? { trades: rT, events: rE } : ext ? { trades: sT.filter(isExt), events: sE.filter(extE) } : sb ? { trades: sT.filter(t => !isExt(t)), events: sE.filter(e => !extE(e)) } : all ? { trades: [...gT, ...rT, ...sT], events: [...gE, ...rE, ...sE].sort((a, b) => a.t - b.t) } : { trades: gT, events: gE };
   // v4: az SB-rács körei a saját számlájukon (sub) – SB nézetben számlánként is szűrhető
-  const V4 = RULES.v >= 4, subOf = x => x.sub || x.acc;
+  const subOf = x => x.sub || x.acc;
   const mine = t => (sb && V4 && !ext) ? (acc === "Összes" || subOf(t) === acc) : (sb || all || rsiM || acc === "Összes" || t.acc === acc);
-  const trades = src.trades.filter(mine), events = src.events.filter(e => (sb && V4 && !ext) ? (acc === "Összes" || subOf(e) === acc) : (sb || all || rsiM || acc === "Összes" || e.acc === acc));
-  const ordTrades = (rsiM ? rss.trades : ext ? sbs.trades.filter(isExt) : sb ? sbs.trades.filter(t => !isExt(t)) : all ? [...sim.trades, ...rss.trades, ...sbs.trades] : sim.trades).filter(mine);     // élő megbízások: mindig a mostani szabályokból
-  const start = rsiM ? B[ACC_NAMES[ACC_NAMES.length - 1]] : (sb && V4 && !ext) ? (acc === "Összes" ? ALL_ACC.reduce((x, a) => x + B[a], 0) : B[acc]) : sb ? B.SB : all ? ALL_ACC.reduce((s, a) => s + B[a], 0) : acc === "Összes" ? ACC_NAMES.reduce((s, a) => s + B[a], 0) : B[acc];
+  // v4: minden kör az SB-motorból jön; fajta szerint (SB-rács / RSI-KDJ / biztos) és számlánként szűrhető
+  if (V4) {
+    const kindOf = t => t.rk || t.window === "RSI-KDJ + alakzat" ? "rk" : t.safe || /^Biztos/.test(t.window || "") ? "safe" : "sb";
+    const T4 = J ? jv.trades : sbs.trades, E4 = J ? jv.events : sbs.events, ids = new Map(T4.map(t => [t.id, t]));
+    const okT = t => (mode === "all" || kindOf(t) === mode) && (acc === "Összes" || subOf(t) === acc);
+    const okE = e => { const t = ids.get(e.trade); return (mode === "all" || (t && kindOf(t) === mode)) && (acc === "Összes" || subOf(e) === acc); };
+    src.trades = T4; src.events = E4; src.okT = okT; src.okE = okE; src.ord = sbs.trades.filter(okT);
+  }
+  const trades = V4 ? src.trades.filter(src.okT) : src.trades.filter(mine), events = V4 ? src.events.filter(src.okE) : src.events.filter(e => (sb && V4 && !ext) ? (acc === "Összes" || subOf(e) === acc) : (sb || all || rsiM || acc === "Összes" || e.acc === acc));
+  const ordTrades = V4 ? src.ord : (rsiM ? rss.trades : ext ? sbs.trades.filter(isExt) : sb ? sbs.trades.filter(t => !isExt(t)) : all ? [...sim.trades, ...rss.trades, ...sbs.trades] : sim.trades).filter(mine);     // élő megbízások: mindig a mostani szabályokból
+  const start = V4 ? (acc === "Összes" ? (mode === "safe" ? B.SB : mode === "all" ? ALL_ACC.reduce((x, a) => x + B[a], 0) : ACC_NAMES.reduce((x, a) => x + B[a], 0)) : B[acc]) : rsiM ? B[ACC_NAMES[ACC_NAMES.length - 1]] : (sb && V4 && !ext) ? (acc === "Összes" ? ALL_ACC.reduce((x, a) => x + B[a], 0) : B[acc]) : sb ? B.SB : all ? ALL_ACC.reduce((s, a) => s + B[a], 0) : acc === "Összes" ? ACC_NAMES.reduce((s, a) => s + B[a], 0) : B[acc];
   const haltOn = [sim.halts, sbs.halts].some(h => h && h.length && h[h.length - 1].on);
   const realized = events.reduce((s, e) => s + e.pnl, 0);
   const open = trades.filter(t => OPEN.includes(t.state) && t.open > 0), last = sim.last ? sim.last.c : NaN;
@@ -53,13 +66,24 @@ export function renderPaper(el, plans, key, rerender) {
   const mg = t => t.iso && t.margin ? t.margin : t.avg * t.open / 10;      // izolált: a lekötött (kiegészített) margin
   const margin = open.reduce((s, t) => s + mg(t), 0);
   const o = [];
-  o.push(`<p style="float:right"><button data-export="1">⇩ Export (elemzéshez)</button> <button data-export-data="1" title="A gyertyák, tervek és beállítások – ezzel a valódi napokon tesztelhetők a szabályok">⇩ Adat export (teszthez)</button> <button data-export-long="1" title="A HYPE 5m/15m/1h/4h/napi gyertyái a HYPE indulásáig (2024. 11. 29.) visszamenőleg: OKX X-Perp, előtte OKX HYPE-USDT spot, előtte MEXC (futures, majd spot), végül Binance futures. Két fájlba menti (régebbi rész + utolsó 365 nap). 10–20 percig is tarthat. A tárolóhoz és a naplóhoz nem nyúl.">${longStatus || "⇩ Hosszú adat export (teljes előzmény)"}</button></p>`);
+  o.push(`<p style="float:right"><button data-export="1">⇩ Export (elemzéshez)</button> <button data-export-data="1" title="A gyertyák, tervek és beállítások – ezzel a valódi napokon tesztelhetők a szabályok">⇩ Adat export (teszthez)</button> <button data-export-long="1" title="A HYPE 5m/15m/1h/4h/napi gyertyái a HYPE indulásáig (2024. 11. 29.) visszamenőleg: OKX X-Perp, előtte OKX HYPE-USDT spot, előtte MEXC (futures, majd spot), végül Binance futures; mellé a BTC (OKX BTC-USDT-SWAP) ugyanettől a naptól. Két fájlba menti (régebbi rész + utolsó 365 nap). 10–20 percig is tarthat. A tárolóhoz és a naplóhoz nem nyúl.">${longStatus || "⇩ Hosszú adat export (HYPE + BTC, teljes előzmény)"}</button></p>`);
   o.push(`<h2>Papírkereskedés – HYPE</h2>`);
-  o.push(viewTabs(J ? "naplo" : OS ? view : "ujra"));
-  o.push(`<p class="muted">Szabályverzió: v${RULES.v} (${RULES.date}). ${J ? `Napló indult: ${fmtT.format(jv.start)} (előtte a mostani szabályokkal újraszámolt múlt a kiinduló) – ami bekerült, nem számolódik újra.` : OS && KIND === "win" ? `<b>Nyertes stratégia</b> (a 180 napos teszt alapján: a legtöbb pénz úgy, hogy a számlát egyszer sem veszélyeztette): csak extrém izo, egy 102 000 $-os számlán, mindkét irányban irányonként 2 kereskedés (a 2. legalább 2 ATR-rel az első átlagára után), napi trendszűrő (20 napos EMA ellen nem nyit), korai zárás csak RSI ≥ 80 / J > 100 (short: ≤ 20 / < 0). Ha egy izolált pozíció vesztesége eléri a lekötött margint, likvidálódik (mint az OKX-en). <b>Figyelem:</b> az egy éves teszten (2025.12–2026.11) ez a stratégia 4 likvidációval kb. nullszaldós lett – a 180 napos eredmény nem bizonyult tartósnak. ${fmtT.format(sim.ossz.from)} – ${fmtT.format(sim.ossz.until)} a valódi OKX-gyertyákon, utána az élő adattal együtt fut. Az élő napló és a többi nézet a mostani (v${RULES.v}) szabályokkal megy tovább.`
-    : OS ? `Összimuláció: a 180 napos visszamérés (${fmtT.format(sim.ossz.from)} – ${fmtT.format(sim.ossz.until)}: valódi OKX-gyertyák, a napi tervek úgy, ahogy a tablet elkészítette volna őket) és utána az élő adat, a mostani szabályokkal végigjátszva, likvidációval (ha egy cross számla tőkéje vagy egy izolált pozíció marginja elfogy); a számlák a beállított kezdőegyenlegről indulnak (alapból ${DEFAULT_BAL.toLocaleString("hu-HU")} $). Ez az összkép, ami innentől az élővel együtt fut.${sim.ossz.synth ? ` Megjegyzés: ${esc(sim.ossz.synth)}.` : ""}` : `A mostani szabályokkal újrajátszva ${sim.days[0] ? fmtT.format(sim.days[0].T) : "–"} óta (szebb, mint a valóság).`}</p>`);
+  o.push(viewTabs(OS ? view : "naplo"));
+  o.push(`<p class="muted">Szabályverzió: v${RULES.v} (${RULES.date}). ${!OS ? `Élő: a mostani szabályokkal a kezdettől (${sim.days[0] ? fmtT.format(sim.days[0].T) : "–"}) teljesen újraszámolva, minden frissítéssel bővül.` : OS ? `${KIND_TXT[KIND]}: ${fmtT.format(sim.ossz.from)} – ${fmtT.format(sim.ossz.until)} a valódi gyertyákon (${KIND === "h18" ? "2025.11.04-ig Binance futures, 2026.05.20-ig OKX spot, utána OKX X-Perp" : "OKX X-Perp"}; a napi tervek úgy, ahogy a tablet elkészítette volna őket), utána az élő adat, a mostani szabályokkal végigjátszva, számlánkénti likvidációval. A számlák a beállított kezdőegyenlegről indulnak.${sim.ossz.synth ? ` Megjegyzés: ${esc(sim.ossz.synth)}.` : ""}` : ""}</p>`);
   if (haltOn) o.push(`<p style="background:#FFEBEE;color:#B71C1C;padding:6px 10px;border-radius:6px"><b>VÉSZFÉK:</b> a fiók saját tőkéje 20 %-nál többet esett – új belépő nincs, csak a meglévők kezelése.</p>`);
   // a rács és a silver bullet külön: így a rácsos kereskedés statisztikája tiszta marad
+  if (V4) {
+    // átpakolási figyelmeztetés: ha egy számla a teljes kitöltést (10×) vagy az összeomlás-próbát (long −50 %, short +30 %) nem bírja
+    const ss = (sim.sb && sim.sb.subStat) || {}, need = Object.entries(ss).filter(([, x]) => x.need > 1);
+    for (const [a, x] of need) {
+      const from = Object.entries(ss).filter(([b]) => b !== a).map(([b, y]) => [b, y.eq * 0.9 + Math.min(0, y.crash) - y.full / 10]).sort((p, q) => q[1] - p[1])[0];
+      o.push(`<p style="background:#FFF3E0;color:#E65100;padding:6px 10px;border-radius:6px"><b>Átpakolás kell:</b> a(z) ${a} számla nyitott köreit (a még ki nem töltött lábakkal) egy összeomlás (long −50 %, short +30 %) vagy a teljes kitöltés 10× marginja nem bírná – tegyél át legalább <b>${Math.ceil(x.need / 100) * 100} $</b>-t${from && from[1] > x.need ? ` (pl. a(z) ${from[0]} számláról)` : ""}.</p>`);
+    }
+    const lq = (sim.sb && sim.sb.liqs) || [];
+    if (lq.length) o.push(`<p style="background:#FFEBEE;color:#B71C1C;padding:6px 10px;border-radius:6px"><b>Likvidáció a szimulációban:</b> ${lq.map(x => `${x.sub} ${fmtT.format(x.t)}`).join(", ")}</p>`);
+    o.push(`<div class="ptabs"><button data-mode="all" class="${all ? "on" : ""}">Összesen</button><button data-mode="sb" class="${mode === "sb" ? "on" : ""}">SB-rács</button><button data-mode="rk" class="${mode === "rk" ? "on" : ""}">RSI-KDJ + alakzat</button><button data-mode="safe" class="${mode === "safe" ? "on" : ""}">Biztos (SB számla)</button></div>`);
+    o.push(`<div class="ptabs">${["Összes", ...ALL_ACC].map(a => `<button data-acc="${a}" class="${a === acc ? "on" : ""}">${a}</button>`).join("")}</div>`);
+  } else
   o.push(`<div class="ptabs"><button data-mode="all" class="${all ? "on" : ""}">Összesen (rács + SB)</button><button data-mode="grid" class="${mode === "grid" ? "on" : ""}">Rács (cross)</button><button data-mode="sb" class="${sb && !ext ? "on" : ""}">Silver bullet (SB számla)</button><button data-mode="ext" class="${ext ? "on" : ""}">Extrém izo (SB számla)</button><button data-mode="rsi" class="${rsiM ? "on" : ""}">RSI (${ACC_NAMES[ACC_NAMES.length - 1]})</button></div>`);
   if (rsiM) o.push(`<p class="muted">RSI kereskedés (a legalsó rácsszámlán): long, ha a 15m RSI < 30, J < 15, az előző 4h alja áttörve és a 4h RSI < 35 (short fordítva: 70 / 85 / teteje / 65). Cél az előző 1h teteje → DCA után a közepe → az alja. DCA: 4h RSI/KDJ jel, majd az előző napi alj kivétele (1/1/2). Végső kilépés 5 $-ral a 2. DCA után.</p>`);
   if (ext) {
@@ -68,8 +92,8 @@ export function renderPaper(el, plans, key, rerender) {
     o.push(`<p class="muted">Jel (v2.9, lazítva): long, ha a 15m RSI < 25, az 1h RSI < 40 és a 15m J < 10; short, ha a 15m RSI > 75, az 1h RSI > 60 és a J > 90 (Ázsiában is). Izolált, a margin ≤ az SB tőke 10 %-a (+20 $ védelem), 2 DCA, zárás a vastag vonalnál vagy az RSI/KDJ megállításakor.</p>`);
     o.push(`<p>Most (utolsó lezárt gyertyák): 15m RSI <b>${v(x && x.r15)}</b> · 1h RSI <b>${v(x && x.r1h)}</b> · 15m J <b>${v(x && x.j15)}</b>${near ? " – <b>közel az extrém zónához</b>" : ""}</p>`);
   }
-  if (sb && V4 && !ext) o.push(`<div class="ptabs">${["Összes", ...ALL_ACC].map(a => `<button data-acc="${a}" class="${a === acc ? "on" : ""}">${a}</button>`).join("")}</div>`);
-  if (!sb && !all) o.push(`<div class="ptabs">${["Összes", ...ACC_NAMES].map(a => `<button data-acc="${a}" class="${a === acc ? "on" : ""}">${a}</button>`).join("")}</div>`);
+  if (false) o.push(`<div class="ptabs">${["Összes", ...ALL_ACC].map(a => `<button data-acc="${a}" class="${a === acc ? "on" : ""}">${a}</button>`).join("")}</div>`);
+  if (!V4 && !sb && !all) o.push(`<div class="ptabs">${["Összes", ...ACC_NAMES].map(a => `<button data-acc="${a}" class="${a === acc ? "on" : ""}">${a}</button>`).join("")}</div>`);
   o.push(`<div class="cards">` + [
     ["Egyenleg", usd(start + realized, false)], ["Saját tőke (equity)", usd(start + realized + unreal, false)],
     ["Nem realizált PnL", `<span class="${cls(unreal)}">${usd(unreal)}</span>`], ["Realizált PnL", `<span class="${cls(realized)}">${usd(realized)}</span>`],
@@ -81,13 +105,13 @@ export function renderPaper(el, plans, key, rerender) {
   if (sub === "pos") {
     o.push(table(["Számla", "Irány", "Menny.", "Átlagár", "Utolsó ár", "Nem real. PnL", "%", "Érték", "Margin", "Szerep", "SL+"], open.map(t => {
       const u = t.dir * (last - t.avg) * t.open;
-      return [(t.sub ? t.sub + " · SB" : t.acc) + (t.window ? " " + t.window : ""), side(t), t.open.toFixed(1), f(t.avg), f(last), `<span class="${cls(u)}">${usd(u)}</span>`, `${(u / mg(t) * 100).toFixed(2)}%`,
+      return [(t.sub ? t.sub + " · " : t.acc + " ") + (t.window || ""), side(t), t.open.toFixed(1), f(t.avg), f(last), `<span class="${cls(u)}">${usd(u)}</span>`, `${(u / mg(t) * 100).toFixed(2)}%`,
         usd(t.avg * t.open, false), usd(mg(t), false) + (t.iso ? " (izo)" : ""), t.acc === "SB" || isRsi(t) ? (t.tps && t.tps.length > 1 ? t.tps.map((x, i) => `TP${i + 1} ${f(x.p)}${t.tpHit.includes(i) ? " ✓" : ""}`).join(" · ") : t.tp ? "TP " + f(t.tp.p) : "–") : roleTxt(t), t.stop != null ? f(t.stop) : "–"];
     }), "Nincs nyitott pozíció."));
   } else if (sub === "ord") {
     const rows = [];
     for (const t of ordTrades) {
-      if (t.state === "vár" || (t.state === "aktív" && !t.exits.length)) t.legs.forEach((l, i) => { if (i >= t.filled) rows.push([t.acc, t.dir > 0 ? "Vétel" : "Eladás", "Limit", (l.units * t.unit).toFixed(1), f(l.p), i ? "DCA" + i : "entry", fmtT.format(t.from)]); });
+      if (t.state === "vár" || (t.state === "aktív" && !t.exits.length)) t.legs.forEach((l, i) => { if (i >= t.filled) rows.push([t.sub || t.acc, t.dir > 0 ? "Vétel" : "Eladás", "Limit", (l.units * t.unit).toFixed(1), f(l.p), i ? "DCA" + i : "entry", fmtT.format(t.from)]); });
       if (OPEN.includes(t.state) && t.tps) t.tps.forEach((x, i) => { if (t.shares[i] && !t.tpHit.includes(i)) rows.push([t.acc, t.dir > 0 ? "Eladás" : "Vétel", "Limit (TP)", (t.qty * t.shares[i]).toFixed(1), f(x.p), (i < 3 ? "TP" + (i + 1) : "swing") + " · " + esc(x.why), "–"]); });
       if (OPEN.includes(t.state) && t.stop != null) rows.push([t.acc, t.dir > 0 ? "Eladás" : "Vétel", "Stop", t.open.toFixed(1), f(t.stop), "pozitív stop", fmtT.format(t.stopT)]);
     }
@@ -96,7 +120,7 @@ export function renderPaper(el, plans, key, rerender) {
     const done = trades.filter(t => t.state === "lezárva" && t.fills.length).sort((a, b) => b.closeT - a.closeT);
     o.push(table(["Számla", "Irány", "Nyitás", "Zárás", "Menny.", "Átlagár", "Zárások", "Díj", "Nettó"], done.map(t => {
       const net = t.realized - t.fees;
-      return [(t.sub ? t.sub + " · SB" : t.acc) + (t.window ? " " + t.window : ""), side(t), fmtT.format(t.fills[0].t), fmtT.format(t.closeT), t.qty.toFixed(1), f(t.avg),
+      return [(t.sub ? t.sub + " · " : t.acc + " ") + (t.window || ""), side(t), fmtT.format(t.fills[0].t), fmtT.format(t.closeT), t.qty.toFixed(1), f(t.avg),
         t.exits.map(e => `${esc(e.why)} ${f(e.p)} × ${e.qty.toFixed(1)}`).join("<br>"), usd(-t.fees), `<span class="${cls(net)}">${usd(net)}</span>`];
     }), "Még nincs lezárt kereskedés."));
   } else if (sub === "bal") {
@@ -125,6 +149,9 @@ export function renderPaper(el, plans, key, rerender) {
   } else if (sub === "set") {
     o.push(`<p>Számlánkénti kezdőegyenleg (alapból ${DEFAULT_BAL.toLocaleString("hu-HU")} $, 6 számla, mint az OKX-en, összesen 102 000 $: Fő és Al1–Al4 a rács, az SB az 5. alszámla – silver bullet és extrém izo). A méretezés ebből számol: ${SWAN} $-os esés (long, legfeljebb 0-ig) vagy emelkedés (short) se likvidálja a számlát, mind a 4 láb kitelve.</p>`);
     o.push(`<table>${ALL_ACC.map(a => `<tr><th>${a}</th><td><input type="number" step="100" min="0" data-bal="${a}" value="${bal[a]}"> $</td></tr>`).join("")}</table>`);
+    if (V4) { const rk = +getPref("paper.risk", RISK_DEF);
+      o.push(`<h3>Kör-kockázat (az SB-rács és az RSI-KDJ körök mérete)</h3><p class="muted">Egy kör mérete: ha mind a 4 láb kitelt és az ár még 3 $-t (RSI-KDJ: 4 $-t) megy, a veszteség a számla ennyi százaléka. A 18 hónapos teszten (Binance + OKX gyertyák, számlánkénti likvidációval): 25 % → +36 200 $, likvidáció nincs; 30 % → +42 000 $, likvidáció nincs, de a 2025.10.10-i kanócnál az Al2 kb. 1 400 $-ra volt tőle; 35 % → az Al2 likvidálódott volna (összesen +26 700 $).</p>` +
+        [[0.25, "25 % (ajánlott)"], [0.3, "30 % (határeset)"], [0.35, "35 % (a teszten likvidált)"], [0.5, "50 %"]].map(([v, l]) => `<label style="display:block;margin:4px 0"><input type="radio" name="rk" value="${v}" ${Math.abs(rk - v) < 1e-9 ? "checked" : ""}> ${l}</label>`).join("")); }
     const rm = getPref("paper.remMode", "a");
     o.push(`<h3>Részben zárt kereskedés DCA-ja (a maradék kiegészítése)</h3>` + [["a", "a) az első DCA az eredeti entry + DCA1 méretére egészít ki"], ["b", "b) az első DCA az eredeti entry méretére egészít ki"], ["c", "c) az első DCA a maradék méretével, utána duplázva"]]
       .map(([k, l]) => `<label style="display:block;margin:4px 0"><input type="radio" name="rm" value="${k}" ${rm === k ? "checked" : ""}> ${l}</label>`).join("") + `<p class="muted">Utána mindhárom a szokásos duplázással megy: minden további DCA a nyitott mérettel egyenlő.</p>`);
@@ -146,11 +173,12 @@ export function renderPaper(el, plans, key, rerender) {
     const nb = {}; el.querySelectorAll("[data-bal]").forEach(i => nb[i.dataset.bal] = Math.max(0, +i.value || DEFAULT_BAL));
     setPref("paper.bal6", nb);
     const r = el.querySelector('input[name="rm"]:checked'); if (r) setPref("paper.remMode", r.value);
+    const r2 = el.querySelector('input[name="rk"]:checked'); if (r2) setPref("paper.risk", +r2.value);
     plans.runSim(key); rerender();
   };
 }
 
-const viewTabs = v => `<div class="ptabs"><button data-view="naplo" class="${v === "naplo" ? "on" : ""}">Élő napló</button><button data-view="ujra" class="${v === "ujra" ? "on" : ""}">Újraszámolt (szabályteszt)</button><button data-view="ossz" class="${v === "ossz" ? "on" : ""}">Összimuláció (180 nap + élő)</button><button data-view="nyertes" class="${v === "nyertes" ? "on" : ""}">Nyertes: csak extrém izo 2-2 (180 nap + élő)</button></div>`;
+const viewTabs = v => `<div class="ptabs"><button data-view="naplo" class="${v === "naplo" ? "on" : ""}">Élő</button><button data-view="ossz" class="${v === "ossz" ? "on" : ""}">180 nap + élő</button><button data-view="h18" class="${v === "h18" ? "on" : ""}">18 hónap + élő</button></div>`;
 function bindViews(el, rerender) { el.querySelectorAll("[data-view]").forEach(b => b.onclick = () => { view = b.dataset.view; rerender(); }); }
 const side = t => `<span class="${t.dir > 0 ? "up" : "dn"}">${t.dir > 0 ? "Long" : "Short"}</span>`;
 const roleTxt = t => ({ full: "egyben TP1", split: "50/30/20", swing: "swing" }[t.role] || "–");
@@ -223,7 +251,7 @@ export async function exportLong(plans) {
         const older = await plans.fetchOlder(inst.instId, tf, bars[0].t);
         if (!older.length || older[0].t >= bars[0].t) break;      // elfogyott az előzmény
         bars = plans.merge(older, bars);
-        if (++n > 2000) break;
+        if (++n > 2600) break;
       }
       // ha az X-Perp előzménye rövidebb (2026.05.20-án indult), a korábbi részt a HYPE/USDT spot gyertyáiból pótoljuk
       let spot = null;
@@ -261,13 +289,29 @@ export async function exportLong(plans) {
       got[name] = bars.filter(b => b.t >= from - 86400000);
       info[tf] = { n: got[name].length, first: got[name].length ? new Date(got[name][0].t).toISOString() : null, ...(spot ? { spot } : {}) };
     }
+    // v4.2: a BTC is (a HYPE–BTC együttmozgás vizsgálatához): az OKX BTC-USDT-SWAP gyertyái ugyanettől a naptól
+    const btc = {}, BTC_ID = "BTC-USDT-SWAP";
+    for (const [tf, name] of tfs) {
+      let bars = await plans.fetchLatest(BTC_ID, tf), n = 0;
+      while (bars.length && bars[0].t > from) {
+        say(`Letöltés: BTC ${tf} · ${new Date(bars[0].t).toISOString().slice(0, 10)} (${bars.length} gyertya)…`);
+        await new Promise(r => setTimeout(r, 120));
+        const older = await plans.fetchOlder(BTC_ID, tf, bars[0].t);
+        if (!older.length || older[0].t >= bars[0].t) break;
+        bars = plans.merge(older, bars);
+        if (++n > 2600) break;
+      }
+      btc[name] = bars.filter(b => b.t >= from - 86400000);
+      info["BTC " + tf] = { n: btc[name].length, first: btc[name].length ? new Date(btc[name][0].t).toISOString() : null, instId: BTC_ID };
+    }
     const out = { exported: new Date().toISOString(), app: "szezso", kind: DAYS > 365 ? "testdata-full" : "testdata-long", days: DAYS, info, rules: RULES, balances: plans.balances(),
       prefs: { remMode: getPref("paper.remMode", "a") }, instruments: { [key]: { inst, days: plans.store(key).days, ...got,
         drawings: (() => { try { return JSON.parse(localStorage.getItem("szezso.draw." + key)) || []; } catch { return []; } })(), journal: loadJournal(key) } } };
     if (true) {
       // két fájl: a régebbi rész és az utolsó 365 nap (a feltöltési méretkorlát miatt)
       const cut = Date.now() - 365 * 86400000, part = (lo, hi) => { const I = out.instruments[key], o2 = { ...out, part: lo < cut ? "régebbi" : "utolsó 365 nap", instruments: { [key]: { ...I } } };
-        for (const [, name] of tfs) o2.instruments[key][name] = (I[name] || []).filter(b => b.t >= lo - 86400000 && b.t < hi); return o2; };
+        for (const [, name] of tfs) o2.instruments[key][name] = (I[name] || []).filter(b => b.t >= lo - 86400000 && b.t < hi);
+        o2.instruments.BTC = { inst: { instId: BTC_ID, short: "BTC", tick: 0.1 } }; for (const [, name] of tfs) o2.instruments.BTC[name] = (btc[name] || []).filter(b => b.t >= lo - 86400000 && b.t < hi); return o2; };
       download(part(0, cut), "szezso-teljes-1-regebbi");
       await new Promise(r => setTimeout(r, 1500));
       download(part(cut, Infinity), "szezso-teljes-2-utolso-ev");
