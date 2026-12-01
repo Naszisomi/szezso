@@ -423,7 +423,9 @@ export function simulateSB(bars, cfg) {
     }
 
     // kísérlet: az SB kereskedések cross marginon – ha a számla tőkéje elfogy, mind likvidálódik, és több SB nem nyílik
-    if ((V.sbLiq || V.extCross) && !sbDead) {
+    // v4.x-ben (S4) a körök a Fő/Al1… alszámlákon futnak, ott a számlánkénti likvidáció (subLiq) számol – ez a régi,
+    // egyetlen SB számlára méretezett ellenőrzés ott hamisan „likvidálna” (az összes alszámla pozícióját a 17 000 $-hoz mérné)
+    if ((V.sbLiq || V.extCross) && !sbDead && !S4) {
       const op = trades.filter(t => (V.extCross || !t.ext) && t.state === "aktív" && t.open > 0);
       if (op.length && (cfg.bal || 17000) + real + op.reduce((x, t) => x + t.dir * ((t.dir > 0 ? b.l : b.h) - t.avg) * t.open, 0) <= 0.01 * (cfg.bal || 17000)) {
         for (const t of op) if (t.ext) extClose(t, t.dir > 0 ? b.l : b.h, b, "LIKVIDÁLVA (cross: a számla tőkéje elfogyott)", TAKER_); else closePart(t, t.open, t.dir > 0 ? b.l : b.h, b, "LIKVIDÁLVA (a számla tőkéje elfogyott)", TAKER_);
