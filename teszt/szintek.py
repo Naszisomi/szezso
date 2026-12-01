@@ -12,10 +12,11 @@
 #  • Kontroll: minden valódi szinthez egy „vak” szint UGYANAZON az oldalon (így a trend mindkettőre egyformán hat),
 #    az ártól 0,6–1,4-szeres távolságra, a valóditól legalább 0,25 ATR-re, ugyanabban az időablakban. A különbség (valódi − vak) mutatja, ér-e valamit a szint. ✔ = mindkét félévben jobb a vaknál, és a
 #    teljes különbség legalább 2 szórásnyi.
-import json, sys, math, random, re
+import json, sys, math, random, re, warnings
+warnings.filterwarnings("ignore")
 import numpy as np, pandas as pd
 random.seed(7)
-F = sys.argv[1] if len(sys.argv) > 1 else 'data/h24-hype.json'
+F = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1].endswith('.json') else 'data/h24-hype.json'
 D = json.load(open(F))
 b5 = np.array(D['b5'], dtype=float); T, O, Hh, L, C, V = b5.T
 N = len(T); M5 = 300000
@@ -206,7 +207,7 @@ for k, a in enumerate(day_start):
         if q > 0: add('kerek szám (5 $)', q, a, z)
 
 # ── a motor saját szintjei (a napi tervekből, ha meg van adva) ────────────────────────────────────────────────
-if len(sys.argv) > 2:
+if len(sys.argv) > 2 and sys.argv[2].endswith('.json'):
     G = json.load(open(sys.argv[2])); tix = T.astype(np.int64)
     for d in G.values():
         for s in ('long', 'short'):
@@ -240,48 +241,53 @@ def touch(p, a, z, dreq):
     if side == 0: return None
     if dreq and side != dreq: return None
     return i, int(side)
-from collections import defaultdict
-R = defaultdict(lambda: {'n': 0, 'k05': [0, 0], 'k1': [0, 0], 'h1': [0, 0], 'h2': [0, 0], 'c05': [0, 0], 'c1': [0, 0], 'ch1': [0, 0], 'ch2': [0, 0], 'n_lv': 0, 'dist': [], 'reach': [0, 0], 'creach': [0, 0]})
-for typ, p, a, z, dreq in LV:
-    r = R[typ]; r['n_lv'] += 1
-    t = touch(p, a, z, dreq)
-    if t:
-        i, d = t; r['n'] += 1; r['dist'].append(abs(p - C[a]) / max(ATR[a], 1e-9))
-        for k, key in [(0.5, 'k05'), (1, 'k1')]:
-            o = outcome(i, p, d, k)
-            if o is not None:
-                r[key][0] += o; r[key][1] += 1
-                if k == 1: hk = 'h1' if T[i] < SPLIT else 'h2'; r[hk][0] += o; r[hk][1] += 1
-    # kontroll: ugyanazon az oldalon, 0,6–1,4-szeres távolságra, a valódi szinttől ≥ 0,25 ATR-re
-    for _ in range(20):
-        pc = C[a] + (p - C[a]) * random.uniform(0.6, 1.4)
-        if abs(pc - p) >= 0.25 * ATR[a]: break
-    else: pc = p + (0.25 if p >= C[a] else -0.25) * ATR[a] * random.choice((-1, 1))
-    # vonzás: eléri-e az ár 24 órán belül (a valódit és a vakot)
-    for q, key in ((p, 'reach'), (pc, 'creach')):
-        e = min(z, a + 288); hit = np.flatnonzero((L[a + 1:e] <= q) & (Hh[a + 1:e] >= q)) if a + 1 < e else []
-        r[key][0] += 1 if len(hit) else 0; r[key][1] += 1
-    t = touch(pc, a, z, dreq)
-    if t:
-        i, d = t
-        for k, key in [(0.5, 'c05'), (1, 'c1')]:
-            o = outcome(i, pc, d, k)
-            if o is not None:
-                r[key][0] += o; r[key][1] += 1
-                if k == 1: hk = 'ch1' if T[i] < SPLIT else 'ch2'; r[hk][0] += o; r[hk][1] += 1
-pct = lambda x: x[0] / x[1] if x[1] else float('nan')
-rows = []
-for typ, r in R.items():
-    if r['k1'][1] < 20: continue
-    p1, q1 = pct(r['k1']), pct(r['c1']); se = math.sqrt(max(p1 * (1 - p1), 0.01) / r['k1'][1] + max(q1 * (1 - q1), 0.01) / max(r['c1'][1], 1))
-    lift = p1 - q1; okh = pct(r['h1']) > pct(r['ch1']) and pct(r['h2']) > pct(r['ch2'])
-    rows.append(dict(típus=typ, szintek=r['n_lv'], érintés=r['n'], **{'siker 0,5 ATR': pct(r['k05']), 'vak 0,5': pct(r['c05']), 'siker 1 ATR': p1, 'vak 1': q1,
-                'különbség 1 ATR': lift, 'z': lift / se if se else 0, '1. félév': pct(r['h1']), '2. félév': pct(r['h2']), 'vak 1. f.': pct(r['ch1']), 'vak 2. f.': pct(r['ch2']),
-                'stabil': '✔' if okh and lift / se >= 2 else ('×' if (pct(r['h1']) < pct(r['ch1']) and pct(r['h2']) < pct(r['ch2']) and lift / se <= -2) else ''),
-                'elér 24h': pct(r['reach']), 'vak elér': pct(r['creach']),
-                'táv. ATR (med)': float(np.median(r['dist'])) if r['dist'] else float('nan')}))
-df = pd.DataFrame(rows).sort_values('különbség 1 ATR', ascending=False)
-pd.set_option('display.width', 250); pd.set_option('display.max_rows', 300); pd.set_option('display.max_colwidth', 48)
-fmt = {c: '{:.0%}'.format for c in df.columns if c.startswith(('siker', 'vak', '1.', '2.', 'elér'))}
-print(df.to_string(index=False, formatters={**fmt, 'különbség 1 ATR': '{:+.1%}'.format, 'z': '{:+.1f}'.format, 'táv. ATR (med)': '{:.1f}'.format}))
-df.to_csv('/tmp/szintek.csv', index=False)
+def main():
+    from collections import defaultdict
+    R = defaultdict(lambda: {'n': 0, 'k05': [0, 0], 'k1': [0, 0], 'h1': [0, 0], 'h2': [0, 0], 'c05': [0, 0], 'c1': [0, 0], 'ch1': [0, 0], 'ch2': [0, 0], 'n_lv': 0, 'dist': [], 'reach': [0, 0], 'creach': [0, 0]})
+    for typ, p, a, z, dreq in LV:
+        r = R[typ]; r['n_lv'] += 1
+        t = touch(p, a, z, dreq)
+        if t:
+            i, d = t; r['n'] += 1; r['dist'].append(abs(p - C[a]) / max(ATR[a], 1e-9))
+            for k, key in [(0.5, 'k05'), (1, 'k1')]:
+                o = outcome(i, p, d, k)
+                if o is not None:
+                    r[key][0] += o; r[key][1] += 1
+                    if k == 1: hk = 'h1' if T[i] < SPLIT else 'h2'; r[hk][0] += o; r[hk][1] += 1
+        # kontroll: ugyanazon az oldalon, 0,6–1,4-szeres távolságra, a valódi szinttől ≥ 0,25 ATR-re
+        for _ in range(20):
+            pc = C[a] + (p - C[a]) * random.uniform(0.6, 1.4)
+            if abs(pc - p) >= 0.25 * ATR[a]: break
+        else: pc = p + (0.25 if p >= C[a] else -0.25) * ATR[a] * random.choice((-1, 1))
+        # vonzás: eléri-e az ár 24 órán belül (a valódit és a vakot)
+        for q, key in ((p, 'reach'), (pc, 'creach')):
+            e = min(z, a + 288); hit = np.flatnonzero((L[a + 1:e] <= q) & (Hh[a + 1:e] >= q)) if a + 1 < e else []
+            r[key][0] += 1 if len(hit) else 0; r[key][1] += 1
+        t = touch(pc, a, z, dreq)
+        if t:
+            i, d = t
+            for k, key in [(0.5, 'c05'), (1, 'c1')]:
+                o = outcome(i, pc, d, k)
+                if o is not None:
+                    r[key][0] += o; r[key][1] += 1
+                    if k == 1: hk = 'ch1' if T[i] < SPLIT else 'ch2'; r[hk][0] += o; r[hk][1] += 1
+    pct = lambda x: x[0] / x[1] if x[1] else float('nan')
+    rows = []
+    for typ, r in R.items():
+        if r['k1'][1] < 20: continue
+        p1, q1 = pct(r['k1']), pct(r['c1']); se = math.sqrt(max(p1 * (1 - p1), 0.01) / r['k1'][1] + max(q1 * (1 - q1), 0.01) / max(r['c1'][1], 1))
+        lift = p1 - q1; okh = pct(r['h1']) > pct(r['ch1']) and pct(r['h2']) > pct(r['ch2'])
+        rows.append(dict(típus=typ, szintek=r['n_lv'], érintés=r['n'], **{'siker 0,5 ATR': pct(r['k05']), 'vak 0,5': pct(r['c05']), 'siker 1 ATR': p1, 'vak 1': q1,
+                    'különbség 1 ATR': lift, 'z': lift / se if se else 0, '1. félév': pct(r['h1']), '2. félév': pct(r['h2']), 'vak 1. f.': pct(r['ch1']), 'vak 2. f.': pct(r['ch2']),
+                    'stabil': '✔' if okh and lift / se >= 2 else ('×' if (pct(r['h1']) < pct(r['ch1']) and pct(r['h2']) < pct(r['ch2']) and lift / se <= -2) else ''),
+                    'elér 24h': pct(r['reach']), 'vak elér': pct(r['creach']),
+                    'táv. ATR (med)': float(np.median(r['dist'])) if r['dist'] else float('nan')}))
+    df = pd.DataFrame(rows).sort_values('különbség 1 ATR', ascending=False)
+    pd.set_option('display.width', 250); pd.set_option('display.max_rows', 300); pd.set_option('display.max_colwidth', 48)
+    fmt = {c: '{:.0%}'.format for c in df.columns if c.startswith(('siker', 'vak', '1.', '2.', 'elér'))}
+    print(df.to_string(index=False, formatters={**fmt, 'különbség 1 ATR': '{:+.1%}'.format, 'z': '{:+.1f}'.format, 'táv. ATR (med)': '{:.1f}'.format}))
+    df.to_csv('/tmp/szintek.csv', index=False)
+
+
+if __name__ == '__main__':
+    main()

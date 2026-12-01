@@ -1,0 +1,21 @@
+                                                                    jel irány     n siker 1. félév 2. félév
+                                                            mind (alap)  long 68454 49.8%    49.2%    50.3%
+                                     mind (alap) + napi trend egyirányú  long 35473 50.1%    50.0%    50.3%
+                                                            mind (alap) short 68454 50.2%    50.8%    49.7%
+                                     mind (alap) + napi trend egyirányú short 32981 50.6%    51.6%    49.6%
+                                    3 gyertyás volumendivergencia (15m)  long  2459 51.7%    50.5%    52.9%
+             3 gyertyás volumendivergencia (15m) + napi trend egyirányú  long  1269 52.1%    51.6%    52.5%
+                                    3 gyertyás volumendivergencia (15m) short  2744 53.0%    54.1%    51.9%
+             3 gyertyás volumendivergencia (15m) + napi trend egyirányú short  1311 54.3%    58.0%    50.8%
+                                                    15m RSI < 30 / > 70  long  2207 52.2%    52.9%    51.6%
+                             15m RSI < 30 / > 70 + napi trend egyirányú  long   926 53.2%    54.8%    51.9%
+                                                    15m RSI < 30 / > 70 short  2486 50.4%    54.3%    47.6%
+                             15m RSI < 30 / > 70 + napi trend egyirányú short  1160 55.3%    58.8%    53.1%
+                                                      15m J < 0 / > 100  long  5389 52.1%    53.1%    51.0%
+                               15m J < 0 / > 100 + napi trend egyirányú  long  2821 54.4%    56.1%    52.4%
+                                                      15m J < 0 / > 100 short  5890 54.2%    56.4%    51.6%
+                               15m J < 0 / > 100 + napi trend egyirányú short  2849 54.9%    58.7%    50.8%
+                       15m RSI < 30 és J < 15 (a rendszer RSI-KDJ jele)  long  1686 52.8%    54.4%    51.5%
+15m RSI < 30 és J < 15 (a rendszer RSI-KDJ jele) + napi trend egyirányú  long   747 54.9%    56.4%    53.6%
+                       15m RSI < 30 és J < 15 (a rendszer RSI-KDJ jele) short  1911 51.3%    55.0%    48.5%
+15m RSI < 30 és J < 15 (a rendszer RSI-KDJ jele) + napi trend egyirányú short   913 55.3%    60.2%    52.0%

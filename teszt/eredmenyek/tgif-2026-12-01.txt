@@ -1,0 +1,4 @@
+bikás hét → long a TGIF alól, 0.5 ATR: n=230  siker 26% (1. félév 35%, 2. 17%)  |  vak n=232  28% (1. 37%, 2. 21%)
+medvés hét → short a TGIF fölül, 0.5 ATR: n=252  siker 30% (1. félév 28%, 2. 31%)  |  vak n=252  32% (1. 29%, 2. 35%)
+bikás hét → long a TGIF alól, 1.0 ATR: n=206  siker 31% (1. félév 39%, 2. 24%)  |  vak n=203  30% (1. 39%, 2. 23%)
+medvés hét → short a TGIF fölül, 1.0 ATR: n=230  siker 39% (1. félév 41%, 2. 36%)  |  vak n=222  35% (1. 35%, 2. 35%)

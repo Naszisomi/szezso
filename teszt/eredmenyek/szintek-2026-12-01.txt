@@ -1,5 +1,3 @@
-/home/claude/szezso/teszt/szintek.py:194: RuntimeWarning: invalid value encountered in scalar divide
-  x0 = int((L[i] - lo) / st); x1 = min(n - 1, int((Hh[i] - lo) / st)); acc[max(0, x0):x1 + 1] += V[i] / (x1 - max(0, x0) + 1)
                                    típus  szintek  érintés siker 0,5 ATR vak 0,5 siker 1 ATR vak 1 különbség 1 ATR    z 1. félév 2. félév vak 1. f. vak 2. f. stabil elér 24h vak elér táv. ATR (med)
                         1D breaker block       26       26           46%     32%         54%   32%          +22.3% +1.5      50%      56%       14%       42%            100%      92%            0.2
                            előző hét alj      101       46           48%     53%         61%   41%          +20.1% +2.0      50%      68%       33%       45%             20%      22%            5.2
