@@ -1,0 +1,250 @@
+A) mintánként, idősíkonként és belépőnként (n ≥ 8)
+                                   minta idősík              belépő      n cél előbb átl R (teljes cél) átl R (½ cél) átl R (¾ cél) kontroll R R 1. félév R 2. félév cél (R)   legjobb TP legjobb R stabil
+         eső háromszög – kitörés felfelé     4h             kitörés   17.0       53%              +1.54         +0.62         +1.05      +0.26      +2.09      -1.00     3.8 (teljes cél)     +1.54       
+           táguló ék eső – felső szélről     4h             szélről    9.0       33%              +1.19         +0.57         +0.73      -0.02      -1.00      +2.29     5.8 (teljes cél)     +1.19       
+         eső háromszög – kitörés felfelé     4h             reteszt    9.0       44%              +1.18         +0.67         +0.74      +0.02      +1.80      -1.00     4.2 (teljes cél)     +1.18       
+            táguló ék eső – alsó szélről     1h             szélről   16.0       44%              +1.14         +0.56         +0.72      +0.04      +0.06      +2.23     4.1 (teljes cél)     +1.14      ✔
+       táguló ék emelkedő – alsó szélről     4h             szélről   14.0       29%              +0.86         +0.36         +0.47      -0.28      +0.43      +1.09     5.3 (teljes cél)     +0.86       
+            emelkedő ék – kitörés lefelé     4h             reteszt   14.0       36%              +0.67         +0.85         +0.34      -0.02      +1.74      -0.12     2.5      (½ cél)     +0.85       
+            eső csatorna – felső szélről     4h             szélről    9.0       22%              -0.00         +0.85         +0.36      -0.04      -1.00      +0.50     3.4      (½ cél)     +0.85       
+       táguló ék emelkedő – alsó szélről     1h             szélről   44.0       32%              +0.72         +0.41         +0.46      -0.11      +0.88      +0.57     4.7 (teljes cél)     +0.72      ✔
+     táguló ék emelkedő – kitörés lefelé     4h             reteszt   19.0       63%              +0.72         +0.30         +0.45      -0.05      +0.60      +0.82     1.6 (teljes cél)     +0.72      ✔
+               gyémánt – kitörés felfelé     1h             kitörés   29.0       48%              +0.63         +0.12         +0.36      -0.12      +0.82      +0.45     2.2 (teljes cél)     +0.63      ✔
+   táguló forma (megafon) – alsó szélről    15m             szélről  118.0       22%              +0.53         +0.28         +0.58      -0.26      +0.05      +1.03     6.7      (¾ cél)     +0.58      ✔
+       emelkedő csatorna – felső szélről     4h             szélről    9.0       44%              +0.56         +0.00         +0.28      -0.37      +0.51      +0.76     2.6 (teljes cél)     +0.56       
+                           medvés zászló     1h             kitörés   24.0       50%              +0.55         +0.29         +0.48      -0.03      -0.06      +1.15     2.3 (teljes cél)     +0.55       
+           emelkedő ék – kitörés felfelé     1h             kitörés   26.0       62%              +0.53         +0.26         +0.46      +0.15      +0.81      +0.30     1.4 (teljes cél)     +0.53      ✔
+                 téglalap – alsó szélről    15m             szélről   57.0       35%              +0.53         +0.30         +0.36      -0.21      +1.13      -0.19     3.1 (teljes cél)     +0.53       
+         eső háromszög – kitörés felfelé     1h             reteszt   37.0       38%              +0.53         +0.31         +0.49      +0.06      +0.49      +0.55     3.0 (teljes cél)     +0.53      ✔
+     táguló ék emelkedő – kitörés lefelé     4h             kitörés   24.0       62%              +0.52         +0.29         +0.41      +0.03      +0.40      +0.63     1.4 (teljes cél)     +0.52      ✔
+                 csésze füllel – kitörés     1h             kitörés   16.0       62%              +0.49         +0.32         +0.27      +0.10      +0.63      +0.38     1.4 (teljes cél)     +0.49      ✔
+ táguló forma (megafon) – kitörés lefelé     4h             kitörés    8.0       75%              +0.47         +0.30         +0.38      -0.08      +1.07      +0.11     0.9 (teljes cél)     +0.47       
+  táguló forma (megafon) – felső szélről    15m             szélről  106.0       18%              +0.33         +0.31         +0.43      +0.09      +0.18      +0.45     7.3      (¾ cél)     +0.43      ✔
+           emelkedő ék – kitörés felfelé     1h             reteszt   21.0       52%              +0.39         +0.27         +0.36      +0.07      +0.87      -0.04     1.5 (teljes cél)     +0.39       
+             eső csatorna – alsó szélről     1h             szélről   42.0       31%              +0.22         +0.30         +0.39      +0.01      +0.52      -0.02     3.0      (¾ cél)     +0.39       
+  táguló forma (megafon) – felső szélről     1h             szélről   26.0       23%              +0.38         +0.33         +0.36      -0.14      +0.72      +0.18     7.6 (teljes cél)     +0.38      ✔
+       emelkedő csatorna – felső szélről     1h             szélről   37.0       32%              +0.24         +0.25         +0.37      -0.04      +0.65      -0.01     2.7      (¾ cél)     +0.37       
+                      fordított fej-váll     4h reteszt (nyakvonal)   11.0       55%              +0.36         -0.05         +0.15      -0.05      -0.25      +0.58     1.4 (teljes cél)     +0.36       
+        emelkedő csatorna – alsó szélről    15m             szélről  184.0       34%              +0.35         +0.20         +0.27      -0.09      +0.15      +0.62     2.8 (teljes cél)     +0.35      ✔
+            emelkedő ék – kitörés lefelé     4h             kitörés   18.0       44%              +0.33         +0.13         +0.11      -0.00      +0.80      -0.14     1.9 (teljes cél)     +0.33       
+      táguló ék emelkedő – felső szélről     1h             szélről   27.0       30%              +0.28         +0.33         +0.17      -0.06      +0.15      +0.49     3.9      (½ cél)     +0.33      ✔
+           táguló ék eső – felső szélről     1h             szélről   64.0       14%              -0.26         +0.32         -0.34      -0.19      -0.17      -0.35     5.5      (½ cél)     +0.32       
+            eső csatorna – felső szélről     1h             szélről   69.0       29%              +0.26         +0.32         +0.32      -0.16      +0.44      +0.10     3.2      (¾ cél)     +0.32      ✔
+     emelkedő csatorna – kitörés felfelé     4h             kitörés    9.0       78%              +0.32         +0.05         +0.18      +0.05      +0.40      +0.16     0.7 (teljes cél)     +0.32       
+         táguló ék eső – kitörés felfelé     4h             kitörés   20.0       60%              +0.31         +0.07         +0.19      +0.14      +0.37      +0.26     1.4 (teljes cél)     +0.31      ✔
+           eső csatorna – kitörés lefelé     4h             reteszt    8.0       38%              -0.12         +0.24         +0.31      -0.21      -0.34      +0.10     0.9      (¾ cél)     +0.31       
+                   dupla alj – Eve & Eve     4h             reteszt   24.0       67%              +0.30         +0.18         +0.17      -0.02      +0.33      +0.22     0.9 (teljes cél)     +0.30      ✔
+                eső ék – kitörés felfelé     1h             reteszt   63.0       37%              +0.21         +0.16         +0.30      -0.02      +0.23      +0.19     2.5      (¾ cél)     +0.30      ✔
+                      fordított fej-váll     4h             kitörés   14.0       64%              +0.29         +0.10         +0.13      -0.04      -0.33      +0.45     1.2 (teljes cél)     +0.29       
+           eső csatorna – kitörés lefelé     4h             kitörés    8.0       38%              -0.15         +0.22         +0.28      +0.05      -0.37      +0.06     0.8      (¾ cél)     +0.28       
+         eső háromszög – kitörés felfelé     1h             kitörés   52.0       38%              +0.27         +0.19         +0.24      -0.06      +0.22      +0.31     2.4 (teljes cél)     +0.27      ✔
+                            bikás zászló     1h             kitörés   25.0       40%              +0.17         +0.09         +0.26      +0.08      -0.24      +0.45     2.3      (¾ cél)     +0.26       
+       táguló ék emelkedő – alsó szélről    15m             szélről  209.0       19%              +0.12         +0.26         +0.14      -0.13      -0.05      +0.28     5.0      (½ cél)     +0.26       
+                dupla tető – Adam & Adam    15m             kitörés    8.0       88%              +0.25         +0.14         +0.25      +0.07      +0.59      +0.05     0.7      (¾ cél)     +0.25       
+                 dupla alj – Adam & Adam    15m             reteszt   12.0       50%              +0.04         +0.24         +0.22      +0.04      +0.24      -0.06     0.9      (½ cél)     +0.24       
+                eső ék – kitörés felfelé     1h             kitörés   93.0       39%              +0.15         +0.22         +0.24      +0.01      -0.02      +0.34     2.0      (¾ cél)     +0.24       
+                                fej-váll     4h reteszt (nyakvonal)   11.0       45%              +0.13         +0.03         +0.24      -0.08      +0.04      +0.28     1.6      (¾ cél)     +0.24       
+            táguló ék eső – alsó szélről    15m             szélről   86.0       24%              +0.23         +0.08         +0.22      +0.01      +0.51      -0.05     4.2 (teljes cél)     +0.23       
+                eső ék – kitörés felfelé     4h             kitörés   23.0       39%              +0.18         +0.23         +0.21      +0.13      +0.45      +0.03     1.9      (½ cél)     +0.23       
+     táguló ék emelkedő – kitörés lefelé     1h             reteszt   58.0       43%              +0.11         +0.11         +0.22      -0.22      +0.29      -0.12     1.8      (¾ cél)     +0.22       
+   táguló forma (megafon) – alsó szélről     1h             szélről   24.0       12%              -0.02         +0.21         +0.22      -0.05      -1.00      +1.13     6.8      (¾ cél)     +0.22       
+    táguló ék emelkedő – kitörés felfelé     4h             kitörés    8.0       75%              +0.22         -0.00         +0.11      +0.10      -0.15      +0.34     0.6 (teljes cél)     +0.22       
+          táguló ék eső – kitörés lefelé     1h             reteszt   14.0       64%              +0.22         +0.04         +0.12      +0.09      +0.20      +0.28     0.8 (teljes cél)     +0.22       
+    emelkedő háromszög – kitörés felfelé     4h             reteszt    8.0       38%              -0.06         +0.22         +0.14      -0.29      +2.66      -0.45     2.5      (½ cél)     +0.22       
+                   dupla alj – Eve & Eve     4h             kitörés   25.0       68%              +0.20         +0.21         +0.12      +0.01      +0.18      +0.25     0.7      (½ cél)     +0.21      ✔
+                Turtle Soup (20 gyertya)     1D         visszatérés   49.0       43%              +0.19         +0.21         +0.20      -0.13      -0.13      +0.40     1.8      (½ cél)     +0.21       
+           táguló ék eső – felső szélről    15m             szélről  200.0       20%              +0.20         +0.20         +0.20      -0.06      -0.07      +0.44     5.4      (½ cél)     +0.20       
+       emelkedő csatorna – felső szélről    15m             szélről   99.0       31%              +0.19         +0.10         +0.09      +0.09      +0.32      +0.07     2.9 (teljes cél)     +0.19      ✔
+          táguló ék eső – kitörés lefelé     1h             kitörés   14.0       64%              +0.18         +0.02         +0.08      +0.11      +0.17      +0.23     0.8 (teljes cél)     +0.18       
+                  dupla alj – Eve & Adam    15m             reteszt   12.0       58%              +0.18         +0.03         +0.05      +0.13      +0.54      -0.07     0.9 (teljes cél)     +0.18       
+                 téglalap – alsó szélről     1h             szélről   12.0       25%              +0.12         +0.10         +0.18      +0.11      +0.49      -1.00     3.3      (¾ cél)     +0.18       
+             eső csatorna – alsó szélről    15m             szélről  115.0       28%              +0.18         +0.02         +0.07      -0.09      +0.40      +0.04     3.1 (teljes cél)     +0.18      ✔
+                gyémánt – kitörés lefelé    15m             kitörés   98.0       36%              +0.03         +0.16         +0.03      -0.01      +0.12      -0.07     2.2      (½ cél)     +0.16       
+                téglalap – felső szélről    15m             szélről   66.0       29%              +0.07         -0.02         +0.16      +0.05      +0.23      -0.23     2.9      (¾ cél)     +0.16       
+         táguló ék eső – kitörés felfelé     1h             kitörés   99.0       33%              -0.18         +0.15         -0.08      -0.02      -0.10      -0.25     1.4      (½ cél)     +0.15       
+                 dupla alj – Adam & Adam    15m             kitörés   14.0       57%              -0.00         +0.06         +0.15      -0.02      +0.18      -0.07     0.7      (¾ cél)     +0.15       
+    emelkedő háromszög – kitörés felfelé     1h             kitörés   40.0       40%              +0.14         -0.04         +0.07      -0.05      +0.24      +0.01     1.7 (teljes cél)     +0.14      ✔
+     emelkedő csatorna – kitörés felfelé     1h             kitörés   34.0       65%              +0.11         +0.00         +0.14      +0.05      -0.11      +0.27     0.7      (¾ cél)     +0.14       
+szimmetrikus háromszög – kitörés felfelé    15m             reteszt   24.0       17%              +0.14         -0.13         +0.03      +0.10      -1.00      +0.44     5.1 (teljes cél)     +0.14       
+ szimmetrikus háromszög – kitörés lefelé    15m             kitörés   37.0       27%              +0.14         -0.18         +0.07      -0.18      +0.13      +0.15     4.0 (teljes cél)     +0.14      ✔
+         táguló ék eső – kitörés felfelé     1h             reteszt   80.0       35%              +0.00         +0.13         +0.12      +0.05      -0.01      +0.01     1.5      (½ cél)     +0.13       
+                      fordított fej-váll     1h             kitörés   62.0       48%              +0.08         -0.02         +0.13      -0.10      +0.09      +0.06     1.2      (¾ cél)     +0.13      ✔
+                 csésze füllel – kitörés    15m             kitörés   65.0       49%              +0.07         +0.08         +0.13      +0.05      -0.05      +0.20     1.4      (¾ cél)     +0.13       
+      táguló ék emelkedő – felső szélről    15m             szélről  100.0       16%              -0.14         +0.13         -0.13      -0.00      -0.07      -0.18     4.4      (½ cél)     +0.13       
+            emelkedő ék – kitörés lefelé    15m             kitörés  309.0       36%              +0.05         +0.12         +0.03      -0.03      +0.12      -0.02     2.0      (½ cél)     +0.12       
+     emelkedő háromszög – kitörés lefelé    15m             reteszt  197.0       25%              +0.12         +0.08         +0.10      -0.11      +0.16      +0.08     2.9 (teljes cél)     +0.12      ✔
+     táguló ék emelkedő – kitörés lefelé     1h             kitörés   74.0       47%              +0.11         +0.11         +0.12      -0.06      +0.08      +0.15     1.5      (¾ cél)     +0.12      ✔
+                Turtle Soup (20 gyertya)     4h         visszatérés  287.0       43%              +0.12         -0.08         +0.01      -0.04      +0.13      +0.10     1.7 (teljes cél)     +0.12      ✔
+         eső háromszög – kitörés felfelé    15m             kitörés  276.0       33%              +0.07         +0.11         +0.12      -0.01      +0.04      +0.11     2.4      (¾ cél)     +0.12      ✔
+               téglalap – kitörés lefelé     1h             kitörés   16.0       50%              -0.03         -0.01         +0.12      -0.26      -0.40      +0.25     0.9      (¾ cél)     +0.12       
+     emelkedő csatorna – kitörés felfelé     1h             reteszt   29.0       62%              +0.11         +0.00         +0.09      +0.03      -0.05      +0.22     0.8 (teljes cél)     +0.11       
+                                fej-váll    15m reteszt (nyakvonal)  187.0       37%              +0.08         +0.11         +0.08      +0.00      +0.13      +0.04     1.7      (½ cél)     +0.11      ✔
+                  dupla alj – Eve & Adam    15m             kitörés   12.0       58%              +0.11         -0.01         -0.00      +0.00      +0.40      -0.10     0.9 (teljes cél)     +0.11       
+    táguló ék emelkedő – kitörés felfelé     1h             kitörés   22.0       55%              +0.06         +0.10         +0.06      +0.00      +0.04      +0.08     0.8      (½ cél)     +0.10       
+                              tripla alj    15m             kitörés   29.0       66%              +0.10         +0.04         +0.04      -0.11      +0.19      +0.01     0.6 (teljes cél)     +0.10      ✔
+                              tripla alj    15m             reteszt   25.0       60%              +0.10         +0.04         +0.04      +0.03      +0.31      -0.10     0.8 (teljes cél)     +0.10       
+szimmetrikus háromszög – kitörés felfelé    15m             kitörés   28.0       21%              +0.09         -0.16         -0.00      +0.01      -0.58      +0.36     4.0 (teljes cél)     +0.09       
+          eső háromszög – kitörés lefelé     1h             reteszt   25.0       36%              +0.09         +0.03         +0.00      -0.09      +0.30      -0.08     1.8 (teljes cél)     +0.09       
+         táguló ék eső – kitörés felfelé     4h             reteszt   15.0       47%              +0.01         +0.09         -0.10      -0.01      +0.05      -0.02     1.5      (½ cél)     +0.09       
+          táguló ék eső – kitörés lefelé    15m             kitörés   86.0       59%              +0.09         +0.01         +0.03      -0.03      -0.17      +0.31     0.8 (teljes cél)     +0.09       
+      táguló ék emelkedő – felső szélről     4h             szélről    8.0       25%              +0.05         +0.09         -0.15      +0.00      -1.00      +0.40     4.2      (½ cél)     +0.09       
+      emelkedő csatorna – kitörés lefelé    15m             reteszt  217.0       37%              +0.00         -0.04         +0.08      +0.03      -0.05      +0.06     1.5      (¾ cél)     +0.08       
+              CRT TWS (csak kanóc söpör)     1D            Model #1   36.0       78%              +0.00         +0.04         +0.08      +0.01      -0.03      +0.03     0.3      (¾ cél)     +0.08       
+      emelkedő csatorna – kitörés lefelé     1h             kitörés   84.0       40%              +0.00         +0.08         -0.05      +0.07      +0.05      -0.04     1.2      (½ cél)     +0.08       
+szimmetrikus háromszög – kitörés felfelé     1h             kitörés    8.0       25%              -0.04         +0.08         -0.22      -0.12      -1.00      +1.55     3.7      (½ cél)     +0.08       
+    táguló ék emelkedő – kitörés felfelé     1h             reteszt   20.0       50%              +0.01         +0.08         +0.07      +0.02      -0.11      +0.09     0.8      (½ cél)     +0.08       
+      emelkedő csatorna – kitörés lefelé     4h             kitörés   31.0       45%              +0.08         -0.02         -0.01      +0.10      -0.07      +0.35     1.2 (teljes cél)     +0.08       
+            eső csatorna – felső szélről    15m             szélről  142.0       25%              -0.00         +0.08         -0.01      +0.02      -0.26      +0.23     2.9      (½ cél)     +0.08       
+    táguló ék emelkedő – kitörés felfelé    15m             kitörés  108.0       58%              +0.08         +0.03         +0.07      -0.01      +0.01      +0.11     0.8 (teljes cél)     +0.08       
+         táguló ék eső – kitörés felfelé    15m             reteszt  285.0       41%              -0.03         +0.08         +0.02      +0.05      -0.03      -0.02     1.6      (½ cél)     +0.08       
+    emelkedő háromszög – kitörés felfelé     1h             reteszt   37.0       38%              +0.08         -0.04         -0.05      -0.20      +0.30      -0.25     1.8 (teljes cél)     +0.08       
+                eső ék – kitörés felfelé     4h             reteszt   15.0       33%              -0.01         -0.15         +0.08      +0.03      +0.55      -0.38     2.3      (¾ cél)     +0.08       
+                        bikás zászlócska    15m             kitörés  159.0       40%              +0.07         -0.03         +0.06      -0.10      -0.22      +0.32     1.9 (teljes cél)     +0.07       
+           eső csatorna – kitörés lefelé    15m             reteszt  117.0       60%              +0.07         -0.04         +0.05      -0.04      -0.02      +0.12     0.8 (teljes cél)     +0.07       
+              téglalap – kitörés felfelé    15m             reteszt   77.0       47%              -0.06         +0.06         +0.00      -0.04      -0.27      +0.27     0.9      (½ cél)     +0.06       
+            emelkedő ék – kitörés lefelé    15m             reteszt  195.0       26%              -0.10         +0.06         -0.03      -0.13      +0.03      -0.23     2.5      (½ cél)     +0.06       
+                      fordított fej-váll    15m             kitörés  221.0       46%              +0.04         +0.06         +0.05      -0.05      +0.05      +0.03     1.4      (½ cél)     +0.06      ✔
+                           medvés zászló    15m             kitörés  124.0       38%              -0.00         +0.06         +0.04      -0.02      +0.06      -0.04     2.2      (½ cél)     +0.06       
+              téglalap – kitörés felfelé     1h             reteszt   15.0       53%              +0.06         -0.12         -0.07      -0.08      +0.21      -0.11     0.9 (teljes cél)     +0.06       
+    táguló ék emelkedő – kitörés felfelé    15m             reteszt  104.0       57%              +0.06         +0.04         +0.04      -0.02      +0.02      +0.08     0.8 (teljes cél)     +0.06       
+                  dupla tető – Eve & Eve     1h             reteszt   66.0       50%              +0.02         +0.06         +0.03      -0.02      +0.23      -0.22     0.9      (½ cél)     +0.06       
+                      fordított fej-váll    15m reteszt (nyakvonal)  188.0       40%              +0.04         +0.05         +0.06      -0.01      +0.18      -0.11     1.8      (¾ cél)     +0.06       
+                 eső ék – kitörés lefelé    15m             kitörés   72.0       33%              -0.19         +0.06         +0.04      -0.08      -0.46      -0.02     1.3      (½ cél)     +0.06       
+     emelkedő háromszög – kitörés lefelé     4h             kitörés   12.0       33%              -0.11         +0.03         +0.05      -0.09      +1.01      -0.67     2.6      (¾ cél)     +0.05       
+           eső csatorna – kitörés lefelé    15m             kitörés  121.0       58%              +0.05         -0.04         +0.01      -0.01      -0.03      +0.09     0.7 (teljes cél)     +0.05       
+          táguló ék eső – kitörés lefelé    15m             reteszt   80.0       57%              +0.05         +0.04         +0.03      +0.08      -0.19      +0.27     0.8 (teljes cél)     +0.05       
+ szimmetrikus háromszög – kitörés lefelé    15m             reteszt   30.0       20%              +0.04         -0.35         -0.14      -0.02      -0.03      +0.10     6.4 (teljes cél)     +0.04       
+      emelkedő csatorna – kitörés lefelé     1h             reteszt   61.0       39%              -0.03         +0.04         -0.08      +0.32      +0.03      -0.10     1.4      (½ cél)     +0.04       
+                      fordított fej-váll     1h reteszt (nyakvonal)   50.0       38%              +0.03         -0.00         +0.04      -0.06      +0.02      +0.05     1.5      (¾ cél)     +0.04       
+ táguló forma (megafon) – kitörés lefelé     1h             reteszt   25.0       48%              -0.03         +0.01         +0.03      -0.12      -0.02      -0.04     0.9      (¾ cél)     +0.03       
+              fordított csésze – kitörés    15m             kitörés   59.0       44%              +0.01         +0.01         +0.03      -0.02      +0.05      -0.02     1.4      (¾ cél)     +0.03       
+                    CRT TBS (test söpör)     1D            Model #1   21.0       76%              -0.00         +0.03         -0.01      +0.00      +0.39      -0.16     0.2      (½ cél)     +0.03       
+           emelkedő ék – kitörés felfelé    15m             kitörés   69.0       41%              +0.03         -0.13         -0.05      +0.04      +0.03      +0.03     1.3 (teljes cél)     +0.03       
+         eső háromszög – kitörés felfelé    15m             reteszt  189.0       25%              -0.06         +0.03         -0.07      -0.04      -0.19      +0.05     3.0      (½ cél)     +0.03       
+               téglalap – kitörés lefelé     1h             reteszt   13.0       54%              +0.00         +0.02         +0.02      +0.01      -0.10      +0.09     1.0      (¾ cél)     +0.02       
+               gyémánt – kitörés felfelé    15m             kitörés  112.0       29%              -0.13         +0.02         -0.06      -0.09      -0.44      +0.22     2.2      (½ cél)     +0.02       
+     emelkedő háromszög – kitörés lefelé     1h             kitörés   75.0       29%              -0.15         +0.02         -0.13      -0.03      -0.26      -0.04     2.4      (½ cél)     +0.02       
+              téglalap – kitörés felfelé    15m             kitörés   81.0       48%              -0.07         +0.02         -0.01      -0.02      -0.22      +0.16     0.9      (½ cél)     +0.02       
+                  dupla tető – Eve & Eve     4h             reteszt   26.0       50%              -0.02         +0.02         -0.13      -0.08      -0.28      +0.19     0.9      (½ cél)     +0.02       
+                  dupla tető – Eve & Eve     4h             kitörés   30.0       53%              -0.01         +0.02         -0.10      +0.00      -0.26      +0.19     0.8      (½ cél)     +0.02       
+                                fej-váll     1h reteszt (nyakvonal)   44.0       34%              -0.15         +0.02         -0.05      -0.03      -0.30      -0.03     1.8      (½ cél)     +0.02       
+táguló forma (megafon) – kitörés felfelé    15m             reteszt  125.0       47%              -0.01         +0.02         +0.02      -0.00      -0.10      +0.05     0.9      (¾ cél)     +0.02       
+          eső csatorna – kitörés felfelé     4h             kitörés   16.0       44%              -0.01         +0.02         -0.02      -0.06      +0.23      -0.10     1.3      (½ cél)     +0.02       
+                            bikás zászló    15m             kitörés  146.0       38%              +0.01         -0.13         -0.05      -0.10      -0.19      +0.19     2.2 (teljes cél)     +0.01       
+                                fej-váll    15m             kitörés  210.0       42%              -0.04         +0.01         -0.04      +0.00      +0.06      -0.11     1.4      (½ cél)     +0.01       
+                 eső ék – kitörés lefelé    15m             reteszt   69.0       32%              -0.17         +0.01         -0.04      -0.10      -0.40      -0.03     1.4      (½ cél)     +0.01       
+táguló forma (megafon) – kitörés felfelé    15m             kitörés  130.0       46%              -0.06         +0.01         -0.03      -0.02      -0.09      -0.04     0.9      (½ cél)     +0.01       
+                    CRT TBS (test söpör)     4h            Model #1  108.0       76%              -0.04         -0.04         +0.01      -0.00      -0.06      -0.03     0.2      (¾ cél)     +0.01       
+          eső csatorna – kitörés felfelé     1h             kitörés  101.0       43%              -0.02         +0.00         -0.01      -0.08      +0.18      -0.19     1.3      (½ cél)     +0.00       
+                        bikás zászlócska     1h             kitörés   39.0       33%              -0.10         -0.06         +0.00      -0.02      +0.17      -0.39     2.0      (¾ cél)     +0.00       
+      emelkedő csatorna – kitörés lefelé     4h             reteszt   23.0       35%              -0.10         +0.00         -0.24      -0.12      -0.29      +0.24     1.6      (½ cél)     +0.00       
+         táguló ék eső – kitörés felfelé    15m             kitörés  343.0       42%              -0.03         +0.00         -0.05      +0.03      -0.06      -0.01     1.4      (½ cél)     +0.00       
+           emelkedő ék – kitörés felfelé    15m             reteszt   66.0       38%              -0.00         -0.14         -0.08      +0.01      +0.00      -0.00     1.5 (teljes cél)     -0.00       
+          eső csatorna – kitörés felfelé    15m             reteszt  204.0       39%              -0.00         -0.07         -0.00      +0.51      +0.02      -0.02     1.5 (teljes cél)     -0.00       
+                   dupla alj – Eve & Eve     1h             reteszt   82.0       50%              -0.00         -0.12         -0.05      -0.01      -0.03      +0.02     0.9 (teljes cél)     -0.00       
+              CRT TWS (csak kanóc söpör)     1h            Model #1  709.0       79%              -0.00         -0.01         -0.02      -0.00      -0.02      +0.01     0.2 (teljes cél)     -0.00       
+          eső csatorna – kitörés felfelé    15m             kitörés  247.0       44%              -0.00         -0.00         -0.01      -0.08      +0.06      -0.06     1.2      (½ cél)     -0.00       
+                  dupla tető – Eve & Eve     1h             kitörés   70.0       54%              -0.02         -0.03         -0.01      -0.01      +0.18      -0.24     0.8      (¾ cél)     -0.01       
+ táguló forma (megafon) – kitörés lefelé     1h             kitörés   28.0       50%              -0.04         -0.01         -0.08      +0.05      -0.07      -0.01     0.9      (½ cél)     -0.01       
+                  dupla tető – Eve & Eve    15m             reteszt  321.0       50%              -0.05         -0.01         -0.01      -0.01      -0.04      -0.06     0.9      (½ cél)     -0.01       
+     emelkedő háromszög – kitörés lefelé    15m             kitörés  260.0       29%              -0.07         -0.03         -0.01      +0.01      -0.15      +0.01     2.3      (¾ cél)     -0.01       
+                  dupla tető – Eve & Eve    15m             kitörés  349.0       54%              -0.04         -0.01         -0.02      -0.00      -0.03      -0.05     0.7      (½ cél)     -0.01       
+                   dupla alj – Eve & Eve     1h             kitörés   92.0       55%              -0.01         -0.08         -0.01      -0.01      -0.03      +0.00     0.8 (teljes cél)     -0.01       
+                    CRT TBS (test söpör)     1h            Model #1  502.0       76%              -0.02         -0.01         -0.03      +0.00      +0.02      -0.06     0.2      (½ cél)     -0.01       
+     táguló ék emelkedő – kitörés lefelé    15m             kitörés  322.0       43%              -0.02         -0.02         -0.02      +0.01      +0.00      -0.04     1.3      (¾ cél)     -0.02       
+              CRT TWS (csak kanóc söpör)     4h            Model #1  202.0       73%              -0.07         -0.02         -0.04      -0.01      -0.10      -0.04     0.2      (½ cél)     -0.02       
+           eső csatorna – kitörés lefelé     1h             kitörés   39.0       54%              -0.02         -0.12         -0.05      +0.10      -0.03      -0.00     0.8 (teljes cél)     -0.02       
+ táguló forma (megafon) – kitörés lefelé    15m             kitörés  145.0       43%              -0.11         -0.02         -0.09      +0.02      -0.11      -0.10     0.9      (½ cél)     -0.02       
+          eső háromszög – kitörés lefelé     1h             kitörés   25.0       32%              -0.02         -0.10         -0.10      -0.06      +0.27      -0.25     1.7 (teljes cél)     -0.02       
+                Turtle Soup (20 gyertya)     1h         visszatérés 1115.0       41%              -0.02         -0.17         -0.09      -0.07      -0.03      -0.02     1.5 (teljes cél)     -0.02       
+              CRT TWS (csak kanóc söpör)    15m            Model #1 1907.0       77%              -0.02         -0.05         -0.04      -0.03      +0.00      -0.05     0.2 (teljes cél)     -0.02       
+          eső csatorna – kitörés felfelé     1h             reteszt   84.0       38%              -0.04         -0.03         -0.06      -0.02      +0.20      -0.25     1.6      (½ cél)     -0.03       
+                             tripla tető    15m             kitörés   38.0       55%              -0.10         -0.03         -0.09      -0.00      -0.37      +0.17     0.7      (½ cél)     -0.03       
+                    CRT TBS (test söpör)    15m            Model #1 1807.0       74%              -0.04         -0.04         -0.03      -0.03      -0.02      -0.05     0.3      (¾ cél)     -0.03       
+    emelkedő háromszög – kitörés felfelé    15m             kitörés  165.0       36%              -0.08         -0.04         -0.12      -0.04      -0.47      +0.30     1.8      (½ cél)     -0.04       
+          eső csatorna – kitörés felfelé     4h             reteszt   12.0       42%              -0.04         -0.18         -0.17      +0.13      +0.55      -0.23     1.4 (teljes cél)     -0.04       
+               téglalap – kitörés lefelé    15m             kitörés   73.0       49%              -0.04         -0.05         -0.04      +0.04      -0.17      +0.08     0.9      (¾ cél)     -0.04       
+        emelkedő csatorna – alsó szélről     1h             szélről   47.0       19%              -0.15         -0.04         -0.05      -0.10      +0.19      -0.56     3.3      (½ cél)     -0.04       
+                             tripla tető    15m             reteszt   36.0       44%              -0.15         -0.09         -0.05      -0.04      -0.39      +0.09     0.9      (¾ cél)     -0.05       
+                eső ék – kitörés felfelé    15m             kitörés  301.0       30%              -0.16         -0.05         -0.10      -0.01      -0.19      -0.13     2.0      (½ cél)     -0.05       
+      emelkedő csatorna – kitörés lefelé    15m             kitörés  277.0       42%              -0.06         -0.05         -0.06      -0.01      +0.00      -0.13     1.2      (½ cél)     -0.05       
+    emelkedő háromszög – kitörés felfelé     4h             kitörés    8.0       38%              -0.06         -0.08         -0.19      +0.35      +2.72      -0.45     1.8 (teljes cél)     -0.06       
+                téglalap – felső szélről     1h             szélről   13.0        8%              -0.69         -0.12         -0.06      -0.21      -0.32      -1.00     3.5      (¾ cél)     -0.06       
+           eső csatorna – kitörés lefelé     1h             reteszt   37.0       51%              -0.06         -0.15         -0.10      +0.02      -0.08      -0.04     0.7 (teljes cél)     -0.06       
+ táguló forma (megafon) – kitörés lefelé    15m             reteszt  138.0       43%              -0.10         -0.06         -0.09      -0.04      -0.11      -0.10     0.9      (½ cél)     -0.06       
+                       medvés zászlócska    15m             kitörés  144.0       34%              -0.12         -0.06         -0.14      -0.04      -0.13      -0.11     1.9      (½ cél)     -0.06       
+                                fej-váll     4h             kitörés   13.0       38%              -0.14         -0.06         -0.08      -0.09      -0.03      -0.28     1.3      (½ cél)     -0.06       
+     táguló ék emelkedő – kitörés lefelé    15m             reteszt  252.0       38%              -0.11         -0.06         -0.10      -0.02      -0.10      -0.12     1.5      (½ cél)     -0.06       
+     emelkedő csatorna – kitörés felfelé    15m             kitörés  123.0       51%              -0.10         -0.08         -0.07      +0.03      -0.08      -0.12     0.7      (¾ cél)     -0.07       
+                   dupla alj – Eve & Eve    15m             kitörés  374.0       52%              -0.10         -0.07         -0.10      +0.01      -0.17      -0.04     0.7      (½ cél)     -0.07       
+                                fej-váll     1h             kitörés   50.0       38%              -0.09         -0.07         -0.13      -0.02      -0.14      -0.04     1.3      (½ cél)     -0.07       
+               téglalap – kitörés lefelé    15m             reteszt   65.0       46%              -0.08         -0.09         -0.08      +0.00      -0.19      +0.04     0.9 (teljes cél)     -0.08       
+              téglalap – kitörés felfelé     1h             kitörés   17.0       41%              -0.22         -0.08         -0.11      +0.22      +0.15      -0.73     0.9      (½ cél)     -0.08       
+                Turtle Soup (20 gyertya)    15m         visszatérés 3452.0       42%              -0.08         -0.22         -0.14      -0.13      -0.13      -0.03     1.3 (teljes cél)     -0.08       
+     emelkedő csatorna – kitörés felfelé    15m             reteszt  116.0       49%              -0.11         -0.10         -0.10      +0.05      -0.08      -0.14     0.8      (¾ cél)     -0.10       
+            emelkedő ék – kitörés lefelé     1h             kitörés   59.0       31%              -0.17         -0.12         -0.26      -0.09      +0.02      -0.44     2.0      (½ cél)     -0.12       
+                   dupla alj – Eve & Eve    15m             reteszt  340.0       45%              -0.14         -0.12         -0.13      -0.03      -0.21      -0.07     0.9      (½ cél)     -0.12       
+          eső háromszög – kitörés lefelé    15m             reteszt  127.0       27%              -0.26         -0.13         -0.21      -0.15      -0.26      -0.25     2.0      (½ cél)     -0.13       
+                  dupla alj – Adam & Eve    15m             kitörés   15.0       47%              -0.15         -0.26         -0.23      -0.14      -0.19      -0.09     0.8 (teljes cél)     -0.15       
+                 eső ék – kitörés lefelé     4h             reteszt    8.0       38%              -0.16         -0.39         -0.27      -0.13      -0.18      -0.12     1.8 (teljes cél)     -0.16       
+     emelkedő háromszög – kitörés lefelé     1h             reteszt   52.0       19%              -0.35         -0.16         -0.19      +0.17      -0.61      -0.11     2.8      (½ cél)     -0.16       
+táguló forma (megafon) – kitörés felfelé     1h             kitörés   36.0       39%              -0.17         -0.26         -0.23      +0.02      -0.09      -0.20     0.9 (teljes cél)     -0.17       
+    emelkedő háromszög – kitörés felfelé    15m             reteszt  143.0       28%              -0.20         -0.18         -0.21      +0.01      -0.53      +0.15     2.2      (½ cél)     -0.18       
+              fordított csésze – kitörés     1h             kitörés   11.0       18%              -0.53         -0.24         -0.20      -0.17      -1.00      -0.42     1.4      (¾ cél)     -0.20       
+          eső háromszög – kitörés lefelé    15m             kitörés  136.0       28%              -0.27         -0.21         -0.21      +0.02      -0.32      -0.22     1.9      (¾ cél)     -0.21       
+        emelkedő csatorna – alsó szélről     4h             szélről   19.0       16%              -0.21         -0.28         -0.22      -0.06      -0.56      +0.55     3.2 (teljes cél)     -0.21       
+táguló forma (megafon) – kitörés felfelé     1h             reteszt   34.0       35%              -0.21         -0.27         -0.28      +0.07      -0.08      -0.28     0.9 (teljes cél)     -0.21       
+                  dupla alj – Adam & Eve    15m             reteszt   15.0       40%              -0.25         -0.33         -0.32      +0.05      -0.17      -0.37     0.9 (teljes cél)     -0.25       
+            emelkedő ék – kitörés lefelé     1h             reteszt   41.0       17%              -0.44         -0.26         -0.48      -0.06      -0.39      -0.51     2.4      (½ cél)     -0.26       
+                gyémánt – kitörés lefelé     1h             kitörés   25.0       24%              -0.33         -0.29         -0.27      +0.07      -0.91      +0.12     2.2      (¾ cél)     -0.27       
+                eső ék – kitörés felfelé    15m             reteszt  186.0       18%              -0.42         -0.27         -0.32      -0.04      -0.39      -0.45     2.7      (½ cél)     -0.27       
+          csésze füllel – fül alja 0.382     4h      fül alja (Fib)   27.0       11%              -0.32         -0.60         -0.46      -0.09      -1.00      +0.15     4.5 (teljes cél)     -0.32       
+                 eső ék – kitörés lefelé     4h             kitörés    8.0       12%              -0.69         -0.45         -0.37      -0.05      -1.00      -0.18     1.6      (¾ cél)     -0.37       
+          csésze füllel – fül alja 0.382     1h      fül alja (Fib)  125.0       10%              -0.43         -0.57         -0.54      +0.03      -0.53      -0.33     4.6 (teljes cél)     -0.43       
+                       medvés zászlócska     1h             kitörés   22.0       14%              -0.56         -0.49         -0.51      -0.15      -0.53      -0.59     2.2      (½ cél)     -0.49       
+          csésze füllel – fül alja 0.382    15m      fül alja (Fib)  463.0        8%              -0.54         -0.56         -0.54      -0.02      -0.63      -0.43     4.5 (teljes cél)     -0.54       
+                 eső ék – kitörés lefelé     1h             reteszt   11.0        9%              -0.78         -0.54         -0.81      +0.24      -0.66      -1.00     1.4      (½ cél)     -0.54       
+     fordított csésze – fül teteje 0.382    15m      fül alja (Fib)  493.0        7%              -0.61         -0.58         -0.61      -0.03      -0.61      -0.60     4.5      (½ cél)     -0.58       
+                 eső ék – kitörés lefelé     1h             kitörés   12.0       17%              -0.67         -0.62         -0.71      -0.25      -0.51      -1.00     1.4      (½ cél)     -0.62       
+     fordított csésze – fül teteje 0.382     1h      fül alja (Fib)  105.0        4%              -0.78         -0.67         -0.82      -0.01      -0.90      -0.63     4.6      (½ cél)     -0.67       
+     fordított csésze – fül teteje 0.382     4h      fül alja (Fib)   22.0        5%              -0.73         -0.84         -0.78      -0.34      -1.00      -0.34     4.6 (teljes cél)     -0.73       
+          csésze füllel – fül alja 0.382     1D      fül alja (Fib)    8.0        0%              -1.00         -1.00         -1.00      +0.27      -1.00      -1.00     5.0 (teljes cél)     -1.00       
+
+B) volumendivergencia hatása (minden minta együtt, a teljes célra)
+                   n     átl R  kontroll
+voldiv                                  
+egyirányú      700.0 -0.129731 -0.092791
+ellenirányú    736.0  0.017039  0.023002
+nincs        25284.0 -0.039271 -0.034373
+
+C) nyitott rés a célár közelében (15m/1h/4h)
+                    n  cél előbb     átl R  kontroll
+rés_a_célnál                                        
+False          8544.0   0.437617 -0.065205 -0.038774
+True          18176.0   0.462313 -0.028284 -0.032231
+
+D) kitörési volumen ≥ 1,5× medián
+                   n     átl R  kontroll
+kitörési_vol                            
+False         3822.0 -0.030335 -0.023283
+True          3950.0  0.001053 -0.008847
+
+E) zászlók: Wyckoff-szerű tartomány a rúd előtt (közelítés)
+                               n     átl R  kontroll
+minta             wyckoff                           
+bikás zászló      False    111.0 -0.108427 -0.107719
+                  True      68.0  0.230104 -0.024463
+bikás zászlócska  False    128.0  0.021579 -0.103319
+                  True      80.0 -0.033785 -0.032015
+medvés zászló     False     97.0  0.030573 -0.015110
+                  True      58.0  0.191426  0.010188
+medvés zászlócska False    116.0 -0.229370 -0.086195
+                  True      55.0 -0.053019  0.012984
+
+F) irány a felfelé mutató formákból (Zsófi: „ha a háromszög felfelé mutat, kiesik belőle az ár”): kitörések száma
+idősík                                15m  1D  1h  4h
+minta                                                
+emelkedő háromszög – kitörés felfelé  165   1  40   8
+emelkedő háromszög – kitörés lefelé   260   6  75  12
+emelkedő ék – kitörés felfelé          69   0  26   2
+emelkedő ék – kitörés lefelé          309   2  59  18
