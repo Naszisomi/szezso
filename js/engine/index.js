@@ -23,6 +23,7 @@ import { crtSignals, vol3, crtLayer } from "./crt3.js";
 import { wyckoffScan, wyckoffLayer } from "./wyckoff2.js";
 import { ipaScan, ipaLayer } from "./ipa.js";
 import { liqLayer } from "./liqmap.js";
+import { candleLayer } from "./candles2.js";
 
 export const LAYERS = [
   { key: "kz",     label: "Killzone",  def: true },
@@ -37,7 +38,8 @@ export const LAYERS = [
   { key: "wy",     label: "Wyckoff",   def: true },
   { key: "ipa",    label: "Intézményi", def: true },
   { key: "liq",    label: "Likv. térkép", def: true },
-  { key: "of",     label: "Order flow", def: true },   // az app rajzolja a rögzített kötésekből (ofsignals.js), a motor nem
+  { key: "of",     label: "Order flow", def: true },
+  { key: "gy",     label: "Gyertyaminták", def: true },   // az app rajzolja a rögzített kötésekből (ofsignals.js), a motor nem
   { key: "cf",     label: "Egyezés",   def: true },
   { key: "ict",    label: "ICT-rajz",  def: true },
   { key: "plan",   label: "Javaslat",  def: true },
@@ -96,6 +98,7 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap }) {
   if (layers.tgif) items.push(...tgifLayer(bars, barSec, ctx.tgif));
   if (layers.voldiv) items.push(...volDivLayer(bars, ctx.voldiv), ...volDivLayer(bars, ctx.vol3));
   if (layers.crt3) items.push(...crtLayer(bars, ctx.crt3));
+  if (layers.gy) { try { items.push(...candleLayer(bars.filter(b => b.done !== false), barSec)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.liq) { try { items.push(...liqLayer(bars.filter(b => b.done !== false))); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.ipa) { try { items.push(...ipaLayer(bars, ipaScan(bars.filter(b => b.done !== false)), 10)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.wy) { try { items.push(...wyckoffLayer(bars, wyckoffScan(bars.filter(b => b.done !== false)), 2)); } catch (e) { /* a Wyckoff-réteg hibája ne állítsa meg a motort */ } }
