@@ -190,7 +190,7 @@ export class DrawController {
     if (!q) return;
     const pt = { t: q.t, p: q.p };
     if (!this.draft) {
-      this.draft = { id: "d" + (++seq), type: tool, color: drawState.color, width: drawState.width, pts: [pt] };
+      this.draft = { id: "d" + (++seq), type: tool, color: drawState.color, width: drawState.width, pts: [pt], at: Date.now() };   // at: mikor rajzolta (a nyilak ettől számítanak)
       if (NPTS[tool] === 1) { this.finish(); return; }
       this.draft.pts.push({ ...pt });                       // előnézet: a következő pont a célkeresztet követi
     } else if (tool === "path") {

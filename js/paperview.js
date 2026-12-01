@@ -168,10 +168,10 @@ export function renderPaper(el, plans, key, rerender) {
     }), "Még nincs lezárt kereskedés."));
     o.push(`<h3>Kumulált PnL</h3>` + spark(pts, start));
   } else if (sub === "set") {
-    o.push(`<p>Számlánkénti kezdőegyenleg (alapból ${DEFAULT_BAL.toLocaleString("hu-HU")} $, 6 számla, összesen 102 000 $: Fő és Al1–Al4 az SB-rács és az RSI-KDJ körök, az SB számla a biztos körök). Ez a teljes múlt kiinduló egyenlege – ha pénzt pakolsz a számlák között, ne ezt írd át, hanem lent az „Átpakolás” részt használd.</p>`);
+    o.push(`<p>Számlánkénti kezdőegyenleg (alapból: Fő és Al1 42 500–42 500 $ – ezek viszik az SB-rács és az RSI-KDJ köröket –, az SB számla 17 000 $ a biztos körökre, Al2–Al4 0 $; összesen 102 000 $. A 0 $-os számla nem kereskedik). Ez a teljes múlt kiinduló egyenlege – ha pénzt pakolsz a számlák között, ne ezt írd át, hanem lent az „Átpakolás” részt használd.</p>`);
     o.push(`<table>${ALL_ACC.map(a => `<tr><th>${a}</th><td><input type="number" step="100" min="0" data-bal="${a}" value="${bal[a]}"> $</td></tr>`).join("")}</table>`);
     if (V4) { const rk = +getPref("paper.risk2", RISK_DEF);
-      o.push(`<h3>Kör-kockázat (az SB-rács és az RSI-KDJ körök mérete)</h3><p class="muted">Egy kör mérete: ha mind a 4 láb kitelt és az ár még 3 $-t (RSI-KDJ: 4 $-t) megy, a veszteség a számla ennyi százaléka. Mellé az összeomlás-korlát: egy új kör csak akkora lehet, hogy a számla egyirányú körei együtt is túléljenek egy −50 %-os esést (long) / +30 %-os emelkedést (short), a tőke 90 %-áig. A 18 hónapos teszten a korláttal: 25 % → kb. +33 000 $, 35 % → kb. +40 000 $, 50 % → +47 900 $ – likvidáció és mínuszos hónap egyiknél sem.</p>` +
+      o.push(`<h3>Kör-kockázat (az SB-rács és az RSI-KDJ körök mérete)</h3><p class="muted">Egy kör mérete: ha mind a 4 láb kitelt és az ár még 3 $-t (RSI-KDJ: 4 $-t) megy, a veszteség a számla ennyi százaléka. Mellé az összeomlás-korlát: egy új kör csak akkora lehet, hogy a számla egyirányú körei együtt is túléljenek egy −50 %-os esést (long) / +30 %-os emelkedést (short), a tőke 90 %-áig. A 18 hónapos teszten a korláttal: 25 % → kb. +33 000 $, 35 % → kb. +40 000 $, 50 % → +47 900 $ – likvidáció és mínuszos hónap egyiknél sem (ezek az 5 rácsszámlás felállás számai; a mostani 2 × 42 500 $-ral 50 %-on +102 000 $).</p>` +
         [[0.25, "25 %"], [0.35, "35 %"], [0.5, "50 % (ajánlott)"]].map(([v, l]) => `<label style="display:block;margin:4px 0"><input type="radio" name="rk" value="${v}" ${Math.abs(rk - v) < 1e-9 ? "checked" : ""}> ${l}</label>`).join(""));
       const xs = getPref("paper.transfers", []), XS = Array.isArray(xs) ? xs : [], opt = ALL_ACC.map(a => `<option>${a}</option>`).join("");
       o.push(`<h3>Átpakolás a számlák között</h3><p class="muted">A kezdőegyenleget ne írd át, ha pénzt pakolsz – az visszamenőleg az egész múltat átméretezné. Itt rögzítsd: az app a rögzítés pillanatától számol vele.</p>
@@ -203,8 +203,8 @@ export function renderPaper(el, plans, key, rerender) {
   el.querySelectorAll("[data-xf-del]").forEach(b => b.onclick = () => { const xs = getPref("paper.transfers", []); if (Array.isArray(xs)) { xs.splice(+b.dataset.xfDel, 1); setPref("paper.transfers", xs); } redo(); });
   const sv = el.querySelector("[data-save]");
   if (sv) sv.onclick = () => {
-    const nb = {}; el.querySelectorAll("[data-bal]").forEach(i => nb[i.dataset.bal] = Math.max(0, +i.value || DEFAULT_BAL));
-    setPref("paper.bal6", nb);
+    const nb = {}; el.querySelectorAll("[data-bal]").forEach(i => nb[i.dataset.bal] = Math.max(0, isFinite(+i.value) && i.value !== "" ? +i.value : DEFAULT_BAL));
+    setPref("paper.bal7", nb);
     const r = el.querySelector('input[name="rm"]:checked'); if (r) setPref("paper.remMode", r.value);
     const r2 = el.querySelector('input[name="rk"]:checked'); if (r2) setPref("paper.risk2", +r2.value);
     redo();

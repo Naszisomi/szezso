@@ -28,7 +28,10 @@ const COL = { long: "#089981", short: "#F23645", done: "#9E9E9E", old: "#8D6E63"
 const fmtDay = new Intl.DateTimeFormat("hu-HU", { timeZone: "Europe/Budapest", month: "short", day: "numeric" });
 // méretezés: ekkora esés (long, legfeljebb 0-ig) / emelkedés (short) se likvidálja a számlát, mind a 4 láb kitelve
 export const SWAN = 50;
-export const DEFAULT_BAL = 102000 / 6;   // 6 OKX-számla: Fő, Al1–Al4 (rács) és Al5 = SB (silver bullet + extrém izo) – 17 000 $ mindegyik
+export const DEFAULT_BAL = 102000 / 6;
+// v4.5: a 18 hónapos szimuláció szerint kevesebb, nagyobb rácsszámla hoz többet (2 × 42 500 $: +102 000 $, likvidáció nélkül);
+// az SB számlán 17 000 $ elég (a biztos kör legfeljebb 170 000 $ értékű). A 0 $-os számla nem kereskedik.
+export const DEF_ALLOC = { "Fő": 42500, Al1: 42500, Al2: 0, Al3: 0, Al4: 0, SB: 17000 };   // 6 OKX-számla: Fő, Al1–Al4 (rács) és Al5 = SB (silver bullet + extrém izo) – 17 000 $ mindegyik
 export const ALL_ACC = [...ACC_NAMES, "SB"];
 // szabályverzió: minden szabályváltozásnál nő; az élő napló eseményei ezt is rögzítik
 // napi trend (a lezárt napi gyertyákból): +1, ha a záró az EMA(n) fölött van és az EMA 5 nap alatt emelkedett; −1 fordítva; különben 0
@@ -49,7 +52,7 @@ export const WIN_V = { noGrid: 1, noSB: 1, noRSI: 1, extTrend: 20, extExR: 80, e
 // az összimulációban is a valóság szerint: a cross számlák (rács, SB) és az izolált extrém izo is likvidálódhat
 export const REAL_V = { gridLiq: 1, sbLiq: 1, extLiq: 1 };
 export const WIN_BAL = { Fő: 0, Al1: 0, Al2: 0, Al3: 0, Al4: 0, SB: 102000 };
-export const RULES = { v: 4.4, date: "2026-11-30", reset: 18,
+export const RULES = { v: 4.5, date: "2026-12-01", reset: 19,
   note: "végleges felosztás: 6 OKX-számla, 17 000 $ mindegyik – Fő, Al1–Al4 rács (cross + izo kör, 3 DCA), Al5 = SB (silver bullet + extrém izo); a napló ezzel újraszámolva",
   changes: [
     { v: 1, note: "napló-indító: rács + SB (London/TNY/NY AM/NY PM), szűrők, C2, vészfék 20 %, tick-átütés, csúszás" },
@@ -74,7 +77,8 @@ export const RULES = { v: 4.4, date: "2026-11-30", reset: 18,
     { v: 4.1, note: "javítás: az SB-rács körei a saját számlájukon (Fő, Al1–Al4) könyvelődnek – a teljes 102 000 $ látszik; a „❗” gomb: csak a lezárt rajzok számítanak, a lezárás pillanatától (nyíl = irány, vízszintes vonal/sugár = DCA-jelölt); a napló a kezdetétől ezzel újraszámolva" },
     { v: 4.2, note: "az SB-rács számláin (Fő, Al1–Al4) RSI-KDJ + alakzat körök is: 15m RSI < 30 és J < 15 + egyirányú 1h chartminta (short: > 70, > 85), piaci belépő, DCA 1d order blokkon ≥ 4 $ (1-1-2-4), TP a legközelebbi szint ≥ 0,3 $-ra, pozitív stop, EMA20-őr; egyirányú volumendivergenciánál ×1,5 méret; a rajzolt nyilak hegye TP-jelölt (fordulópont); számlánkénti likvidáció a szimulációban (a 18 hónapos teszten 35 %-os kör-kockázatnál a 2025.10.10-i kanóc likvidálta volna az Al2-t – ezért marad 25 %, állítható), teljes kitöltésnél legfeljebb 10× áttét, átpakolási figyelmeztetés (összeomlás-próba: long −50 %, short +30 %); a napló a kezdetétől ezzel újraszámolva" },
     { v: 4.3, note: "kör-kockázat 50 % összeomlás-korláttal: egy új kör csak akkora lehet, hogy a számla egyirányú körei együtt is túléljenek egy −50 %-os esést (long) / +30 %-os emelkedést (short), a tőke 90 %-áig (18 hónapos teszt: +47 946 $, likvidáció és mínuszos hónap nélkül); az átpakolás dátummal rögzül és csak onnantól számít (a kezdőegyenleget nem írja át); a figyelmeztetés csak olyan forrásszámlát javasol, amelyik utána is bírja a saját köreit; a napló a kezdetétől ezzel újraszámolva" },
-    { v: 4.4, note: "a volumendivergencia már 3 gyertyán is számít (3 egymás utáni magasabb csúcs / alacsonyabb mélypont csökkenő volumennel, 1h): az egyirányú körök ×1,5 mérettel (18 hónapos teszt: +48 385 $, 14 helyett 46 ilyen kör); a chartra új jelölők: CRT 3 gyertyás minták, 3 gyertyás volumendivergencia, Wyckoff-tartomány fázisokkal; HYPE mellett a BTC/1000 és az eltérés tőle; a Papír Elemzés fülön kereskedéstípusonkénti táblázat; a napló a kezdetétől ezzel újraszámolva" }] };
+    { v: 4.4, note: "a volumendivergencia már 3 gyertyán is számít (3 egymás utáni magasabb csúcs / alacsonyabb mélypont csökkenő volumennel, 1h): az egyirányú körök ×1,5 mérettel (18 hónapos teszt: +48 385 $, 14 helyett 46 ilyen kör); a chartra új jelölők: CRT 3 gyertyás minták, 3 gyertyás volumendivergencia, Wyckoff-tartomány fázisokkal; HYPE mellett a BTC/1000 és az eltérés tőle; a Papír Elemzés fülön kereskedéstípusonkénti táblázat; a napló a kezdetétől ezzel újraszámolva" },
+    { v: 4.5, note: "számlák: 2 rácsszámla (Fő, Al1) × 42 500 $ + SB 17 000 $ (Al2–Al4 0 $) – a 18 hónapos teszten +102 371 $, legnagyobb visszaesés 36 425 $, likvidáció nélkül; a rajzolt nyilak lezárás (!) nélkül is számítanak a rajzolásuk pillanatától, és már nem tiltanak belépőt – csak TP-jelöltek (fordulópont); a napló a kezdetétől ezzel újraszámolva" }] };
 export const RISK_DEF = 0.5;
 // görbe [[t, érték]] → függvény: az utolsó t-ig ismert érték
 function curveAt(c) { return t => { let lo = 0, hi = c.length - 1, r = 0; while (lo <= hi) { const m = (lo + hi) >> 1; if (c[m][0] <= t) { r = c[m][1]; lo = m + 1; } else hi = m - 1; } return r; }; }
@@ -270,7 +274,7 @@ export class PlanManager {
   setRsiTf(tf) { this.rsiTf = tf; this.tickAll(); }
 
   // papírszámlák egyenlege (a tableten, számlánként szerkeszthető)
-  balances() { const b = getPref("paper.bal6", {}); return Object.fromEntries(ALL_ACC.map(a => [a, +b[a] || DEFAULT_BAL])); }
+  balances() { const b = getPref("paper.bal7", {}); return Object.fromEntries(ALL_ACC.map(a => [a, b[a] != null && isFinite(+b[a]) ? +b[a] : DEF_ALLOC[a] ?? DEFAULT_BAL])); }
 
   // a folyamatos rács végigjátszása a 15m gyertyákon (csak HYPE-pal kereskedünk: a többinél méretezés nélkül)
   // src: { d, st } – más adatokon (pl. az összimuláció: 55 nap + élő) is lefuttatható; ilyenkor nem kerül a gyorsítótárba
@@ -289,8 +293,11 @@ export class PlanManager {
     const wyC = new Map(), H1 = d.bars || [];
     const wyAt = t => { const h = Math.floor(t / 3600000); if (wyC.has(h)) return wyC.get(h); let lo = 0, hi = H1.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (H1[m].t + 3600000 <= t) { k = m; lo = m + 1; } else hi = m - 1; }
       let w = null; if (k >= 200) { try { w = wyckoff(H1.slice(Math.max(0, k - 1499), k + 1).map(b => ({ ...b, done: true })), 80); } catch { w = null; } } wyC.set(h, w); return w; };
-    const drw = (() => { try { return loadDrawings(key).filter(x => x.fin && x.pts && x.pts.length); } catch { return []; } })();   // v4.1: csak a „!”-lel lezárt rajzok, a lezárás pillanatától
-    const arrows = drw.filter(x => (x.type === "arrow" || x.type === "path") && x.pts.length >= 2);
+    const all = (() => { try { return loadDrawings(key).filter(x => x.pts && x.pts.length); } catch { return []; } })();
+    const drw = all.filter(x => x.fin);   // v4.1: a vonalak csak a „!”-lel lezárva, a lezárás pillanatától
+    // v4.5: a nyilak lezárás nélkül is számítanak, a rajzolásuk pillanatától (régi nyílnál, ahol ez nincs meg: a lezárástól, vagy a nyíl utolsó pontjától)
+    const kt = x => x.at ?? x.fin ?? Math.max(...x.pts.map(q => q.t));
+    const arrows = (RULES.v >= 4.5 ? all : drw).filter(x => (x.type === "arrow" || x.type === "path") && x.pts.length >= 2).map(x => ({ ...x, fin: kt(x) }));
     const arrowTips = t => arrows.filter(a => a.fin <= t).map(a => ({ p: a.pts[a.pts.length - 1].p, why: "nyílhegy" }));
     const userLines = t => drw.filter(x => (x.type === "hline" || x.type === "ray") && x.fin <= t).map(x => ({ p: x.pts[0].p, n: 9, why: "rajzolt vonal" }));
     // a hozzá időben legközelebbi (±24 óra) nyíl: lefelé mutató nyíl = long belépő (a hegyénél), felfelé = short
@@ -319,8 +326,8 @@ export class PlanManager {
       return o[dir] || []; };
     const RISKP = V.sbRiskPct ?? +getPref("paper.risk2", RISK_DEF);
     const XF = V.transfers ?? (() => { const x = getPref("paper.transfers", []); return Array.isArray(x) ? x : []; })();
-    const v4cfg = V4 ? { sbAccs: V.sbAccs ?? ACC_NAMES.slice(0, 5), safeAcc: V.safeAcc !== undefined ? V.safeAcc : "SB", sbRisk: RULES.v >= 4.2 ? RISKP : 0.25, rsiK: RULES.v >= 4.2, crashCap: RULES.v >= 4.3, xfer: (a, t) => XF.reduce((x, f) => x + (f.t <= t ? (f.to === a ? f.amt : f.from === a ? -f.amt : 0) : 0), 0), subLiq: RULES.v >= 4.2, vdBoost: RULES.v >= 4.2 ? 1.5 : 1, ob1dAt, arrowTips, chAt: t => { const r = engAt(t); return r && r.ch || []; }, vdAt: t => { const r = engAt(t); return r && r.vd || 0; }, subBal: a => (V.subBals && V.subBals[a] != null ? V.subBals[a] : bal[a]) * X, bigAt, obAt, stAt: t => { const r = engAt(t); return r ? r.st : 0; }, pdAt: t => { const r = engAt(t); return r ? r.pd : 0; }, bars4h: d.bars4 } : {};
-    const sbRun = hype && d.bars5 && days[0] ? extEq => simulateSB(d.bars5.filter(b => b.t >= days[0].T), { ...v4cfg, userLines, v: V4 ? { noExt: 1, ...V } : V, sb3: RULES.v >= 3, bePlus: RULES.v >= 3.3 ? 0.1 : null, extBE: RULES.v >= 3.2 ? 0.5 : null, sbGuard: RULES.v >= 3.1 ? 'ema' : null, wyAt, arrowDir, dailyAt, trend, filter, tick, sized: true, bal: bal.SB * X, swan: SWAN, extStart: ACC_NAMES.reduce((s, a) => s + bal[a], 0), extEq, bars1h: d.bars,
+    const v4cfg = V4 ? { sbAccs: V.sbAccs ?? (RULES.v >= 4.5 ? ACC_NAMES.filter(a => bal[a] > 0) : ACC_NAMES.slice(0, 5)), safeAcc: V.safeAcc !== undefined ? V.safeAcc : "SB", sbRisk: RULES.v >= 4.2 ? RISKP : 0.25, rsiK: RULES.v >= 4.2, crashCap: RULES.v >= 4.3, xfer: (a, t) => XF.reduce((x, f) => x + (f.t <= t ? (f.to === a ? f.amt : f.from === a ? -f.amt : 0) : 0), 0), subLiq: RULES.v >= 4.2, vdBoost: RULES.v >= 4.2 ? 1.5 : 1, ob1dAt, arrowTips, chAt: t => { const r = engAt(t); return r && r.ch || []; }, vdAt: t => { const r = engAt(t); return r && r.vd || 0; }, subBal: a => (V.subBals && V.subBals[a] != null ? V.subBals[a] : bal[a]) * X, bigAt, obAt, stAt: t => { const r = engAt(t); return r ? r.st : 0; }, pdAt: t => { const r = engAt(t); return r ? r.pd : 0; }, bars4h: d.bars4 } : {};
+    const sbRun = hype && d.bars5 && days[0] ? extEq => simulateSB(d.bars5.filter(b => b.t >= days[0].T), { ...v4cfg, userLines, v: V4 ? { noExt: 1, ...V } : V, sb3: RULES.v >= 3, bePlus: RULES.v >= 3.3 ? 0.1 : null, extBE: RULES.v >= 3.2 ? 0.5 : null, sbGuard: RULES.v >= 3.1 ? 'ema' : null, wyAt, arrowDir: RULES.v >= 4.5 ? null : arrowDir, dailyAt, trend, filter, tick, sized: true, bal: bal.SB * X, swan: SWAN, extStart: ACC_NAMES.reduce((s, a) => s + bal[a], 0), extEq, bars1h: d.bars,
       // vastag egyezésvonalak a silver bullet belépőjéhez: az adott nap tervéből (15m, 1h, 4h)
       gpz: t => { const day = days.filter(x => x.T <= t).pop() || days[0]; return (day.long && day.long.cand && day.long.cand.gpz) || (day.short && day.short.cand && day.short.cand.gpz) || []; },
       cfLines: t => { const day = days.filter(x => x.T <= t).pop() || days[0]; return ["long", "short"].flatMap(k => day[k] && day[k].cand ? ["m15", "h1", "h4"].flatMap(f => (day[k].cand[f] && day[k].cand[f].cf) || []) : []).filter(g => g.n >= 5); } }) : null;
