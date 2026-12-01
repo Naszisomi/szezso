@@ -40,6 +40,8 @@ const OPENS = [["TWO", 18 * 60, true], ["TDO", 0], ["TAO", 20 * 60 + 30], ["TLO"
 
 export function simulateSB(bars, cfg) {
   const V = cfg.v || V0;
+  // kísérlet (V.dcaPct, pl. 0.05): a DCA-lábak távolsága az előző láb árának %-a a fix 3 $ / 4 $ helyett (árszinthez igazodik)
+  const stepD = (prev, usd) => V.dcaPct ? prev * V.dcaPct : usd;
   const S3 = V.sb3 ?? cfg.sb3, EXTBE = V.extBE ?? cfg.extBE, BEP = cfg.bePlus;
   // v4.0: SB-rács több számlán (körkörösen, számlánként irányonként 2 kör) + a „biztos” belépők a saját számlájukon
   const S4 = !!(cfg.sbAccs && cfg.sbAccs.length), MULTI = V.sbMulti ?? (S4 || cfg.sbMulti), RISK = V.sbRiskPct ?? cfg.sbRisk, realSub = {};
@@ -135,8 +137,8 @@ export function simulateSB(bars, cfg) {
   };
   const obLegs = (t0, d, e) => {
     const pool = [...(cfg.obAt ? cfg.obAt(t0, d) : []), ...(cfg.userLines ? cfg.userLines(t0).map(x => x.p) : [])], legs = [{ p: e, why: "entry", units: 1 }];
-    for (let k = 1; k < 4; k++) { const prev = legs[k - 1].p, g = pool.filter(p => d * (prev - p) >= 4).sort((x, y) => d * (y - x))[0];
-      legs.push({ p: g ?? prev - d * 4, why: g != null ? `DCA${k} (order blokk, ≥ 4 $)` : `DCA${k} (4 $)`, units: [1, 1, 2, 4][k] }); }
+    for (let k = 1; k < 4; k++) { const prev = legs[k - 1].p, st = stepD(prev, 4), g = pool.filter(p => d * (prev - p) >= st).sort((x, y) => d * (y - x))[0];
+      legs.push({ p: g ?? prev - d * st, why: g != null ? `DCA${k} (order blokk, ≥ ${V.dcaPct ? Math.round(V.dcaPct * 1000) / 10 + " %" : "4 $"})` : `DCA${k} (${V.dcaPct ? Math.round(V.dcaPct * 1000) / 10 + " %" : "4 $"})`, units: [1, 1, 2, 4][k] }); }
     return legs;
   };
   const safeUnit = (legs, sub) => Math.floor(Math.min(170000, 10 * (base(sub, tNow) + (realSub[sub] || 0))) / legs.reduce((x, l) => x + l.units * l.p, 0) * 10) / 10;
@@ -399,7 +401,15 @@ export function simulateSB(bars, cfg) {
           }
         }
       }
-      if (!t.gWait) while (!t.tp1Hit && t.filled < 4 && (d > 0 ? b.l <= t.legs[t.filled].p - tk : b.h >= t.legs[t.filled].p + tk)) { fill(t, t.filled, b); filled = true; }
+      // kísérlet (V.dcaSig): a DCA-láb nem limitre tölt, hanem ha az ár már túl van rajta, az első jelre (utolsó lezárt 15m:
+      // RSI < 30 vagy J < 0, shortnál > 70 / > 100) piaci áron – a mérés szerint ezek a jelek adnak kis, de stabil előnyt
+      if (V.dcaSig && !t.gWait && t.state === "aktív" && t.filled >= 1) {
+        while (!t.tp1Hit && t.filled < 4 && d * (t.legs[t.filled].p - b.c) > 0) {
+          const kq = i15.get(Math.floor((b.t + 300000) / 900000) * 900000 - 900000);
+          if (kq == null || !(d > 0 ? r15[kq] < 30 || J15[kq] < 0 : r15[kq] > 70 || J15[kq] > 100)) break;
+          t.legs[t.filled].p = b.c; t.legs[t.filled].why += " → jelre, piaci"; fill(t, t.filled, b, TAKER_); filled = true;
+        }
+      } else if (!t.gWait) while (!t.tp1Hit && t.filled < 4 && (d > 0 ? b.l <= t.legs[t.filled].p - tk : b.h >= t.legs[t.filled].p + tk)) { fill(t, t.filled, b); filled = true; }
       if (t.state !== "aktív") continue;
       if (t.sub && (V.subLiq ?? cfg.subLiq) && subLiqCheck(t.sub, b)) continue;
       if (t.rk) { if (filled) { const x = rkTp(d, t.avg, lines, b.t); setTp(t, x.p, x.why, b); wlog(t, `${side(d)} DCA után a TP → ${f3(x.p)} (${x.why})`); } }
@@ -507,10 +517,10 @@ export function simulateSB(bars, cfg) {
         // v3.0: 1-1-2-4 láb, mindegyik legalább 3 $-ra az előzőtől (vastag vonalra, ha 3–5 $ között van ilyen)
         legs[0].units = 1;
         for (let k = 1; k < 4; k++) {
-          const prev = legs[k - 1].p, g = beyond.find(x => -dir * (x.p - prev) >= 3 && -dir * (x.p - prev) <= 5);
-          legs.push(g ? { p: g.p, why: g.why === "rajzolt vonal" ? `DCA${k} (rajzolt vonal, ≥ 3 $)` : `DCA${k} (EGYEZÉS ${g.n}, ≥ 3 $)`, units: [1, 1, 2, 4][k] } : { p: prev - dir * 3, why: `DCA${k} (3 $)`, units: [1, 1, 2, 4][k] });
+          const prev = legs[k - 1].p, st = stepD(prev, 3), g = beyond.find(x => -dir * (x.p - prev) >= st && -dir * (x.p - prev) <= st * 5 / 3);
+          legs.push(g ? { p: g.p, why: g.why === "rajzolt vonal" ? `DCA${k} (rajzolt vonal, ≥ 3 $)` : `DCA${k} (EGYEZÉS ${g.n}, ≥ 3 $)`, units: [1, 1, 2, 4][k] } : { p: prev - dir * st, why: V.dcaPct ? `DCA${k} (${Math.round(V.dcaPct * 1000) / 10} %)` : `DCA${k} (3 $)`, units: [1, 1, 2, 4][k] });
         }
-        const eq = (cfg.bal || 14571) + real, wc = legs.reduce((x, l) => x + l.units * (-dir) * (legs[3].p - dir * 3 - l.p) * -1, 0);   // a veszteség egységenként, ha minden láb kitelt és még 3 $-t megy
+        const eq = (cfg.bal || 14571) + real, wc = legs.reduce((x, l) => x + l.units * (-dir) * (legs[3].p - dir * stepD(legs[3].p, 3) - l.p) * -1, 0);   // a veszteség egységenként, ha minden láb kitelt és még 3 $-t megy
         const byRisk = RISK != null ? RISK * eq / Math.abs(wc) : Infinity;
         const byNot = V.sbNotPct != null ? V.sbNotPct * eq / legs.reduce((x, l) => x + l.units * l.p, 0) : Infinity;
         unit = cfg.sized ? Math.floor(Math.min(byRisk, byNot, (RISK == null && V.sbNotPct == null) ? 0.05 * eq / Math.abs(wc) : Infinity) * 10) / 10 : 1;
@@ -530,7 +540,7 @@ export function simulateSB(bars, cfg) {
         if (!sub) { if (!act.fullLog) { act.fullLog = true; act.log.push(`${side(dir)}: minden SB-rács számla foglalt – nincs új kör`); } continue; }
         let uFull;
         if (safe) { legs2 = obLegs(b.t, dir, e); unit = uFull = safeUnit(legs2, sub); if (V.safeCrash) unit = Math.floor(Math.min(unit, crashCapUnit(sub, dir, legs2, e, base(sub, b.t) + (realSub[sub] || 0))) * 10) / 10; L2 = null; }
-        else { const eq2 = base(sub, b.t) + (realSub[sub] || 0), wc2 = legs.reduce((x, l) => x + l.units * dir * (l.p - (legs[3].p - dir * 3)), 0); uFull = (RISK ?? 0.25) * eq2 / Math.abs(wc2); unit = Math.floor(Math.min(uFull, crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10; }
+        else { const eq2 = base(sub, b.t) + (realSub[sub] || 0), wc2 = legs.reduce((x, l) => x + l.units * dir * (l.p - (legs[3].p - dir * stepD(legs[3].p, 3))), 0); uFull = (RISK ?? 0.25) * eq2 / Math.abs(wc2); unit = Math.floor(Math.min(uFull, crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10; }
         if (unit <= 0) continue;
         if (unit < MINF * uFull) { if (!act.tinyLog) { act.tinyLog = true; act.log.push(`${side(dir)}: a ${sub} számlán az összeomlás-próba miatt csak ${f3(unit)} HYPE férne el (a normál méret ${Math.round(100 * unit / uFull)} %-a) – ilyen apró kör nem nyílik`); } continue; }
       }
@@ -555,9 +565,9 @@ export function simulateSB(bars, cfg) {
       let sub = null; for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < 2) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } }
       if (!sub) continue;
       const e = b15[k].c, pool = [...(cfg.ob1dAt ? cfg.ob1dAt(T, dir) : []), ...(cfg.userLines ? cfg.userLines(T).map(x => x.p) : [])], legs = [{ p: e, why: "entry (piaci, a 15m záráskor)", units: U0 }];
-      for (let q = 1; q < 4; q++) { const prev = legs[q - 1].p, g = pool.filter(p => dir * (prev - p) >= 4).sort((x, y) => dir * (y - x))[0];
-        legs.push({ p: g ?? prev - dir * 4, why: g != null ? `DCA${q} (1d order blokk / rajzolt vonal, ≥ 4 $)` : `DCA${q} (4 $)`, units: [1, 1, 2, 4][q] }); }
-      const worst = legs[3].p - dir * 4, wl = legs.reduce((x, l) => x + l.units * dir * (l.p - worst), 0);
+      for (let q = 1; q < 4; q++) { const prev = legs[q - 1].p, st = stepD(prev, 4), g = pool.filter(p => dir * (prev - p) >= st).sort((x, y) => dir * (y - x))[0];
+        legs.push({ p: g ?? prev - dir * st, why: g != null ? `DCA${q} (1d order blokk / rajzolt vonal, ≥ 4 $)` : V.dcaPct ? `DCA${q} (${Math.round(V.dcaPct * 1000) / 10} %)` : `DCA${q} (4 $)`, units: [1, 1, 2, 4][q] }); }
+      const worst = legs[3].p - dir * stepD(legs[3].p, 4), wl = legs.reduce((x, l) => x + l.units * dir * (l.p - worst), 0);
       const eq2 = base(sub, T) + (realSub[sub] || 0), vd = cfg.vdAt ? cfg.vdAt(T) : 0, boost = vd === dir ? VDB : 1;
       const cap = 10 * eq2 / legs.reduce((x, l) => x + l.units * l.p, 0);          // teljes kitöltésnél se legyen több 10× áttétnél
       const uFull = Math.min((RISK ?? 0.25) * eq2 / wl * boost, cap), unit = Math.floor(Math.min(uFull, crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10; if (!(unit > 0) || unit < MINF * uFull) continue;
