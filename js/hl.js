@@ -208,3 +208,18 @@ export async function hlRange(key, tf, start, end) {
   }
   return rows.filter(b => b.t >= start && b.t < end).map(b => ({ ...b, ext: true }));
 }
+
+// Hyperliquid funding-előzmény (óránként, a kezdetektől) a hosszú exporthoz – 500-as lapokban, időrendben
+export async function hlFunding(coin, start, end, say) {
+  const out = []; let a = start;
+  for (let k = 0; k < 80 && a < end; k++) {
+    const r = await fetch(INFO, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "fundingHistory", coin, startTime: a, endTime: end }) });
+    if (!r.ok) throw new Error("Hyperliquid HTTP " + r.status);
+    const d = await r.json(); if (!Array.isArray(d) || !d.length) break;
+    for (const x of d) out.push({ t: +x.time, rate: +x.fundingRate, premium: +x.premium });
+    const last = Math.max(...d.map(x => +x.time)); if (last < a) break; a = last + 1;
+    if (say) say(`Letöltés: Hyperliquid funding · ${new Date(last).toISOString().slice(0, 10)}…`);
+    await sleep(200);
+  }
+  const m = new Map(); for (const x of out) m.set(x.t, x); return [...m.values()].sort((p, q) => p.t - q.t);
+}

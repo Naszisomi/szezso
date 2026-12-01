@@ -118,3 +118,44 @@ export class LiveFeed {
     if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify({ op: "unsubscribe", args: [this.arg(instId, tf)] }));
   }
 }
+
+// ── derivatív piaci adatok a hosszú exporthoz (v4.53): open interest, funding, long/short arány, taker-volumen ──
+// Nyilvános végpontok, kulcs nélkül. Mindegyik visszafelé lapoz (end = a legrégebbi időbélyeg − 1), amíg ad adatot.
+// Ha egy végpont nem válaszol vagy más paramétert vár, a hiba szövege bekerül az exportba (a többi ettől még megy).
+async function rubikPages(path, say, label, maxPages = 30) {
+  const rows = []; let end = "";
+  for (let k = 0; k < maxPages; k++) {
+    const d = await getJson(`${REST}${path}&limit=100${end ? "&end=" + end : ""}`);
+    if (!d || !d.length) break;
+    const oldest = Math.min(...d.map(r => +r[0]));
+    rows.push(...d);
+    if (say) say(`Letöltés: ${label} · ${new Date(oldest).toISOString().slice(0, 10)}…`);
+    if (end && oldest >= +end) break;
+    end = String(oldest - 1);
+    await sleep(250);                                              // rubik: 5 kérés / 2 mp
+  }
+  const m = new Map(); for (const r of rows) m.set(+r[0], r);
+  return [...m.values()].sort((a, b) => +a[0] - +b[0]);
+}
+export async function okxDerivs(say, instId = "HYPE-USDT-SWAP", ccy = "HYPE") {
+  const out = { instId, errors: {} };
+  const job = async (name, fn) => { try { out[name] = await fn(); } catch (e) { out.errors[name] = String(e.message || e); } };
+  await job("oi1D", () => rubikPages(`/api/v5/rubik/stat/contracts/open-interest-history?instId=${instId}&period=1D`, say, "OI 1D"));          // [ts, oi, oiCcy, oiUsd]
+  await job("oi1H", () => rubikPages(`/api/v5/rubik/stat/contracts/open-interest-history?instId=${instId}&period=1H`, say, "OI 1H", 15));
+  await job("oiVol1D", async () => (await getJson(`${REST}/api/v5/rubik/stat/contracts/open-interest-volume?ccy=${ccy}&period=1D`)) || []);  // [ts, oi USD, vol USD]
+  await job("lsRatio1D", () => rubikPages(`/api/v5/rubik/stat/contracts/long-short-account-ratio-contract?instId=${instId}&period=1D`, say, "long/short"));   // [ts, arány]
+  await job("taker1D", () => rubikPages(`/api/v5/rubik/stat/taker-volume-contract?instId=${instId}&period=1D`, say, "taker"));                  // [ts, eladás, vétel]
+  await job("funding", async () => {                                // ~3 hónap; 8 óránként
+    const rows = []; let after = "";
+    for (let k = 0; k < 20; k++) {
+      const d = await getJson(`${REST}/api/v5/public/funding-rate-history?instId=${instId}&limit=100${after ? "&after=" + after : ""}`);
+      if (!d || !d.length) break;
+      rows.push(...d.map(x => ({ t: +x.fundingTime, rate: +x.fundingRate, real: x.realizedRate != null ? +x.realizedRate : null })));
+      const oldest = Math.min(...d.map(x => +x.fundingTime)); if (after && oldest >= +after) break; after = String(oldest);
+      if (say) say(`Letöltés: OKX funding · ${new Date(oldest).toISOString().slice(0, 10)}…`);
+      await sleep(250);
+    }
+    return rows.sort((a, b) => a.t - b.t);
+  });
+  return out;
+}

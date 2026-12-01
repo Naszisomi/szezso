@@ -6,7 +6,8 @@ import { downloadBackup, restore } from "./backup.js";
 import { cloudState, signIn, signOut, syncNow, loadFromCloud, dismissOffer, onCloud } from "./cloud.js";
 import { DEFAULT_BAL, ALL_ACC, SWAN, RULES, RISK_DEF } from "./plans.js";
 import { updateJournal, journalView, loadJournal } from "./journal.js";
-import { mexcFutures, mexcSpot, binanceFutures, kucoinSpot, bitgetSpot, hyperliquidPerp } from "./hl.js";
+import { mexcFutures, mexcSpot, binanceFutures, kucoinSpot, bitgetSpot, hyperliquidPerp, hlFunding } from "./hl.js";
+import { okxDerivs } from "./okx.js";
 
 const fmtT = new Intl.DateTimeFormat("hu-HU", { timeZone: "Europe/Budapest", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -353,6 +354,10 @@ export async function exportLong(plans) {
       btc[name] = bars.filter(b => b.t >= from - 86400000);
       info["BTC " + tf] = { n: btc[name].length, first: btc[name].length ? new Date(btc[name][0].t).toISOString() : null, instId: BTC_ID };
     }
+    // v4.53: derivatív adatok a nagy esések előjeleinek méréséhez (open interest, funding, long/short, taker) – hiba esetén is megy tovább
+    const derivs = { okx: await okxDerivs(say).catch(e => ({ errors: { all: String(e.message || e) } })) };
+    try { derivs.hlFunding = await hlFunding("HYPE", from, Date.now(), say); } catch (e) { derivs.hlFundingError = String(e.message || e); }
+    info.derivs = { okxErrors: derivs.okx.errors, n: Object.fromEntries(Object.entries(derivs.okx).filter(([, v]) => Array.isArray(v)).map(([k, v]) => [k, v.length])), hlFunding: (derivs.hlFunding || []).length };
     const out = { exported: new Date().toISOString(), app: "szezso", kind: DAYS > 365 ? "testdata-full" : "testdata-long", days: DAYS, info, rules: RULES, balances: plans.balances(),
       prefs: { remMode: getPref("paper.remMode", "a") }, instruments: { [key]: { inst, days: plans.store(key).days, ...got,
         drawings: (() => { try { return JSON.parse(localStorage.getItem("szezso.draw." + key)) || []; } catch { return []; } })(), journal: loadJournal(key) } } };
@@ -360,7 +365,9 @@ export async function exportLong(plans) {
       // két fájl: a régebbi rész és az utolsó 365 nap (a feltöltési méretkorlát miatt)
       const cut = Date.now() - 365 * 86400000, part = (lo, hi) => { const I = out.instruments[key], o2 = { ...out, part: lo < cut ? "régebbi" : "utolsó 365 nap", instruments: { [key]: { ...I } } };
         for (const [, name] of tfs) o2.instruments[key][name] = (I[name] || []).filter(b => b.t >= lo - 86400000 && b.t < hi);
-        o2.instruments.BTC = { inst: { instId: BTC_ID, short: "BTC", tick: 0.1 } }; for (const [, name] of tfs) o2.instruments.BTC[name] = (btc[name] || []).filter(b => b.t >= lo - 86400000 && b.t < hi); return o2; };
+        o2.instruments.BTC = { inst: { instId: BTC_ID, short: "BTC", tick: 0.1 } }; for (const [, name] of tfs) o2.instruments.BTC[name] = (btc[name] || []).filter(b => b.t >= lo - 86400000 && b.t < hi);
+        if (hi === Infinity) o2.derivs = derivs;                     // a derivatív adatok a 2. (utolsó év) fájlba kerülnek, teljes hosszukban
+        return o2; };
       download(part(0, cut), "szezso-teljes-1-regebbi");
       await new Promise(r => setTimeout(r, 1500));
       download(part(cut, Infinity), "szezso-teljes-2-utolso-ev");
