@@ -37,6 +37,7 @@ export const LAYERS = [
   { key: "wy",     label: "Wyckoff",   def: true },
   { key: "ipa",    label: "Intézményi", def: true },
   { key: "liq",    label: "Likv. térkép", def: true },
+  { key: "of",     label: "Order flow", def: true },   // az app rajzolja a rögzített kötésekből (ofsignals.js), a motor nem
   { key: "cf",     label: "Egyezés",   def: true },
   { key: "ict",    label: "ICT-rajz",  def: true },
   { key: "plan",   label: "Javaslat",  def: true },

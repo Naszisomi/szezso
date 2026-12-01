@@ -2,6 +2,7 @@
 // Fülek: 6 HYPE számlafül (Fő, Al1–Al4 rács, SB = 5. alszámla), BTC, BNB, „6×HYPE” (mind a 6 számla egyszerre),
 // „HYPE·BTC·BNB” (a három termék egyszerre), adatfülek és a papírkereskedés. Kereskedés csak HYPE-pal,
 // a BTC és a BNB csak számolva, tájékoztatásként.
+import { ofAggregate, ofSignals, ofItems } from "./ofsignals.js";
 import { BARS, fetchLatest, fetchOlder, LiveFeed, findInstId, instAlive } from "./okx.js";
 import { loadCandles, saveCandles, merge, getPref, setPref } from "./store.js";
 import { hlHistory, hlRange } from "./hl.js";
@@ -255,6 +256,19 @@ class DataSet {
     }
     if (this.pending) setTimeout(() => this.compute(), 120);
   }
+  // order flow rajzok a rögzített kötésekből (5 másodpercenként frissül)
+  ofScene() {
+    const F = globalThis.szezsoFlow; if (!layers.of || !F || !this.inst) return null;
+    if (this._of && Date.now() - this._of.at < 5000 && this._of.tf === this.tf) return this._of.r;
+    let r = null;
+    try {
+      const ids = this.inst.short === "HYPE" ? [this.inst.instId, "HYPE-USDT-SWAP"] : [this.inst.instId];
+      const step = this.inst.short === "HYPE" ? 0.01 : 10, src = ids.map(id => F.bars.get(id) || []).find(a => a.filter(x => x.n).length >= 3);
+      if (src) { const A = ofAggregate(src, BARS[this.tf].sec, step); if (A.length >= 3) r = ofItems(A, ofSignals(A, step), BARS[this.tf].sec); }
+    } catch (e) { console.warn("[szezso] order flow rajz:", e); }
+    this._of = { at: Date.now(), tf: this.tf, r };
+    return r;
+  }
   // a motor rajzai (a napi tervek számlánként a panelekben kerülnek hozzá)
   mergeScene() { this.scene = { items: this.engItems || [] }; }
   // a gyertya CRT színe (az eredmény a küldéskori gyertyákhoz igazodik, ezért idő szerint keressük)
@@ -387,7 +401,7 @@ class ChartPanel {
       const panes = this.chart.panes();
       if (panes[1]) panes[1].setStretchFactor(0.18);
       if (panes[0]) panes[0].setStretchFactor(0.82);
-      this.volLayer = new SceneLayer(() => this.ds ? this.ds.bars : [], () => this.ds ? this.ds.volScene : null, () => BARS[hub.tf].sec);
+      this.volLayer = new SceneLayer(() => this.ds ? this.ds.bars : [], () => { if (!this.ds) return null; const of = this.ds.ofScene(), v = this.ds.volScene; return of ? { items: ((v && v.items) || []).concat(of.vol) } : v; }, () => BARS[hub.tf].sec);
       this.volume.attachPrimitive(this.volLayer);
     }
     this.layer = new SceneLayer(() => this.ds ? this.ds.bars : [], () => this.ds ? this.panelScene() : null, () => BARS[hub.tf].sec);
@@ -441,10 +455,11 @@ class ChartPanel {
   // a közös motorrajz + ennek a számlának a terve (Fő, Al1 … Al5; számla nélkül a Fő)
   panelScene() {
     const ds = this.ds, n = ds.bars.length;
-    if (this._sc && this._sc.base === ds.scene && this._sc.ver === plansVer && this._sc.last === (n && ds.bars[n - 1].t)) return this._sc.scene;
+    const of = ds.ofScene();
+    if (this._sc && this._sc.base === ds.scene && this._sc.ver === plansVer && this._sc.last === (n && ds.bars[n - 1].t) && this._sc.of === of) return this._sc.scene;
     const pi = layers.plan && n ? plans.items(this.key, ds.bars[n - 1].t, BARS[ds.tf].sec, this.account) : [];
-    const scene = { items: ds.scene.items.concat(pi) };
-    this._sc = { base: ds.scene, ver: plansVer, last: n && ds.bars[n - 1].t, scene };
+    const scene = { items: ds.scene.items.concat(pi, of ? of.main : []) };
+    this._sc = { base: ds.scene, ver: plansVer, last: n && ds.bars[n - 1].t, scene, of };
     return scene;
   }
   applyResult(recolor) {
