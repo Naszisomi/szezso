@@ -89,10 +89,10 @@ export function asiaClose(ms, back = 0) {           // a NY-nap kezdete (= az Á
   const d = nyDate(ms), u = new Date(Date.UTC(d.y, d.m - 1, d.d - back));
   return nyToUtc(u.getUTCFullYear(), u.getUTCMonth() + 1, u.getUTCDate(), 0, 0);
 }
-function londonClose(T) { const x = nyDate(T + H); return nyToUtc(x.y, x.m, x.d, 5, 0); }
+export function londonClose(T) { const x = nyDate(T + H); return nyToUtc(x.y, x.m, x.d, 5, 0); }
 
 // tároláshoz: a stratégiai szintekből csak az entry közeliek maradnak
-function slim(p) {
+export function slim(p) {
   if (!p) return p;
   const o = { ...p };
   for (const k of ["long", "short"]) if (p[k]) {

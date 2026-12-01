@@ -6,10 +6,11 @@
 import fs from 'fs';
 import path from 'path';
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const H = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/h18-hype.json'), 'utf8'));
+const DATA = process.env.DATA || 'data/h18-hype.json';   // DATA=data/h24-hype.json: a 2 éves adat
+const H = JSON.parse(fs.readFileSync(path.join(ROOT, DATA), 'utf8'));
 const st = {}; globalThis.localStorage = { getItem: k => st[k] ?? null, setItem: (k, v) => st[k] = String(v), removeItem: k => delete st[k], key: i => Object.keys(st)[i], get length() { return Object.keys(st).length; } };
 globalThis.document = { addEventListener() {} };
-globalThis.fetch = async u => ({ ok: true, json: async () => JSON.parse(fs.readFileSync(path.join(ROOT, u), 'utf8')) });
+globalThis.fetch = async u => ({ ok: true, json: async () => JSON.parse(fs.readFileSync(path.join(ROOT, /h18-hype/.test(u) ? DATA : u), 'utf8')) });
 const dec = a => a.map(x => ({ t: x[0], o: x[1], h: x[2], l: x[3], c: x[4], v: x[5], done: true }));
 const b5 = dec(H.b5), agg = (a, ms) => { const m = new Map(); for (const b of a) { const k = b.t - b.t % ms, g = m.get(k); if (!g) m.set(k, { ...b, t: k }); else { g.h = Math.max(g.h, b.h); g.l = Math.min(g.l, b.l); g.c = b.c; g.v += b.v; } } return [...m.values()]; };
 const cut = b5.at(-1).t - 4 * 86400000, f = a => a.filter(b => b.t >= cut);
