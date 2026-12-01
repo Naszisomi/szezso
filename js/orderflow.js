@@ -1,6 +1,8 @@
 // Order flow rögzítő: az OKX nyilvános kötés-csatornája (kulcs nélkül) – minden kötés ára, mennyisége és oldala
 // (a kezdeményező vevő vagy eladó). Ebből 5 perces gyertyánként: vételi és eladási volumen, delta, kumulált delta (CVD),
 // kötésszám és egyszerű footprint (árszintenként vétel/eladás). Csak akkor gyűjt, amikor az app nyitva van.
+// v2: a könyv legjobb 5 szintje is (books5): ebből 5 percenként OFI (Cont–Kukanov–Stoikov order flow imbalance a legjobb
+// vételi/eladási ajánlaton), átlagos spread, átlagos mélység (bid/ask, 5 szint) és a legnagyobb fal (ár, méret) mindkét oldalon.
 // Tárolás a tableten/laptopon (IndexedDB, „OF:<instId>” kulcson, legfeljebb ~100 nap 5 perces gyertya), export a Papír fülön.
 import { loadCandles, saveCandles } from "./store.js";
 
@@ -19,12 +21,13 @@ export class FlowRecorder {
   connect() {
     let ws; try { ws = new WebSocket(WS_PUBLIC); } catch { return; }
     this.ws = ws;
-    ws.onopen = () => { this.retry = 0; ws.send(JSON.stringify({ op: "subscribe", args: this.insts.map(x => ({ channel: "trades", instId: x.instId })) }));
+    ws.onopen = () => { this.retry = 0; ws.send(JSON.stringify({ op: "subscribe", args: this.insts.flatMap(x => [{ channel: "trades", instId: x.instId }, { channel: "books5", instId: x.instId }]) }));
       clearInterval(this.ping); this.ping = setInterval(() => { if (ws.readyState === 1) ws.send("ping"); }, 25000); };
     ws.onmessage = ev => {
       if (ev.data === "pong") return;
       let m; try { m = JSON.parse(ev.data); } catch { return; }
       if (m.event === "error") { const id = (m.arg && m.arg.instId) || (String(m.msg || "").match(/[A-Z]+-[\w-]+/) || [])[0]; for (const [k, s] of this.status) if (!id || k === id) s.err = m.msg || m.code; return; }
+      if (m.data && m.arg && m.arg.channel === "books5") { for (const r of m.data) this.book(m.arg.instId, r); return; }
       if (!m.data || !m.arg || m.arg.channel !== "trades") return;
       for (const r of m.data) this.add(m.arg.instId, +r.ts, +r.px, +r.sz, r.side, +(r.count || 1));
     };
@@ -32,15 +35,37 @@ export class FlowRecorder {
     ws.onerror = () => { try { ws.close(); } catch {} };
   }
   add(instId, ts, px, sz, side, cnt) {
-    const arr = this.bars.get(instId); if (!arr) return;
-    const inst = this.insts.find(x => x.instId === instId), t = Math.floor(ts / BUCKET) * BUCKET;
-    let b = arr[arr.length - 1];
-    if (!b || b.t < t) { const cvd0 = b ? b.cvd : 0; b = { t, o: px, h: px, l: px, c: px, buy: 0, sell: 0, n: 0, cvd: cvd0, fp: {}, gap: !!(arr.length && arr[arr.length - 1].t < t - BUCKET) }; arr.push(b); }
-    else if (b.t > t) return;                                  // késve érkező régi kötés: kihagyjuk
+    const inst = this.insts.find(x => x.instId === instId), b = this.bucket(instId, ts, px);
+    if (!b) return;                                            // késve érkező régi kötés: kihagyjuk
+    if (!b.n) { b.o = b.h = b.l = px; }                        // a könyv nyitotta a vödröt: az OHLC a kötésekből jön
     b.h = Math.max(b.h, px); b.l = Math.min(b.l, px); b.c = px; b.n += cnt;
     const lv = (Math.round(px / inst.step) * inst.step).toFixed(inst.step < 1 ? 2 : 0), f = b.fp[lv] || (b.fp[lv] = [0, 0]);
     if (side === "buy") { b.buy += sz; f[0] += sz; b.cvd += sz; } else { b.sell += sz; f[1] += sz; b.cvd -= sz; }
     const s = this.status.get(instId); s.n++; s.last = ts; s.err = null; this.dirty.add(instId);
+  }
+  // a gyertya (5 perces vödör) előkészítése – a kötések és a könyv is ide ír
+  bucket(instId, ts, px) {
+    const arr = this.bars.get(instId); if (!arr) return null;
+    const t = Math.floor(ts / BUCKET) * BUCKET; let b = arr[arr.length - 1];
+    if (!b || b.t < t) { if (px == null) return null; const cvd0 = b ? b.cvd : 0; b = { t, o: px, h: px, l: px, c: px, buy: 0, sell: 0, n: 0, cvd: cvd0, fp: {}, gap: !!(arr.length && arr[arr.length - 1].t < t - BUCKET) }; arr.push(b); }
+    else if (b.t > t) return null;
+    return b;
+  }
+  // books5: [[ár, méret, …], …] a bids és asks listában; az OFI a legjobb szintek változásából
+  book(instId, r) {
+    const bids = r.bids || [], asks = r.asks || []; if (!bids.length || !asks.length) return;
+    const pb = +bids[0][0], qb = +bids[0][1], pa = +asks[0][0], qa = +asks[0][1], ts = +r.ts || Date.now();
+    const b = this.bucket(instId, ts, (pb + pa) / 2); if (!b) return;
+    const st = this.status.get(instId), prev = st.bbo;
+    if (prev) {
+      const e = (pb >= prev.pb ? qb : 0) - (pb <= prev.pb ? prev.qb : 0) - (pa <= prev.pa ? qa : 0) + (pa >= prev.pa ? prev.qa : 0);
+      b.ofi = (b.ofi || 0) + e;
+    }
+    st.bbo = { pb, qb, pa, qa };
+    const dB = bids.reduce((x, y) => x + +y[1], 0), dA = asks.reduce((x, y) => x + +y[1], 0);
+    b.bk = (b.bk || 0) + 1; b.spr = (b.spr || 0) + (pa - pb); b.dB = (b.dB || 0) + dB; b.dA = (b.dA || 0) + dA;
+    for (const [lst, key] of [[bids, "wB"], [asks, "wA"]]) for (const y of lst) if (!b[key] || +y[1] > b[key][1]) b[key] = [+y[0], +y[1]];
+    this.dirty.add(instId);
   }
   flush() { for (const id of this.dirty) saveCandles("OF:" + id, "5m", this.bars.get(id)); this.dirty.clear(); }
   // összefoglaló a kijelzéshez
