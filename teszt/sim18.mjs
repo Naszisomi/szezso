@@ -1,0 +1,36 @@
+// 18 hónapos papír-szimuláció a repóban lévő data/h18-hype.json-ből (Node 20+, függőség nélkül)
+// Használat (a repó gyökeréből):  node teszt/sim18.mjs
+//   VJ='{"dcaGuard":0.06}'   változat-kapcsolók (js/sb.js V.*: dcaGuard, crashDn, crashUp, crashEq, minFrac, subBals, safeAcc, sbAccs …)
+//   DUMP=/tmp/tr.json        a kereskedések kiírása további elemzéshez
+// Kiírja: nettó, körök típusonként, likvidációk, számlák, legrosszabb nyitott mínusz (1h kanócon), 2025.10.10-i tartalék.
+import fs from 'fs';
+import path from 'path';
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const H = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/h18-hype.json'), 'utf8'));
+const st = {}; globalThis.localStorage = { getItem: k => st[k] ?? null, setItem: (k, v) => st[k] = String(v), removeItem: k => delete st[k], key: i => Object.keys(st)[i], get length() { return Object.keys(st).length; } };
+globalThis.document = { addEventListener() {} };
+globalThis.fetch = async u => ({ ok: true, json: async () => JSON.parse(fs.readFileSync(path.join(ROOT, u), 'utf8')) });
+const dec = a => a.map(x => ({ t: x[0], o: x[1], h: x[2], l: x[3], c: x[4], v: x[5], done: true }));
+const b5 = dec(H.b5), agg = (a, ms) => { const m = new Map(); for (const b of a) { const k = b.t - b.t % ms, g = m.get(k); if (!g) m.set(k, { ...b, t: k }); else { g.h = Math.max(g.h, b.h); g.l = Math.min(g.l, b.l); g.c = b.c; g.v += b.v; } } return [...m.values()]; };
+const cut = b5.at(-1).t - 4 * 86400000, f = a => a.filter(b => b.t >= cut);
+const days = Object.fromEntries(Object.entries(H.days).sort((a, b) => a[1].T - b[1].T).slice(-3));
+st["szezso.plans.HYPE"] = JSON.stringify({ days }); const NOW = b5.at(-1).t + 300000; Date.now = () => NOW;
+const { PlanManager, REAL_V } = await import(path.join(ROOT, 'js/plans.js'));
+Object.assign(REAL_V, JSON.parse(process.env.VJ || '{}'));
+const pm = Object.create(PlanManager.prototype);
+pm.data = new Map([["HYPE", { bars: f(dec(H.b1h)), bars4: f(dec(H.b4h)), bars15: f(agg(b5, 900000)), bars5: f(b5), daily: dec(H.d1) }]]);
+pm.insts = { HYPE: { tick: 0.001, short: 'HYPE', key: 'HYPE' } }; pm.sims = new Map();
+pm.merge = (a, b) => { const m = new Map(a.map(x => [x.t, x])); for (const x of b) m.set(x.t, x); return [...m.values()].sort((p, q) => p.t - q.t); };
+const s = (await pm.prepOssz('HYPE', 'h18')).sb, tr = s.trades.filter(t => t.fills.length);
+const net = s.events.reduce((x, e) => x + e.pnl, 0), by = {};
+for (const t of tr) { const k = (t.rk ? 'RSI-KDJ' : t.safe ? 'Biztos' : 'SB-rács') + '@' + t.sub, g = by[k] = by[k] || { n: 0, net: 0, vesztes: 0 }, p = t.realized - t.fees + (t.unreal || 0); g.n++; g.net += p; if (p < 0) g.vesztes++; }
+for (const g of Object.values(by)) g.net = Math.round(g.net);
+console.log('nettó', Math.round(net), '$'); console.log('típusonként', JSON.stringify(by)); console.log('likvidációk', JSON.stringify(s.liqs || []));
+// legrosszabb nyitott mínusz (1h gyertya legrosszabb árán, minden nyitott kör együtt)
+const B = dec(H.b1h), ev = s.events.slice().sort((a, b) => a.t - b.t); let j = 0, real = 0, worst = { u: 0 };
+for (const b of B) { while (j < ev.length && ev[j].t <= b.t + 3599999) real += ev[j++].pnl; let u = 0;
+  for (const t of tr) { if (t.fills[0].t > b.t + 3599999 || (t.closeT && t.closeT < b.t)) continue; const fs_ = t.fills.filter(x => x.t <= b.t + 3599999), q = fs_.reduce((a, x) => a + x.qty, 0) - t.exits.filter(x => x.t < b.t).reduce((a, x) => a + x.qty, 0); if (q <= 0) continue;
+    const avg = fs_.reduce((a, x) => a + x.qty * x.p, 0) / fs_.reduce((a, x) => a + x.qty, 0); u += t.dir * ((t.dir > 0 ? b.l : b.h) - avg) * q; }
+  if (u < worst.u) worst = { u, t: b.t }; }
+console.log('legrosszabb nyitott mínusz', Math.round(worst.u), '$', worst.t ? new Date(worst.t).toISOString() : '');
+if (process.env.DUMP) fs.writeFileSync(process.env.DUMP, JSON.stringify({ trades: tr, events: s.events, liqs: s.liqs }));

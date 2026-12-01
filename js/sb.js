@@ -88,15 +88,18 @@ export function simulateSB(bars, cfg) {
   // a számla alaptőkéje t-kor: a beállított kezdőegyenleg + az addig rögzített átpakolások
   const base = (a, t) => (cfg.subBal ? cfg.subBal(a) : 17000) + (cfg.xfer ? cfg.xfer(a, t) : 0);
   // összeomlás-próba egy körre (long −50 %, short +30 % a ref. árhoz képest, a ki nem töltött lábakkal együtt)
-  const crashLoss = (t, ref) => { const cp = (t.legs && t.legs[0] ? t.legs[0].p : ref) * (t.dir > 0 ? 0.5 : 1.3); let q = t.open || 0, c = (t.open || 0) * (t.avg || 0);
+  const crashLoss = (t, ref) => { const cp = (t.legs && t.legs[0] ? t.legs[0].p : ref) * (t.dir > 0 ? 1 - (V.crashDn ?? cfg.crashDn ?? 0.5) : 1 + (V.crashUp ?? cfg.crashUp ?? 0.3)); let q = t.open || 0, c = (t.open || 0) * (t.avg || 0);
     t.legs.forEach((l, k) => { if (k >= (t.filled || 0) && t.dir * (l.p - cp) > 0) { q += l.units * t.unit; c += l.units * t.unit * l.p; } });
     return q > 0 ? -t.dir * (cp - c / q) * q : 0; };
   // a méret felső határa: a számla összes köre + az új kör együtt is túlélje az összeomlást (a tőke 90 %-áig)
   const crashCapUnit = (sub, dir, legs, ref, eq) => { if (!(V.crashCap ?? cfg.crashCap)) return Infinity;
     const other = trades.filter(t => !t.ext && t.sub === sub && t.dir === dir && (t.state === "aktív" || t.state === "vár")).reduce((x, t) => x + Math.max(0, crashLoss(t, ref)), 0);
-    const one = crashLoss({ dir, legs, unit: 1, filled: 0, open: 0 }, ref); return one > 0 ? Math.max(0, (0.9 * eq - other) / one) : Infinity; };
+    const one = crashLoss({ dir, legs, unit: 1, filled: 0, open: 0 }, ref); return one > 0 ? Math.max(0, ((V.crashEq ?? cfg.crashEq ?? 0.9) * eq - other) / one) : Infinity; };
   // v4.2: számlánkénti cross likvidáció (Fő, Al1–Al4, SB): ha a számla saját tőkéje a gyertya legrosszabb árán a fenntartási
   // margin (a pozíció értékének 1 %-a) alá esik, a számla összes köre ott zárul. Óvatos: a gyertyán belül előbb a rossz irány jön.
+  // az utolsó 12 db 5m gyertya (1 óra) legnagyobb ellenünk menő mozgása arányban (long: csúcstól a mostani aljig)
+  const panicAt = (i, d) => { let x = d > 0 ? -Infinity : Infinity; for (let k = Math.max(0, i - 11); k <= i; k++) x = d > 0 ? Math.max(x, bars[k].h) : Math.min(x, bars[k].l);
+    return d > 0 ? (x - bars[i].l) / x : (bars[i].h - x) / x; };
   const liqSeen = new Set();
   const subLiqCheck = (a, b) => {
     if (liqSeen.has(a + b.t)) return false; liqSeen.add(a + b.t);
@@ -381,7 +384,22 @@ export function simulateSB(bars, cfg) {
       }
       if (t.state === "vár" && t.L) { const x = tpFor(d, t.target, t.L); if (x.p !== t.tp2.p) { setTp(t, x.p, x.why, b); wlog(t, `${side(d)} TP frissítve → ${f3(x.p)} (${x.why})`); } }
       let filled = false;
-      while (!t.tp1Hit && t.filled < 4 && (d > 0 ? b.l <= t.legs[t.filled].p - tk : b.h >= t.legs[t.filled].p + tk)) { fill(t, t.filled, b); filled = true; }
+      // zuhanásőr (V.dcaGuard = arány, pl. 0.06): ha az utolsó 1 órában az ár ennyit ment ellenünk, a DCA-lábak nem töltenek
+      // „késként” – kivár, és az első fordulójelre (5m gyertya a mi irányunkba zár, az előző gyertya csúcsán/alján túl) piaci
+      // áron tölti azokat a lábakat, amelyeken az ár már túl van (jobb áron, a zuhanás alján)
+      const DG = V.dcaGuard ?? cfg.dcaGuard;
+      if (DG && t.state === "aktív" && t.filled >= 1 && t.filled < 4 && !t.tp1Hit) {
+        const p0 = bars[i - 1];
+        if (!t.gWait && panicAt(i, d) >= DG) { t.gWait = true; wlog(t, `${side(d)} DCA kivárva: zuhanás ${Math.round(100 * panicAt(i, d))} % / 1 óra – fordulójelre tölt`); }
+        if (t.gWait) {
+          if (p0 && d * (b.c - b.o) > 0 && d * (b.c - (d > 0 ? p0.h : p0.l)) > 0) {
+            t.gWait = false;
+            while (t.filled < 4 && d * (t.legs[t.filled].p - b.c) > 0) { t.legs[t.filled].p = b.c; t.legs[t.filled].why += " → jelre, piaci"; fill(t, t.filled, b, TAKER_); filled = true; }
+            if (filled) wlog(t, `${side(d)} fordulójel: a kivárt DCA-k piaci áron ${f3(b.c)}`);
+          }
+        }
+      }
+      if (!t.gWait) while (!t.tp1Hit && t.filled < 4 && (d > 0 ? b.l <= t.legs[t.filled].p - tk : b.h >= t.legs[t.filled].p + tk)) { fill(t, t.filled, b); filled = true; }
       if (t.state !== "aktív") continue;
       if (t.sub && (V.subLiq ?? cfg.subLiq) && subLiqCheck(t.sub, b)) continue;
       if (t.rk) { if (filled) { const x = rkTp(d, t.avg, lines, b.t); setTp(t, x.p, x.why, b); wlog(t, `${side(d)} DCA után a TP → ${f3(x.p)} (${x.why})`); } }
