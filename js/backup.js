@@ -5,13 +5,16 @@
 // minden mást a mentésből vesz át; utána újratölti az oldalt. A régi „Adat export (teszthez)” fájlt is elfogadja.
 import { loadCandles, saveCandles, getPref, setPref } from "./store.js";
 
+// eszközhöz kötött vagy titkos kulcsok: nem kerülnek mentésbe, és visszatöltéskor sem íródnak felül (felhő-azonosító, API-kulcs)
+const PRIVATE = /^szezso\.(cloud|okx|secret|apikey)\./;
+
 const OF_IDS = ["HYPE-USD_UM_XPERP-310523", "HYPE-USDT-SWAP", "BTC-USD_UM_XPERP-310404"];
 
-export async function makeBackup() {
+export async function makeBackup({ of: withOf = true } = {}) {
   const ls = {};
-  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith("szezso.")) ls[k] = localStorage.getItem(k); }
+  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith("szezso.") && !PRIVATE.test(k)) ls[k] = localStorage.getItem(k); }
   if (globalThis.szezsoFlow) globalThis.szezsoFlow.flush();
-  const of = {}; for (const id of OF_IDS) { const a = await loadCandles("OF:" + id, "5m"); if (a && a.length) of[id] = a; }
+  const of = {}; if (withOf) for (const id of OF_IDS) { const a = await loadCandles("OF:" + id, "5m"); if (a && a.length) of[id] = a; }
   return { app: "szezso", kind: "backup", v: 1, exported: new Date().toISOString(), device: navigator.userAgent, ls, orderflow: of };
 }
 
@@ -21,6 +24,13 @@ function save(out, name) {
   a.download = `${name}-${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}_${z(d.getHours())}-${z(d.getMinutes())}.json`;
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
 }
+// az order flow egy napja (UTC nap kezdete ms) – a felhőszinkron naponként külön fájlba tölti
+export async function orderflowDay(day0) {
+  if (globalThis.szezsoFlow) globalThis.szezsoFlow.flush();
+  const of = {}; for (const id of OF_IDS) { const a = (await loadCandles("OF:" + id, "5m")) || [], d = a.filter(x => x.t >= day0 && x.t < day0 + 86400000); if (d.length) of[id] = d; }
+  return of;
+}
+export async function orderflowFirst() { let m = Infinity; for (const id of OF_IDS) { const a = await loadCandles("OF:" + id, "5m"); if (a && a.length) m = Math.min(m, a[0].t); } return m; }
 export async function downloadBackup() { save(await makeBackup(), "szezso-mentes"); setPref("backup.last", Date.now()); }
 
 const mergeById = (a, b) => { const m = new Map((a || []).map(x => [x.id, x])); for (const x of b || []) if (!m.has(x.id)) m.set(x.id, x); return [...m.values()]; };
@@ -31,6 +41,7 @@ export async function restore(j) {
   const sum = { rajz: 0, beallitas: 0, orderflow: 0 };
   if (j && j.kind === "backup" && j.ls) {
     for (const [k, v] of Object.entries(j.ls)) {
+      if (PRIVATE.test(k)) continue;
       if (k.startsWith("szezso.draw.") && k !== "szezso.draw.fin") {
         let cur = []; try { cur = JSON.parse(localStorage.getItem(k) || "[]"); } catch {}
         let inc = []; try { inc = JSON.parse(v); } catch {}

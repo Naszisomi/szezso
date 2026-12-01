@@ -3,6 +3,7 @@
 import { ACC_NAMES } from "./grid.js";
 import { getPref, setPref } from "./store.js";
 import { downloadBackup, restore } from "./backup.js";
+import { cloudState, signIn, signOut, syncNow, loadFromCloud, dismissOffer, onCloud } from "./cloud.js";
 import { DEFAULT_BAL, ALL_ACC, SWAN, RULES, RISK_DEF } from "./plans.js";
 import { updateJournal, journalView, loadJournal } from "./journal.js";
 import { mexcFutures, mexcSpot, binanceFutures, kucoinSpot, bitgetSpot, hyperliquidPerp } from "./hl.js";
@@ -69,6 +70,7 @@ export function renderPaper(el, plans, key, rerender) {
   const mg = t => t.iso && t.margin ? t.margin : t.avg * t.open / 10;      // izolált: a lekötött (kiegészített) margin
   const margin = open.reduce((s, t) => s + mg(t), 0);
   const o = [];
+  o.push(cloudBar());
   o.push(`<p style="float:right"><button data-backup="1" title="Minden beállítás, rajz, napló és az order flow felvétel ezen az eszközön – ezzel egy másik eszközre vagy törlés után visszatölthető">⇩ Teljes mentés</button> <label style="display:inline-block;border:1px solid #ccc;border-radius:6px;padding:4px 10px;cursor:pointer" title="Teljes mentés vagy Adat export fájl visszatöltése: a rajzok és az order flow összefésülődik a meglévőkkel, a többi beállítás a fájlból jön">⇧ Visszatöltés<input type="file" accept=".json,application/json" data-restore="1" style="display:none"></label> <button data-export="1">⇩ Export (elemzéshez)</button> <button data-export-data="1" title="A gyertyák, tervek és beállítások – ezzel a valódi napokon tesztelhetők a szabályok">⇩ Adat export (teszthez)</button> <button data-export-long="1" title="A HYPE 5m/15m/1h/4h/napi gyertyái a HYPE indulásáig (2024. 11. 29.) visszamenőleg: OKX X-Perp, előtte OKX HYPE-USDT spot, előtte MEXC (futures, majd spot), utána Binance futures, KuCoin spot, Bitget spot és Hyperliquid (ahol a korábbi forrás nem ér vissza); mellé a BTC (OKX BTC-USDT-SWAP) ugyanettől a naptól. Két fájlba menti (régebbi rész + utolsó 365 nap). 10–20 percig is tarthat. A tárolóhoz és a naplóhoz nem nyúl.">${longStatus || "⇩ Hosszú adat export (HYPE + BTC, teljes előzmény)"}</button></p>`);
   o.push(`<h2>Papírkereskedés – HYPE</h2>`);
   if (globalThis.szezsoFlow) { const fl = globalThis.szezsoFlow.summary();
@@ -185,6 +187,7 @@ export function renderPaper(el, plans, key, rerender) {
     o.push(`<p><button data-save="1">Mentés</button></p>`);
   }
   el.innerHTML = o.join("");
+  bindCloud(el, rerender);
   bindViews(el, rerender);
   el.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { mode = b.dataset.mode; rerender(); });
   el.querySelectorAll("[data-acc]").forEach(b => b.onclick = () => { acc = b.dataset.acc; rerender(); });
@@ -380,3 +383,31 @@ function download(out, name) {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
 }
 
+
+// ——— felhőszinkron (Google Drive) sáv ———
+let cloudSub = null;
+function cloudBar() {
+  const c = cloudState(), t = x => fmtT.format(x);
+  let h = `<div style="clear:both;border:1px solid #c9d7ee;background:#f3f7fd;border-radius:8px;padding:6px 10px;margin:4px 0 8px">☁ <b>Felhő (Google Drive)</b>: `;
+  if (!c.on && !c.signedIn) h += `kikapcsolva. <button data-cl-in="1">☁ Belépés Google-fiókkal</button> <span class="muted">– a mentés a Drive-od „szezso” mappájába kerül (7 napi mentés + order flow); a rendszer csak a saját fájljait látja.</span>`;
+  else if (!c.signedIn) h += `${c.email ? esc(c.email) + " · " : ""}belépés szükséges. <button data-cl-in="1">☁ Belépés</button> <span class="muted">${c.last ? "Utolsó feltöltés: " + t(c.last) : ""}</span>`;
+  else h += `${esc(c.email)} · ${c.busy ? "szinkron…" : esc(c.msg || "")} <button data-cl-sync="1" ${c.busy ? "disabled" : ""}>Szinkron most</button> <button data-cl-out="1">Kilépés</button>`;
+  if (c.err) h += `<br><span class="down">${esc(c.err)}</span>`;
+  if (c.offer) h += `<br><b>A felhőben frissebb mentés van egy másik eszközről</b> (${esc(c.offer.devName || "eszköz")}, ${t(c.offer.t)}). <button data-cl-load="${esc(c.offer.id)}">Betöltés (összefésül)</button> <button data-cl-skip="1">Most nem</button>`;
+  if (c.signedIn && c.files && c.files.length) h += `<details style="margin-top:4px"><summary class="muted">Mentések a felhőben (${c.files.length})</summary>${c.files.map(f => `<div>${esc(f.day)} · ${esc(f.devName || "")} · ${t(f.t)} · ${Math.round((+f.size || 0) / 1024)} kB <button data-cl-load="${esc(f.id)}">betöltés</button></div>`).join("")}</details>`;
+  return h + `</div>`;
+}
+function bindCloud(el, rerender) {
+  if (!cloudSub) cloudSub = onCloud(() => { try { rerender(); } catch {} });
+  const q = s => el.querySelector(s);
+  const bi = q("[data-cl-in]"); if (bi) bi.onclick = () => signIn().catch(() => {});
+  const bs = q("[data-cl-sync]"); if (bs) bs.onclick = () => syncNow(true);
+  const bo = q("[data-cl-out]"); if (bo) bo.onclick = () => { if (confirm("Kilépsz a Google-fiókból? A felhőszinkron kikapcsol (a felhőben lévő mentések megmaradnak).")) signOut(); };
+  const bk = q("[data-cl-skip]"); if (bk) bk.onclick = () => dismissOffer();
+  el.querySelectorAll("[data-cl-load]").forEach(b => b.onclick = async () => {
+    if (!confirm("Betöltöd ezt a felhőmentést? A rajzok és az order flow összefésülődik a meglévőkkel, a többi beállítás (napló, tervek, egyenlegek) a mentésből jön. Utána az oldal újratölt.")) return;
+    b.disabled = true; b.textContent = "betöltés…";
+    try { const sum = await loadFromCloud(b.dataset.clLoad); alert(`Betöltve: ${sum.rajz} új rajz, ${sum.beallitas} beállítás/napló, ${sum.orderflow} új order flow gyertya. Az oldal most újratölt.`); location.reload(); }
+    catch (e) { alert("A betöltés nem sikerült: " + e.message); b.disabled = false; b.textContent = "betöltés"; }
+  });
+}
