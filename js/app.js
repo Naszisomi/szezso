@@ -77,7 +77,7 @@ const engine = (() => {
         if (msg.tail) for (const b of msg.tail) { const l = s0.bars[s0.bars.length - 1]; if (l && l.t === b.t) s0.bars[s0.bars.length - 1] = b; else if (!l || b.t > l.t) s0.bars.push(b); }
         if (msg.daily !== undefined) s0.daily = msg.daily;
         st.set(msg.id, s0);
-        const r = runEngine({ bars: s0.bars, barSec: msg.barSec, daily: s0.daily, layers: msg.layers, tick: msg.tick, plan: msg.plan, minGap: msg.minGap });
+        const r = runEngine({ bars: s0.bars, barSec: msg.barSec, daily: s0.daily, layers: msg.layers, tick: msg.tick, plan: msg.plan, minGap: msg.minGap, gannUser: msg.gannUser });
         const codes = new Uint8Array(r.barColors ? s0.bars.length : 0);
         if (r.barColors) r.barColors.forEach((c, i) => { codes[i] = c === "#FFEB3B" ? 1 : c === "#9C27B0" ? 2 : 0; });
         cb({ id: msg.id, seq: msg.seq, items: r.items, plans: r.ctx && r.ctx.plans, info: msg.info ? ctxInfo(r.ctx, s0.bars) : null, codes, hasColors: !!r.barColors, t0: s0.bars.length ? s0.bars[0].t : 0 });
@@ -233,7 +233,7 @@ class DataSet {
   compute() {
     if (this.busy) { this.pending = true; return; }
     this.busy = true; this.pending = false;
-    const msg = { id: this.wid, seq: ++this.seq, barSec: BARS[this.tf].sec, layers: { ...layers }, tick: this.inst.tick };
+    const msg = { id: this.wid, seq: ++this.seq, barSec: BARS[this.tf].sec, layers: { ...layers }, tick: this.inst.tick, gannUser: getPref("gann.user", []) };
     const b = this.bars, first = b.length ? b[0].t : 0;
     if (this.sentFirst === first && b.length >= this.sentLen && b.length - this.sentLen <= 2) msg.tail = b.slice(Math.max(0, this.sentLen - 1));
     else msg.bars = b;

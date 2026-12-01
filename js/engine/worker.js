@@ -19,7 +19,7 @@ self.onmessage = e => {
   state.set(m.id, s);
   let items = [], codes = new Uint8Array(0), plans = null, info = null;
   try {
-    const r = runEngine({ bars: s.bars, barSec: m.barSec, daily: s.daily, layers: m.layers, tick: m.tick, plan: m.plan, minGap: m.minGap });
+    const r = runEngine({ bars: s.bars, barSec: m.barSec, daily: s.daily, layers: m.layers, tick: m.tick, plan: m.plan, minGap: m.minGap, gannUser: m.gannUser });
     items = m.plan ? [] : r.items;
     if (m.plan) plans = r.ctx && r.ctx.plans;
     if (m.info) { info = ctxInfo(r.ctx, s.bars); items = []; }

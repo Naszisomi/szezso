@@ -3,6 +3,7 @@
 import { arrowPlans } from "./drawings.js";
 import { riskPerUnit } from "./grid.js";
 import { SWAN, DEFAULT_BAL } from "./plans.js";
+import { getPref, setPref } from "./store.js";
 const fmtT = new Intl.DateTimeFormat("hu-HU", { timeZone: "Europe/Budapest", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const fmtD = new Intl.DateTimeFormat("hu-HU", { timeZone: "Europe/Budapest", month: "short", day: "numeric" });
 const STATE = { "vár": "vár", "aktív": "aktív", "részben": "részben zárva", "védett": "pozitív stoppal", "lezárva": "lezárva", "lejárt": "lejárt" };
@@ -18,6 +19,7 @@ export function biasText(info, f) {
 }
 
 export function renderData(el, key, inst, plans) {
+  if (typeof document !== "undefined" && document.activeElement && el.contains(document.activeElement) && /^gann/.test(document.activeElement.id)) return;   // gépelés közben ne rajzolja újra
   const d = plans.data.get(key), info = d && d.info, hist = plans.history(key), sim = plans.sim(key);
   const dec = String(inst.tick).includes(".") ? String(inst.tick).split(".")[1].length : 0;
   const f = x => x == null || !isFinite(x) ? "–" : (+x).toFixed(dec);
@@ -94,14 +96,27 @@ export function renderData(el, key, inst, plans) {
     rows.push(["NY reversal jel (15m)", nr ? `<b class="${nr.dir > 0 ? "up" : "dn"}">${nr.dir > 0 ? "bull" : "bear"}</b> · ${fmtT.format(nr.t)} · kisöpört egyezésvonal ${f(nr.line)} (${esc(nr.codes.join("·"))}) · volumen ${nr.vol.toFixed(1)}×${nr.div ? " · volumen-divergencia megerősíti" : ""}` : "ma még nincs"]);
     if (info.voldiv && info.voldiv[0]) rows.push(["Volumen-divergencia (utolsó)", `${info.voldiv[0].bear ? "bear" : "bull"}${info.voldiv[0].t ? " · " + fmtT.format(info.voldiv[0].t) : ""}`]);
     if (rows.length) out.push(`<h3>Indikátorok</h3><table>${rows.map(([a, b]) => `<tr><th>${a}</th><td>${b}</td></tr>`).join("")}</table>`);
-    const g = [];
+    const g = [], gn = info.gannNow;
     if (info.gannYear) g.push(`<li><b>Év:</b> ${esc(info.gannYear)}</li>`);
-    if (info.gannNow && info.gannNow.why && info.gannNow.why.length) g.push(`<li><b>Most:</b> ${info.gannNow.why.map(esc).join("; ")}</li>`);
-    for (const e of info.gann || []) g.push(`<li>${esc(fmtD.format(e.t1))}–${esc(fmtD.format(e.t2))}: ${esc(e.text)}</li>`);
-    if (g.length) out.push(`<h3>Gann-naptár</h3><ul>${g.join("")}</ul>`);
+    if (gn) g.push(`<li><b>Most:</b> ${gn.strong ? `<b class="up">erős Gann-ablak</b> (súly ${gn.w})` : `súly ${gn.w}${gn.w ? " – gyenge, nem erős ablak" : ""}`}${gn.why && gn.why.length ? " · " + gn.why.map(esc).join("; ") : ""}</li>`);
+    if (gn && gn.info && gn.info.length) g.push(`<li class="muted"><b>Info:</b> ${gn.info.map(esc).join("; ")}</li>`);
+    const sd = info.gannDays || [], grp = [];
+    for (const d of sd) { const l = grp[grp.length - 1]; if (l && d.t - l.t2 <= 86400000) { l.t2 = d.t; l.w = Math.max(l.w, d.w); for (const x of d.why) l.why.add(x); } else grp.push({ t1: d.t, t2: d.t, w: d.w, why: new Set(d.why) }); }
+    if (grp.length) g.push(`<li><b>Erős Gann-ablakok (60 nap):</b><ul>${grp.slice(0, 8).map(x => `<li>${esc(fmtD.format(x.t1))}${x.t2 > x.t1 ? "–" + esc(fmtD.format(x.t2)) : ""} · súly ${x.w}: ${[...x.why].map(esc).join("; ")}</li>`).join("")}</ul></li>`);
+    else g.push(`<li class="muted">A következő 60 napban nincs erős Gann-ablak.</li>`);
+    if (info.gannInfo && info.gannInfo.length) g.push(`<li class="muted"><b>Hold / Merkúr (csak információ):</b> ${info.gannInfo.map(e => `${esc(fmtD.format(e.t1))}: ${esc(e.text.replace(" – csak információ", ""))}`).join("; ")}</li>`);
+    out.push(`<h3>Gann-naptár</h3><ul>${g.join("")}</ul><p class="muted">Erős ablak = több Gann-vetítés egybeesése (súly ≥ 4): a nagy csúcsoktól/aljaktól számolt 90/180/270/360 nap (3), 120/144/240 (2), 30/45/60 (1), a hónap 2-a ±1 nap (2), évforduló és saját dátum (2), szezonális dátum (1). Csak az erős ablak számít IDŐ-tényezőnek az egyezésben. Mérés: a HYPE nagy fordulóinak 42 %-a esett erős ablakba (a napok 24 %-a erős), a BTC-n nem jött ki hatás.</p>` +
+      `<p><b>Saját Gann-dátumok:</b> ${(getPref("gann.user", [])).map((u, i) => `<span class="chip">${esc(u.d)} ±${u.tol ?? 2}${u.note ? " " + esc(u.note) : ""} <button data-gdel="${i}">✕</button></span>`).join(" ") || "<span class='muted'>nincs</span>"}<br>` +
+      `<input type="date" id="gannD"> ± <input type="number" id="gannT" value="2" min="0" max="5" style="width:3em"> nap <input id="gannN" placeholder="megjegyzés" style="width:9em"> <button id="gannAdd">Hozzáad</button></p>`);
   }
   out.push(`<p class="muted">Gazdasági naptár (FOMC stb.): egy későbbi lépésben kerül ide.</p>`);
   el.innerHTML = out.join("");
+  // saját Gann-dátumok: a motor a következő számolásnál (élő adatnál pár másodpercen belül) már figyelembe veszi
+  const add = el.querySelector("#gannAdd");
+  if (add) add.onclick = () => { const d0 = el.querySelector("#gannD").value; if (!d0) return;
+    const list = getPref("gann.user", []); list.push({ d: d0, tol: Math.max(0, Math.min(5, +el.querySelector("#gannT").value || 0)), note: el.querySelector("#gannN").value.trim() });
+    setPref("gann.user", list.sort((a, b) => a.d < b.d ? -1 : 1)); add.textContent = "Hozzáadva ✓ (a következő számolásnál él)"; };
+  for (const b of el.querySelectorAll("[data-gdel]")) b.onclick = () => { const list = getPref("gann.user", []); list.splice(+b.dataset.gdel, 1); setPref("gann.user", list); b.parentElement.remove(); };
 }
 
 function planTable(r, f, full, sim) {

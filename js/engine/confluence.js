@@ -57,7 +57,7 @@ export function confluence(bars, ctx, milanaItems, cfg = CF_DEFAULTS) {
   if (!N) return { lines: [], forecast: [] };
   const close = bars[N - 1].c, tol = close * cfg.tolPct / 100;
   const { P, R } = collectFactors(bars, ctx, milanaItems);
-  const a = ctx.atr14 ? ctx.atr14[N - 1] : 0, timeNow = ctx.gannNow && ctx.gannNow.w > 0;
+  const a = ctx.atr14 ? ctx.atr14[N - 1] : 0, timeNow = ctx.gannNow && (ctx.gannNow.strong ?? ctx.gannNow.w > 0);   // v2: csak az erős Gann-ablak (több vetítés egybeesése) IDŐ
   const cand = P.map(x => x.p);
   for (const r of R) cand.push(r.t, r.b, (r.t + r.b) / 2);
   const hits = [];

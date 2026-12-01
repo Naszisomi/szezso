@@ -8,7 +8,7 @@ import { atr, computeGaps, gapLayer, crtColors } from "./gaps.js";
 import { volumeProfile, vpArrowLayer } from "./vp.js";
 import { orderBlocks, liquidity, volumaticFvg, htfLevels } from "./struct.js";
 import { oscillators } from "./osc.js";
-import { gannEvents, gannTimeScore, GANN_YEARS } from "./gann.js";
+import { gannEvents, gannTimeScore, gannDays, GANN_YEARS } from "./gann.js";
 import { autoFib, gann, fibLayer } from "./fib.js";
 import { supertrend } from "./st.js";
 import { allPatterns } from "./patterns.js";
@@ -46,7 +46,7 @@ export const LAYERS = [
 ];
 
 // input: { bars, barSec, daily, layers:{kz:true,...} } -> { items, ctx, barColors }
-export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap }) {
+export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gannUser }) {
   const items = [];
   if (!bars.length) return { items, ctx: null };
   const ny = nyClock(bars);
@@ -58,7 +58,7 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap }) {
     ob: orderBlocks(bars), liq: liquidity(bars), vfvg: volumaticFvg(bars), htf: htfLevels(bars, barSec, daily),
     osc: oscillators(bars, daily) };
   const now = bars[bars.length - 1].t;
-  ctx.gann = gannEvents(daily, now - 30 * 86400000, now + 120 * 86400000);
+  ctx.gann = gannEvents(daily, now - 30 * 86400000, now + 120 * 86400000, 2, gannUser || []);
   ctx.gannNow = gannTimeScore(ctx.gann, now);
   ctx.gannYear = GANN_YEARS[new Date(now).getUTCFullYear()] || null;
   ctx.fib = autoFib(bars);
@@ -151,7 +151,9 @@ export function ctxInfo(ctx, bars) {
     osc: { rsi: o.rsi, rsiState: o.rsiState, k: o.k, d: o.d, j: o.j, ema: o.ema },
     wy: ctx.wy, pd: ctx.pd && ctx.pd.sr,
     gannNow: ctx.gannNow, gannYear: ctx.gannYear,
-    gann: (ctx.gann || []).filter(e => e.t2 >= now).slice(0, 6),
+    gann: (ctx.gann || []).filter(e => e.t2 >= now && e.weight > 0).slice(0, 8),
+    gannDays: ctx.gann ? gannDays(ctx.gann, now, 60).filter(d => d.strong) : [],
+    gannInfo: (ctx.gann || []).filter(e => e.t2 >= now && e.weight === 0).slice(0, 6),
     voldiv: (ctx.voldiv || []).slice(-1).map(v => ({ bear: v.bear, t: bars[v.b] ? bars[v.b].t : null })),
     cf: ((ctx.cf && ctx.cf.all) || []).map(g => ({ p: g.p, n: g.n, codes: g.codes })),
     nyrev: nyReversal(ctx, bars),

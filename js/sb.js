@@ -110,6 +110,7 @@ export function simulateSB(bars, cfg) {
   };                    // az aktuális gyertya ideje (a nyílhegy-célokhoz)
   // v4.2: RSI-KDJ + alakzat körök az SB-rács számláin (15m RSI < 30 és J < 15 + egyirányú 1h chartminta; short fordítva)
   const RK = V.rsiK ?? cfg.rsiK, VDB = V.vdBoost ?? cfg.vdBoost ?? 1;
+  const MINF = V.minFrac ?? cfg.minFrac ?? 0;   // ennél kisebb (a normál méret arányában) kör nem nyílik
   // a cél: a legközelebbi szint az átlagártól ≥ 0,3 $-ra (vastag vonal, ablak-nyitás/FVG, előző napi csúcs/alj, rajzolt vonal, nyílhegy)
   const rkTp = (d, avg, lines, t) => {
     const c = lines.filter(g => g.n >= 5).map(g => ({ p: g.p, why: `EGYEZÉS ${g.n}` }));
@@ -509,9 +510,11 @@ export function simulateSB(bars, cfg) {
         if (cfg.safeAcc && cfg.bigAt && cfg.bigAt(b.t, dir) && liveSub(cfg.safeAcc, dir) < 1) { sub = cfg.safeAcc; safe = true; }
         else for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < 2) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } }
         if (!sub) { if (!act.fullLog) { act.fullLog = true; act.log.push(`${side(dir)}: minden SB-rács számla foglalt – nincs új kör`); } continue; }
-        if (safe) { legs2 = obLegs(b.t, dir, e); unit = safeUnit(legs2, sub); if (V.safeCrash) unit = Math.floor(Math.min(unit, crashCapUnit(sub, dir, legs2, e, base(sub, b.t) + (realSub[sub] || 0))) * 10) / 10; L2 = null; }
-        else { const eq2 = base(sub, b.t) + (realSub[sub] || 0), wc2 = legs.reduce((x, l) => x + l.units * dir * (l.p - (legs[3].p - dir * 3)), 0); unit = Math.floor(Math.min((RISK ?? 0.25) * eq2 / Math.abs(wc2), crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10; }
+        let uFull;
+        if (safe) { legs2 = obLegs(b.t, dir, e); unit = uFull = safeUnit(legs2, sub); if (V.safeCrash) unit = Math.floor(Math.min(unit, crashCapUnit(sub, dir, legs2, e, base(sub, b.t) + (realSub[sub] || 0))) * 10) / 10; L2 = null; }
+        else { const eq2 = base(sub, b.t) + (realSub[sub] || 0), wc2 = legs.reduce((x, l) => x + l.units * dir * (l.p - (legs[3].p - dir * 3)), 0); uFull = (RISK ?? 0.25) * eq2 / Math.abs(wc2); unit = Math.floor(Math.min(uFull, crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10; }
         if (unit <= 0) continue;
+        if (unit < MINF * uFull) { if (!act.tinyLog) { act.tinyLog = true; act.log.push(`${side(dir)}: a ${sub} számlán az összeomlás-próba miatt csak ${f3(unit)} HYPE férne el (a normál méret ${Math.round(100 * unit / uFull)} %-a) – ilyen apró kör nem nyílik`); } continue; }
       }
       const t = { id: ++id, acc: "SB", sub, safe, dir, legs: legs2, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: act.t, window: safe ? "Biztos: SB nagy mozgás után" : WNAME[act.idx],
         wkey: act.key, fvg: act.fvg, target: TARGET[act.idx], L: L2, atr: atr[i], fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [] };
@@ -539,7 +542,7 @@ export function simulateSB(bars, cfg) {
       const worst = legs[3].p - dir * 4, wl = legs.reduce((x, l) => x + l.units * dir * (l.p - worst), 0);
       const eq2 = base(sub, T) + (realSub[sub] || 0), vd = cfg.vdAt ? cfg.vdAt(T) : 0, boost = vd === dir ? VDB : 1;
       const cap = 10 * eq2 / legs.reduce((x, l) => x + l.units * l.p, 0);          // teljes kitöltésnél se legyen több 10× áttétnél
-      const unit = Math.floor(Math.min((RISK ?? 0.25) * eq2 / wl * boost, cap, crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10; if (!(unit > 0)) continue;
+      const uFull = Math.min((RISK ?? 0.25) * eq2 / wl * boost, cap), unit = Math.floor(Math.min(uFull, crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10; if (!(unit > 0) || unit < MINF * uFull) continue;
       const t = { id: ++id, acc: "SB", sub, rk: true, dir, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: "RSI-KDJ + alakzat",
         wkey: "rk" + T + dir, fvg: null, target: null, L: null, atr: at15[k], fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true,
         why: `15m RSI ${Math.round(r15[k])}, J ${Math.round(J15[k])}, 1h chartminta${boost > 1 ? `, egyirányú volumendivergencia → ×${VDB} méret` : ""}` };

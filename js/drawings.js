@@ -10,8 +10,28 @@ export const COLORS = ["#2962FF", "#F23645", "#089981", "#FF9800", "#9C27B0", "#
 const TOOLS = [
   ["select", "✋", "Kijelölés / húzás"], ["trend", "╱", "Trendvonal"], ["hline", "―", "Vízszintes vonal"], ["ray", "⟶", "Vízszintes sugár"],
   ["rect", "▭", "Téglalap"], ["arrow", "↗", "Nyíl"], ["path", "⟋⟍", "Törött vonal nyíllal"],
+  ["brush", "✎", "Szabadkézi rajz (húzd az ujjad)"], ["channel", "⫽", "Párhuzamos csatorna (3 pont: vonal két vége, majd a szélesség)"],
+  ["fib", "Fib", "Fib retracement (2 pont: honnan – hová)"], ["range", "↕", "Árkülönbség-mérő (2 pont)"],
+  ["long", "L▲", "Long pozíció (3 pont: belépő, stop, cél)"], ["short", "S▼", "Short pozíció (3 pont: belépő, stop, cél)"],
 ];
-const NPTS = { trend: 2, hline: 1, ray: 1, rect: 2, arrow: 2 };
+const NPTS = { trend: 2, hline: 1, ray: 1, rect: 2, arrow: 2, channel: 3, fib: 2, range: 2, long: 3, short: 3 };
+const STEP = { channel: ["a vonal eleje", "a vonal vége", "a csatorna szélessége"], fib: ["honnan (0 %)", "hová (100 %)"], range: ["kezdő ár", "záró ár"],
+  long: ["belépő", "stop", "cél"], short: ["belépő", "stop", "cél"], trend: ["eleje", "vége"], arrow: ["eleje", "hegye"], rect: ["egyik sarok", "másik sarok"] };
+export const FIB_LV = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+const BOXLIKE = new Set(["rect", "range", "long", "short"]);
+// egy (meghosszabbított) egyenes értéke t-ben
+export const lineAt = (a, b, t) => b.t === a.t ? b.p : a.p + (b.p - a.p) * (t - a.t) / (b.t - a.t);
+// a pozíció-doboz kimenetele a rajzolás után: melyik ért előbb – cél vagy stop
+export function posOutcome(d, bars) {
+  const [e, sl, tp] = d.pts, dir = d.type === "long" ? 1 : -1, from = Math.max(e.t, d.at || 0);
+  if (!bars) return null;
+  let inT = null;
+  for (const b of bars) { if (b.t + 1 < from || b.done === false) continue;
+    if (inT == null) { if (b.l <= e.p && b.h >= e.p) inT = b.t; else continue; }
+    const hitSl = dir > 0 ? b.l <= sl.p : b.h >= sl.p, hitTp = dir > 0 ? b.h >= tp.p : b.l <= tp.p;
+    if (hitSl) return { k: "sl", t: b.t }; if (hitTp) return { k: "tp", t: b.t }; }
+  return inT == null ? { k: "vár" } : { k: "fut", t: inT };
+}
 const HIT = 24;                      // érintési tűrés (képpont)
 
 let seq = Date.now();
@@ -56,11 +76,43 @@ export function drawItems(key, extra, bars) {
     else if (d.type === "ray") out.push({ type: "hline", p: P[0].p, t1: P[0].t, color: c, width: w, text: fmt(P[0].p) });
     else if (d.type === "rect" && P.length === 2) out.push({ type: "box", t1: P[0].t, p1: P[0].p, t2: P[1].t, p2: P[1].p, border: c, borderWidth: w, bg: c + "22" });
     else if (d.type === "path" && P.length >= 2) out.push({ type: "poly", points: P, color: c, width: w, arrow: true });
-    if (drawState.sel && drawState.sel.id === d.id || d === extra) for (const q of P) out.push({ type: "dot", t: q.t, p: q.p, r: 7, color: c });
+    else if (d.type === "brush" && P.length >= 2) out.push({ type: "poly", points: P, color: c, width: w });
+    else if (d.type === "channel" && P.length >= 2) {
+      const [a0, b0] = P, off = P[2] ? P[2].p - lineAt(a0, b0, P[2].t) : 0;
+      out.push({ type: "line", t1: a0.t, p1: a0.p, t2: b0.t, p2: b0.p, color: c, width: w });
+      if (P[2]) { out.push({ type: "line", t1: a0.t, p1: a0.p + off, t2: b0.t, p2: b0.p + off, color: c, width: w });
+        out.push({ type: "line", t1: a0.t, p1: a0.p + off / 2, t2: b0.t, p2: b0.p + off / 2, color: c, width: 1, style: "dashed" });
+        out.push({ type: "poly", points: [a0, b0, { t: b0.t, p: b0.p + off }, { t: a0.t, p: a0.p + off }, a0], color: c + "00", width: 0, fill: c + "14" }); }
+    }
+    else if (d.type === "fib" && P.length === 2) {
+      const [a0, b0] = P, t1 = Math.min(a0.t, b0.t);
+      for (const lv of FIB_LV) { const p = b0.p + (a0.p - b0.p) * lv;
+        out.push({ type: "hline", p, t1, color: c, width: lv === 0.5 || lv === 0.618 ? 2 : 1, style: lv === 0 || lv === 1 ? undefined : "dashed", text: `${lv} (${fmt(p)})` }); }
+      out.push({ type: "line", t1: a0.t, p1: a0.p, t2: b0.t, p2: b0.p, color: c, width: 1, style: "dotted" });
+    }
+    else if (d.type === "range" && P.length === 2) {
+      const [a0, b0] = P, dp = b0.p - a0.p, t2 = Math.max(b0.t, a0.t + span(bars, 8));
+      out.push({ type: "box", t1: a0.t, p1: a0.p, t2, p2: b0.p, border: c, borderWidth: 1, bg: (dp >= 0 ? "#089981" : "#F23645") + "22" });
+      out.push({ type: "label", t: (a0.t + t2) / 2, p: b0.p, text: `${dp >= 0 ? "+" : ""}${fmt(dp)} (${dp >= 0 ? "+" : ""}${(100 * dp / a0.p).toFixed(2)} %)`, color: "#fff", bg: dp >= 0 ? "#089981" : "#F23645", align: "center", vAlign: dp >= 0 ? "above" : "below" });
+    }
+    else if ((d.type === "long" || d.type === "short") && P.length >= 2) {
+      const [e, sl] = P, tp = P[2] || null, dir = d.type === "long" ? 1 : -1, t2 = Math.max(...P.map(q => q.t), e.t + span(bars, 20));
+      out.push({ type: "box", t1: e.t, p1: e.p, t2, p2: sl.p, border: "#F23645", borderWidth: 1, bg: "#F2364528" });
+      if (tp) { out.push({ type: "box", t1: e.t, p1: e.p, t2, p2: tp.p, border: "#089981", borderWidth: 1, bg: "#08998128" });
+        const risk = Math.abs(e.p - sl.p), rew = dir * (tp.p - e.p), o = P.length === 3 && d !== extra ? posOutcome(d, bars) : null;
+        const st = !o ? "" : o.k === "tp" ? " · ✔ cél teljesült" : o.k === "sl" ? " · ✖ stop" : o.k === "fut" ? " · fut" : " · belépőre vár";
+        out.push({ type: "label", t: e.t, p: tp.p, text: `${d.type === "long" ? "LONG" : "SHORT"} cél ${fmt(tp.p)} (${rew >= 0 ? "+" : ""}${fmt(rew)} · ${(100 * rew / e.p).toFixed(2)} %) · R:R ${risk ? (rew / risk).toFixed(2) : "–"}${st}`, color: "#fff", bg: "#089981", align: "left", vAlign: dir > 0 ? "above" : "below" });
+        out.push({ type: "label", t: e.t, p: sl.p, text: `stop ${fmt(sl.p)} (−${fmt(risk)} · ${(100 * risk / e.p).toFixed(2)} %)`, color: "#fff", bg: "#F23645", align: "left", vAlign: dir > 0 ? "below" : "above" }); }
+      out.push({ type: "line", t1: e.t, p1: e.p, t2, p2: e.p, color: "#787B86", width: 1 });
+    }
+    if ((drawState.sel && drawState.sel.id === d.id || d === extra) && d.type !== "brush") for (const q of P) out.push({ type: "dot", t: q.t, p: q.p, r: 7, color: c });
+    else if (drawState.sel && drawState.sel.id === d.id) for (const q of [P[0], P[P.length - 1]]) out.push({ type: "dot", t: q.t, p: q.p, r: 6, color: c });
   }
   return out;
 }
 const fmt = p => String(+(+p).toPrecision(6));
+// n gyertyányi időtáv (a dobozok minimális szélessége); gyertyák nélkül 6 óra
+const span = (bars, n) => bars && bars.length > 2 ? n * (bars[bars.length - 1].t - bars[bars.length - 2].t) : 6 * 3600000;
 
 // rajzoló vezérlő egy chart-panelhez
 export class DrawController {
@@ -114,7 +166,7 @@ export class DrawController {
     const list = loadDrawings(this.p.key);
     for (let k = list.length - 1; k >= 0; k--) {
       const d = list[k];
-      for (let i = 0; i < d.pts.length; i++) {
+      for (let i = 0; i < d.pts.length && d.type !== "brush"; i++) {
         const px = d.type === "hline" ? x : this.sx(d.pts[i].t), py = this.sy(d.pts[i].p);
         if (px != null && py != null && Math.hypot(px - x, py - y) <= HIT) return { d, i };
       }
@@ -127,9 +179,18 @@ export class DrawController {
     if (P.some(q => q[0] == null || q[1] == null)) return false;
     if (d.type === "hline") return Math.abs(P[0][1] - y) <= HIT;
     if (d.type === "ray") return Math.abs(P[0][1] - y) <= HIT && x >= P[0][0] - HIT;
-    if (d.type === "rect") {
-      const l = Math.min(P[0][0], P[1][0]), r = Math.max(P[0][0], P[1][0]), t = Math.min(P[0][1], P[1][1]), b = Math.max(P[0][1], P[1][1]);
+    if (BOXLIKE.has(d.type)) {
+      const xs = P.map(q => q[0]), ys = P.map(q => q[1]), l = Math.min(...xs), r = Math.max(...xs, l + 40), t = Math.min(...ys), b = Math.max(...ys);
       return x >= l - HIT && x <= r + HIT && y >= t - HIT && y <= b + HIT;
+    }
+    if (d.type === "fib" && P.length === 2) {
+      const l = Math.min(P[0][0], P[1][0]);
+      return x >= l - HIT && FIB_LV.some(lv => Math.abs(this.sy(d.pts[1].p + (d.pts[0].p - d.pts[1].p) * lv) - y) <= HIT);
+    }
+    if (d.type === "channel" && P.length === 3) {
+      const off = d.pts[2].p - lineAt(d.pts[0], d.pts[1], d.pts[2].t), Q = d.pts.slice(0, 2).map(q => [this.sx(q.t), this.sy(q.p + off)]);
+      if (segDist(x, y, P[0], P[1]) <= HIT || segDist(x, y, Q[0], Q[1]) <= HIT) return true;
+      return false;
     }
     for (let i = 1; i < P.length; i++) if (segDist(x, y, P[i - 1], P[i]) <= HIT) return true;
     return false;
@@ -158,6 +219,15 @@ export class DrawController {
       this.lockChart(true); drawState.changed();
       return;
     }
+    // szabadkézi rajz: az ujj alatt rajzol (nincs célkereszt, nincs mágnes)
+    if (tool === "brush") {
+      e.stopPropagation(); e.preventDefault(); this.lockChart(true);
+      const m = drawState.magnet; drawState.magnet = false; const q = this.toTP(e); drawState.magnet = m;
+      if (!q) return;
+      this.brush = { x: q.x, y: q.y };
+      this.draft = { id: "d" + (++seq), type: "brush", color: drawState.color, width: drawState.width, pts: [{ t: q.t, p: q.p }], at: Date.now() };
+      this.refresh(); return;
+    }
     // rajzolás: a célkereszt mozgatása / koppintás
     e.stopPropagation(); e.preventDefault();
     this.lockChart(true);
@@ -167,6 +237,12 @@ export class DrawController {
     this.showCross();
   }
   move(e) {
+    if (this.brush && this.draft) {
+      e.stopPropagation(); e.preventDefault();
+      const m = drawState.magnet; drawState.magnet = false; const q = this.toTP(e); drawState.magnet = m;
+      if (q && Math.hypot(q.x - this.brush.x, q.y - this.brush.y) >= 3) { this.brush = { x: q.x, y: q.y }; this.draft.pts.push({ t: q.t, p: q.p }); this.refresh(); }
+      return;
+    }
     if (this.touch) {
       e.stopPropagation(); e.preventDefault();
       const dx = e.clientX - this.touch.fx, dy = e.clientY - this.touch.fy;
@@ -193,6 +269,7 @@ export class DrawController {
     this.drag = null; this.lockChart(false); drawState.changed();
   }
   up(e) {
+    if (this.brush) { this.brush = null; e.stopPropagation(); if (this.draft && this.draft.pts.length >= 2) { const d = this.draft; d.pts = thin(d.pts); this.finish(); } else this.cancel(); return; }
     if (this.drag) { this.drag = null; this.lockChart(false); e.stopPropagation(); return; }
     if (!this.touch) return;
     e.stopPropagation(); e.preventDefault();
@@ -216,7 +293,7 @@ export class DrawController {
       if (P.length >= 3 && prev && prev.t === pt.t && Math.abs(prev.p - pt.p) <= Math.abs(pt.p) * 0.0008) { this.finish(); return; }
       P[P.length - 1] = pt; P.push({ ...pt });
     }
-    else { this.draft.pts[1] = pt; this.finish(); return; }
+    else { const P = this.draft.pts; P[P.length - 1] = pt; if (P.length >= (NPTS[tool] || 2)) { this.finish(); return; } P.push({ ...pt }); }
     this.showCross();
   }
   // célkereszt (és a vázlat utolsó pontja) kirajzolása
@@ -228,9 +305,11 @@ export class DrawController {
       { type: "vline", t: q.t, color: "#555", width: 1, style: "dashed" },
       { type: "dot", t: q.t, p: q.p, r: 5, color: "#111", fill: "#fff" },
     ] : [];
+    const st = STEP[drawState.tool], n = this.draft ? this.draft.pts.length - 1 : 0;
+    if (q && st && st[n]) this.p.crossItems.push({ type: "label", t: q.t, p: q.p, text: `${n + 1}/${st.length}: ${st[n]} – koppints`, color: "#fff", bg: "#111", align: "left", vAlign: "above" });
     this.refresh();
   }
-  cancel() { this.draft = null; this.cross = null; this.touch = null; this.p.crossItems = []; this.p.drawDraft = null; this.lockChart(false); this.p.drawLayer.refresh(); }
+  cancel() { this.brush = null; this.draft = null; this.cross = null; this.touch = null; this.p.crossItems = []; this.p.drawDraft = null; this.lockChart(false); this.p.drawLayer.refresh(); }
   finish() {
     const d = this.draft;
     this.draft = null; this.cross = null; this.p.crossItems = []; this.p.drawDraft = null; this.lockChart(false);
@@ -244,6 +323,8 @@ export class DrawController {
   refresh() { this.p.drawDraft = this.draft; this.p.drawLayer.refresh(); }
 }
 
+// a szabadkézi vonal ritkítása (legfeljebb ~300 pont, hogy a tárolás kicsi maradjon)
+function thin(P) { if (P.length <= 300) return P; const k = Math.ceil(P.length / 300); return P.filter((q, i) => i % k === 0 || i === P.length - 1); }
 function segDist(x, y, a, b) {
   const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy;
   const t = L ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / L)) : 0;
@@ -284,12 +365,12 @@ export function buildDrawBar(box, controllers) {
   btn("📋 Rajzok", "A rajzok listája (törlés innen is)", s.list, () => { s.list = !s.list; s.changed(); });
   if (s.list) {
     const box2 = document.createElement("div"); box2.className = "drawlist";
-    const NAME = { trend: "trendvonal", hline: "vízsz. vonal", ray: "sugár", rect: "téglalap", arrow: "nyíl", path: "törött vonal" };
+    const NAME = { trend: "trendvonal", hline: "vízsz. vonal", ray: "sugár", rect: "téglalap", arrow: "nyíl", path: "törött vonal", brush: "szabadkézi", channel: "csatorna", fib: "Fib", range: "árkülönbség", long: "long doboz", short: "short doboz" };
     let any = false;
     for (const key of ["HYPE", "BTC", "BNB"]) for (const d of loadDrawings(key)) {
       any = true;
       const row = document.createElement("div"), on = s.sel && s.sel.id === d.id;
-      row.innerHTML = `<span style="color:${d.color}">■</span> ${key} · ${NAME[d.type] || d.type} · ${d.pts.map(q => fmt(q.p)).join(" → ")}`;
+      row.innerHTML = `<span style="color:${d.color}">■</span> ${key} · ${NAME[d.type] || d.type} · ${d.type === "brush" ? d.pts.length + " pont" : d.pts.map(q => fmt(q.p)).join(" → ")}`;
       row.className = on ? "on" : "";
       row.onclick = () => { s.sel = { key, id: d.id }; s.changed(); };
       const del = document.createElement("button"); del.textContent = "🗑";

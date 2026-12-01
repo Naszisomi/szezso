@@ -126,7 +126,8 @@ export class SceneLayer {
     ctx.strokeStyle = it.color; ctx.lineWidth = it.width || 1; ctx.setLineDash(DASH[it.style || "solid"]);
     ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
     for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
-    ctx.stroke();
+    if (it.fill) { ctx.fillStyle = it.fill; ctx.fill(); }
+    if (it.width !== 0) { ctx.lineJoin = "round"; ctx.lineCap = "round"; ctx.stroke(); }
     if (it.arrow) { const a = pts[pts.length - 2], b = pts[pts.length - 1]; this.arrowHead(ctx, a[0], a[1], b[0], b[1], it.color, it.width || 1); }
     ctx.restore();
   }
