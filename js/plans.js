@@ -299,7 +299,7 @@ export class PlanManager {
     // v4.5: a nyilak lezárás nélkül is számítanak, a rajzolásuk pillanatától (régi nyílnál, ahol ez nincs meg: a lezárástól, vagy a nyíl utolsó pontjától)
     const kt = x => x.at ?? x.fin ?? Math.max(...x.pts.map(q => q.t));
     const arrows = (RULES.v >= 4.5 ? all : drw).filter(x => (x.type === "arrow" || x.type === "path") && x.pts.length >= 2).map(x => ({ ...x, fin: kt(x) }));
-    const arrowTips = t => arrows.filter(a => a.fin <= t).map(a => ({ p: a.pts[a.pts.length - 1].p, why: "nyílhegy" }));
+    const arrowTips = t => arrows.filter(a => a.fin <= t && (a.hitAt == null || a.hitAt > t)).map(a => ({ p: a.pts[a.pts.length - 1].p, why: "nyílhegy" }));   // a teljesült nyíl utána már nem cél
     const userLines = t => drw.filter(x => (x.type === "hline" || x.type === "ray") && x.fin <= t).map(x => ({ p: x.pts[0].p, n: 9, why: "rajzolt vonal" }));
     // a hozzá időben legközelebbi (±24 óra) nyíl: lefelé mutató nyíl = long belépő (a hegyénél), felfelé = short
     const arrowDir = t => { let best = null; for (const a of arrows) { const q = a.pts[a.pts.length - 1], p0 = a.pts[a.pts.length - 2]; if (a.fin > t || q.p === p0.p || Math.abs(q.t - t) > 86400000) continue; if (!best || Math.abs(q.t - t) < Math.abs(best.q.t - t)) best = { q, dir: q.p < p0.p ? 1 : -1 }; } return best ? best.dir : 0; };

@@ -103,7 +103,7 @@ export function candleLayer(bars, barSec, keep = 15) {
     const g = good.find(x => x.name === s.name && (x.f === "mind" || (x.f === "szinten" && s.lvl) || (x.f === "volumen" && s.vol) || (x.f === "szint+vol" && s.strong)));
     if (!g) continue;
     const b = bars[s.i];
-    out.push({ type: "label", t: b.t, p: s.dir > 0 ? s.lo : s.hi, text: `${s.dir > 0 ? "▲" : "▼"} ${s.name} (+${g.R} R, ${g.n} eset)`, color: s.dir > 0 ? "#089981" : "#F23645", size: 10, align: "center", vAlign: s.dir > 0 ? "below" : "above" });
+    out.push({ type: "label", t: b.t, p: s.dir > 0 ? s.lo : s.hi, text: `${s.dir > 0 ? "▲" : "▼"} ${s.name} (+${g.R} R, ${g.n} eset)`, color: s.dir > 0 ? "#089981" : "#F23645", size: g.R >= 0.3 ? 12 : 10, bold: g.R >= 0.3, align: "center", vAlign: s.dir > 0 ? "below" : "above" });   // a jobban működő (≥ 0,3 R) minták hangsúlyosabbak
   }
   return out.slice(-keep);
 }

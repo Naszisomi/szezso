@@ -29,9 +29,25 @@ function remember(key) {
 }
 
 // a rajzok jelenet-elemei (a kijelöltnél fogópontokkal)
-export function drawItems(key, extra) {
+// a nyíl „teljesült”, ha a rajzolása után az ár elérte a hegyét (felfelé mutatónál a csúcs ≥ hegy, lefelénél az alj ≤ hegy);
+// ilyenkor eltűnik a chartról, és a szimuláció is csak addig használja TP-jelöltnek (a rajz megmarad, hitAt jelöli)
+export function arrowHitAt(d, bars) {
+  const P = d.pts; if (!P || P.length < 2) return null;
+  const tip = P[P.length - 1], pre = P[P.length - 2], dir = Math.sign(tip.p - pre.p); if (!dir) return null;
+  const from = d.at ?? d.fin ?? P[0].t;
+  for (const b of bars) { if (b.t + 1 < from || b.done === false) continue; if (dir > 0 ? b.h >= tip.p : b.l <= tip.p) return b.t; }
+  return null;
+}
+export function markArrowHits(key, bars) {
+  if (!bars || !bars.length) return;
+  const list = loadDrawings(key); let ch = false;
+  for (const d of list) if ((d.type === "arrow" || d.type === "path") && d.hitAt == null) { const h = arrowHitAt(d, bars); if (h != null) { d.hitAt = h; ch = true; } }
+  if (ch) saveDrawings(key, list);
+}
+export function drawItems(key, extra, bars) {
   if (!drawState.visible) return [];
-  const list = loadDrawings(key).concat(extra ? [extra] : []), out = [];
+  if (bars) { const now = Date.now(); if (!drawItems._t || now - drawItems._t > 10000) { drawItems._t = now; try { markArrowHits(key, bars); } catch {} } }
+  const list = loadDrawings(key).filter(d => d.hitAt == null || d === extra).concat(extra ? [extra] : []), out = [];
   for (const d of list) {
     const c = d.color, w = d.width || 2, P = d.pts;
     if (d.type === "trend" && P.length === 2) out.push({ type: "line", t1: P[0].t, p1: P[0].p, t2: P[1].t, p2: P[1].p, color: c, width: w });
