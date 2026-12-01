@@ -352,6 +352,8 @@ const hub = {
   },
 };
 
+// napi automatikus mentés (ha be van kapcsolva a Papír → Egyenlegek fülön)
+import("./backup.js").then(m => m.autoBackup()).catch(() => {});
 // order flow rögzítő (nyilvános kötés-csatorna, kulcs nélkül): HYPE X-Perp, mellé a HYPE perpetual (ha az X-Perpre nincs kötésadat) és a BTC X-Perp
 import("./orderflow.js").then(({ FlowRecorder }) => {
   try { globalThis.szezsoFlow = new FlowRecorder([{ instId: INSTRUMENTS.HYPE.instId, step: 0.01 }, { instId: "HYPE-USDT-SWAP", step: 0.01 }, { instId: INSTRUMENTS.BTC.instId, step: 10 }]); } catch (e) { console.warn("[szezso] order flow:", e); }

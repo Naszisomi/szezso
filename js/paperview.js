@@ -2,6 +2,7 @@
 // kereskedései számlánként – pozíciók, megbízások, lezárt kereskedések, egyenlegtörténet, elemzés, egyenlegek.
 import { ACC_NAMES } from "./grid.js";
 import { getPref, setPref } from "./store.js";
+import { downloadBackup, restore } from "./backup.js";
 import { DEFAULT_BAL, ALL_ACC, SWAN, RULES, RISK_DEF } from "./plans.js";
 import { updateJournal, journalView, loadJournal } from "./journal.js";
 import { mexcFutures, mexcSpot, binanceFutures, kucoinSpot, bitgetSpot, hyperliquidPerp } from "./hl.js";
@@ -68,7 +69,7 @@ export function renderPaper(el, plans, key, rerender) {
   const mg = t => t.iso && t.margin ? t.margin : t.avg * t.open / 10;      // izolált: a lekötött (kiegészített) margin
   const margin = open.reduce((s, t) => s + mg(t), 0);
   const o = [];
-  o.push(`<p style="float:right"><button data-export="1">⇩ Export (elemzéshez)</button> <button data-export-data="1" title="A gyertyák, tervek és beállítások – ezzel a valódi napokon tesztelhetők a szabályok">⇩ Adat export (teszthez)</button> <button data-export-long="1" title="A HYPE 5m/15m/1h/4h/napi gyertyái a HYPE indulásáig (2024. 11. 29.) visszamenőleg: OKX X-Perp, előtte OKX HYPE-USDT spot, előtte MEXC (futures, majd spot), utána Binance futures, KuCoin spot, Bitget spot és Hyperliquid (ahol a korábbi forrás nem ér vissza); mellé a BTC (OKX BTC-USDT-SWAP) ugyanettől a naptól. Két fájlba menti (régebbi rész + utolsó 365 nap). 10–20 percig is tarthat. A tárolóhoz és a naplóhoz nem nyúl.">${longStatus || "⇩ Hosszú adat export (HYPE + BTC, teljes előzmény)"}</button></p>`);
+  o.push(`<p style="float:right"><button data-backup="1" title="Minden beállítás, rajz, napló és az order flow felvétel ezen az eszközön – ezzel egy másik eszközre vagy törlés után visszatölthető">⇩ Teljes mentés</button> <label style="display:inline-block;border:1px solid #ccc;border-radius:6px;padding:4px 10px;cursor:pointer" title="Teljes mentés vagy Adat export fájl visszatöltése: a rajzok és az order flow összefésülődik a meglévőkkel, a többi beállítás a fájlból jön">⇧ Visszatöltés<input type="file" accept=".json,application/json" data-restore="1" style="display:none"></label> <button data-export="1">⇩ Export (elemzéshez)</button> <button data-export-data="1" title="A gyertyák, tervek és beállítások – ezzel a valódi napokon tesztelhetők a szabályok">⇩ Adat export (teszthez)</button> <button data-export-long="1" title="A HYPE 5m/15m/1h/4h/napi gyertyái a HYPE indulásáig (2024. 11. 29.) visszamenőleg: OKX X-Perp, előtte OKX HYPE-USDT spot, előtte MEXC (futures, majd spot), utána Binance futures, KuCoin spot, Bitget spot és Hyperliquid (ahol a korábbi forrás nem ér vissza); mellé a BTC (OKX BTC-USDT-SWAP) ugyanettől a naptól. Két fájlba menti (régebbi rész + utolsó 365 nap). 10–20 percig is tarthat. A tárolóhoz és a naplóhoz nem nyúl.">${longStatus || "⇩ Hosszú adat export (HYPE + BTC, teljes előzmény)"}</button></p>`);
   o.push(`<h2>Papírkereskedés – HYPE</h2>`);
   if (globalThis.szezsoFlow) { const fl = globalThis.szezsoFlow.summary();
     o.push(`<p class="muted">Order flow rögzítő: ${fl.map(x => `${x.instId.split("-")[0]} ${x.instId.includes("XPERP") ? "X-Perp" : "perp"}: ${x.err ? `<span style="color:#B71C1C">hiba – ${esc(String(x.err))}</span>` : x.live ? "<b style='color:#089981'>fut</b>" : "vár adatra"}, ${x.bars} × 5m${x.since ? ` (${fmtT.format(x.since)} óta)` : ""}${x.delta != null ? `, utolsó delta ${x.delta >= 0 ? "+" : ""}${x.delta.toFixed(1)}` : ""}`).join(" · ")}. Az „Adat export” gomb ezt is menti.</p>`); }
@@ -177,6 +178,7 @@ export function renderPaper(el, plans, key, rerender) {
       o.push(`<h3>Átpakolás a számlák között</h3><p class="muted">A kezdőegyenleget ne írd át, ha pénzt pakolsz – az visszamenőleg az egész múltat átméretezné. Itt rögzítsd: az app a rögzítés pillanatától számol vele.</p>
         <p>Honnan <select data-xf-from>${opt}</select> hová <select data-xf-to>${opt.replace("<option>Al1</option>", "<option selected>Al1</option>")}</select> mennyit <input data-xf-amt type="number" min="0" step="100" style="width:90px"> $ <button data-xf-add="1">Rögzítés (most)</button></p>` +
         (XS.length ? table(["Mikor", "Honnan", "Hová", "Összeg", ""], XS.map((f, k) => [fmtT.format(f.t), f.from, f.to, usd(f.amt, false), `<button data-xf-del="${k}">törlés</button>`]), "") : `<p class="muted">Még nincs rögzített átpakolás.</p>`)); }
+    o.push(`<h3>Automatikus mentés</h3><label style="display:block;margin:4px 0"><input type="checkbox" data-autobk ${getPref("backup.auto", true) ? "checked" : ""}> Naponta egyszer (az app első megnyitásakor) letölti a teljes mentést ezen az eszközön</label><p class="muted">Utolsó mentés: ${getPref("backup.last", 0) ? fmtT.format(getPref("backup.last", 0)) : "még nem volt"}. A fájl a Letöltések mappába kerül; visszatölteni a Papír fül tetején a „⇧ Visszatöltés” gombbal lehet.</p>`);
     const rm = getPref("paper.remMode", "a");
     o.push(`<h3>Részben zárt kereskedés DCA-ja (a maradék kiegészítése)</h3>` + [["a", "a) az első DCA az eredeti entry + DCA1 méretére egészít ki"], ["b", "b) az első DCA az eredeti entry méretére egészít ki"], ["c", "c) az első DCA a maradék méretével, utána duplázva"]]
       .map(([k, l]) => `<label style="display:block;margin:4px 0"><input type="radio" name="rm" value="${k}" ${rm === k ? "checked" : ""}> ${l}</label>`).join("") + `<p class="muted">Utána mindhárom a szokásos duplázással megy: minden további DCA a nyitott mérettel egyenlő.</p>`);
@@ -189,6 +191,15 @@ export function renderPaper(el, plans, key, rerender) {
   el.querySelectorAll("[data-sub]").forEach(b => b.onclick = () => { sub = b.dataset.sub; rerender(); });
   const ex = el.querySelector("[data-export]");
   if (ex) ex.onclick = () => exportAll(plans);
+  const bk = el.querySelector("[data-backup]");
+  if (bk) bk.onclick = () => downloadBackup().catch(e => alert("A mentés nem sikerült: " + e.message));
+  const rs = el.querySelector("[data-restore]");
+  if (rs) rs.onchange = async () => {
+    const f = rs.files && rs.files[0]; if (!f) return;
+    try { const sum = await restore(JSON.parse(await f.text()));
+      alert(`Visszatöltve: ${sum.rajz} új rajz, ${sum.beallitas} beállítás/napló, ${sum.orderflow} új order flow gyertya. Az oldal most újratölt.`); location.reload(); }
+    catch (e) { alert("A visszatöltés nem sikerült: " + e.message); }
+  };
   const exl = el.querySelector("[data-export-long]");
   if (exl) exl.onclick = () => exportLong(plans);
   const exd = el.querySelector("[data-export-data]");
@@ -207,6 +218,7 @@ export function renderPaper(el, plans, key, rerender) {
     setPref("paper.bal7", nb);
     const r = el.querySelector('input[name="rm"]:checked'); if (r) setPref("paper.remMode", r.value);
     const r2 = el.querySelector('input[name="rk"]:checked'); if (r2) setPref("paper.risk2", +r2.value);
+    const ab = el.querySelector("[data-autobk]"); if (ab) setPref("backup.auto", ab.checked);
     redo();
   };
 }
