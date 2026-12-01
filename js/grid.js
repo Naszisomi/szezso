@@ -180,6 +180,8 @@ export function simulate(days, bars, cfg, now) {
   const trades = [], events = [], sig = signals(bars), V = cfg.v || {}, NOSW = V.noSwing ?? cfg.noSwing, BEP = cfg.bePlus;
   // pozitív stop: v3.3-tól a díjakat (2 × piaci), a csúszást és BEP $ nyereséget is fedez; előtte nullszaldó
   const posStop = (t, d) => BEP != null ? t.avg + d * (t.avg * 2 * TAKER + 4 * (cfg.tick || 0.001) + BEP) : t.avg * (1 + d * (MAKER + TAKER));      // V: kísérleti változatok (alapból mind ki)
+  // kísérlet (V.fixTp): fix céltáv az átlagártól (pl. 7 $), egyben zár; V.beAt: ennyi $ nyereségnél pozitív stop
+  const TS = (p, avg, chain, m) => V.fixTp ? [0, 1, 2, 3].map(() => ({ p: avg + p.dir * V.fixTp, why: `fix ${V.fixTp} $ cél` })) : tpSet(p, avg, chain, m);
   const ACCS = V.gridAccs ? ACC_NAMES.slice(0, V.gridAccs) : ACC_NAMES, dead = new Set();   // dead: likvidált számlák (V.gridLiq)   // a rács számlái (kísérlet: kevesebb, ha más típus kap saját számlát)
   const RESCUE = 0.0006;                                                   // mentőöv: átlagár + díjak (≈ nullszaldó, minimális haszon)
   const rsiSig = (i, d, r, j) => d > 0 ? sig.rsi[i] < r && sig.J[i] < j : sig.rsi[i] > 100 - r && sig.J[i] > 100 - j;
@@ -230,17 +232,17 @@ export function simulate(days, bars, cfg, now) {
       t.role = NOSW ? (k === 0 || n === 1 ? "full" : "split") : n === 1 || k === n - 1 ? "swing" : k === 0 ? "full" : "split";   // v3.2: nincs swing
       // v2.9: a lánc (TP1 az előző TP1-e után) csak akkor köt, ha az előző TP1-e nincs messze ettől a kereskedéstől – egy messze
       // beragadt kereskedés nem tolhatja el a többiek kiszállását
-      const own = tpSet(t.plan, t.avg, null, cfg.minTp2(t.avg, t.plan)), cap = CHAIN_CAP * (t.plan.gap || 3);
-      t.tps = prev && d * (prev.tps[0].p - own[0].p) <= cap ? tpSet(t.plan, t.avg, prev.tps[0].p, cfg.minTp2(t.avg, t.plan)) : own; t.shares = SHARES[t.role];
+      const own = TS(t.plan, t.avg, null, cfg.minTp2(t.avg, t.plan)), cap = CHAIN_CAP * (t.plan.gap || 3);
+      t.tps = prev && d * (prev.tps[0].p - own[0].p) <= cap ? TS(t.plan, t.avg, prev.tps[0].p, cfg.minTp2(t.avg, t.plan)) : own; t.shares = SHARES[t.role];
       prev = t;
     });
     // a részben zárt, árhoz legközelebbi kereskedés (ha több fut): a maradék az átlagárából újraszámolt TP1-nél egyben zár
     const near = all[0];
     if (n >= 2 && near && near.exits.length && near.role !== "full" && near.stop == null) {
-      near.role = "full"; near.tps = tpSet(near.plan, near.avg, null, cfg.minTp2(near.avg, near.plan)); near.tpHit = []; near.shares = SHARES.full;
+      near.role = "full"; near.tps = TS(near.plan, near.avg, null, cfg.minTp2(near.avg, near.plan)); near.tpHit = []; near.shares = SHARES.full;
     }
-    for (const t of byDir[d]) if (t.lock && t.state === "aktív") t.tps = tpSet(t.plan, t.avg, null, cfg.minTp2(t.avg, t.plan));
-    for (const t of byDir[d]) if (t.state === "vár") { t.tps = tpSet(t.plan, t.legs[0].p, null, cfg.minTp2(t.legs[0].p, t.plan)); t.shares = SHARES.split; }
+    for (const t of byDir[d]) if (t.lock && t.state === "aktív") t.tps = TS(t.plan, t.avg, null, cfg.minTp2(t.avg, t.plan));
+    for (const t of byDir[d]) if (t.state === "vár") { t.tps = TS(t.plan, t.legs[0].p, null, cfg.minTp2(t.legs[0].p, t.plan)); t.shares = SHARES.split; }
   };
 
   // új megbízások a nap tervéből a szabad számlákra
@@ -333,7 +335,7 @@ export function simulate(days, bars, cfg, now) {
         for (const t of prof) if (!better.includes(t)) exit(t, t.open, price, T, "napváltás (Ázsia vége)", TAKER);
         better.sort((a, b) => d * (b.avg - a.avg));
         better.forEach((t, k) => {
-          if (k === 0) { t.plan = p; t.tps = tpSet(p, t.avg, null, cfg.minTp2(t.avg, t.plan)); t.role = "full"; t.shares = SHARES.full; t.tpHit = []; t.lock = true; }
+          if (k === 0) { t.plan = p; t.tps = TS(p, t.avg, null, cfg.minTp2(t.avg, t.plan)); t.role = "full"; t.shares = SHARES.full; t.tpHit = []; t.lock = true; }
           else if (t.stop == null) { t.stop = posStop(t, d); t.stopT = T; t.state = "védett"; }
         });
       }
@@ -421,7 +423,7 @@ export function simulate(days, bars, cfg, now) {
       if (ch && byDir[d].some(t => t.kind !== "izo" && t.acc === ACCS[ACCS.length - 1] && t.lastFill === b.t && t.filled === 1)) placeIzo(d, b.t);   // az Al5 cross beindult → izo kör
       if (ch) {
         for (const t of byDir[d]) if (t.lastFill === b.t && t.exits.length && t.stop == null) {   // maradék + DCA: új átlagár, új TP-k
-          t.tps = tpSet(t.plan, t.avg, null, cfg.minTp2(t.avg, t.plan)); t.tpHit = []; t.shares = SHARES[t.role === "full" ? "full" : t.role || "split"];
+          t.tps = TS(t.plan, t.avg, null, cfg.minTp2(t.avg, t.plan)); t.tpHit = []; t.shares = SHARES[t.role === "full" ? "full" : t.role || "split"];
         }
         rank(d);
       }
@@ -442,6 +444,7 @@ export function simulate(days, bars, cfg, now) {
         // vészkijárat (kísérlet): ha a kereskedés nem realizált vesztesége a számla V.hardStop-hányadát meghaladja, piacon zár
         if (V.hardStop && t.dir * (b.c - t.avg) * t.open < -V.hardStop * (cfg.bal[t.acc] || 17000)) { exit(t, t.open, b.c, b.t, `vészkijárat (−${Math.round(V.hardStop * 100)} % a számlán)`, TAKER); re = true; continue; }
         if (V.rescue && t.filled >= 4) { const px = t.avg * (1 + d * RESCUE); if (reach(b, d, px)) { exit(t, t.open, px, b.t, "mentőöv (minden láb kitelt)", MAKER); re = true; continue; } }
+        if (V.fixTp) t.shares = SHARES.full;
         for (let k = 0; k < 4; k++) {
           if (V.swingKO && k === 3 && t.role === "swing") continue;       // T5: a swing-maradéknak nincs célja – ellentétes össz-TP üti ki
           if (!t.shares[k] || t.tpHit.includes(k) || !t.tps || !reach(b, d, t.tps[k].p)) continue;
@@ -457,7 +460,7 @@ export function simulate(days, bars, cfg, now) {
           if (V.swingKO && t.state === "lezárva") for (const s of byDir[-d]) if (isOpen(s) && s.role === "swing" && s.exits.length && s.stop != null && -d * (b.c - s.avg) > 0) exit(s, s.open, b.c, b.t, "kiütve (szemközti össz-TP)", TAKER);
         }
         // jelzésre zárás a gyertya záróárán: a soron következő TP-részlet
-        if (isOpen(t) && t.tps && d * (b.c - t.avg) >= cfg.minTp2(t.avg, t.plan) / 2) {
+        if (isOpen(t) && t.tps && !V.noSigClose && d * (b.c - t.avg) >= cfg.minTp2(t.avg, t.plan) / 2) {
           const k = [0, 1, 2].find(j => t.shares[j] && !t.tpHit.includes(j));   // a swing-cél (15%) nem zár jelzésre, fut a célig
           const half = k != null && d * (b.c - t.avg) >= 0.5 * d * (t.tps[k].p - t.avg);   // csak ha már félúton van a TP felé
           const why = k == null || !half ? null : exitSignal(t, b, i, d);
@@ -470,7 +473,7 @@ export function simulate(days, bars, cfg, now) {
           }
         }
         // pozitív (nullszintű) stop: ha a nem-swing kereskedés legalább 1 $ (fél TP2-táv) nyereségbe ért, nem fordulhat vissza veszteségbe
-        if (isOpen(t) && t.role !== "swing" && t.stop == null && d * ((d > 0 ? b.h : b.l) - t.avg) >= cfg.minTp2(t.avg, t.plan) / 2) {
+        if (isOpen(t) && (t.role !== "swing" || V.fixTp) && t.stop == null && d * ((d > 0 ? b.h : b.l) - t.avg) >= (V.beAt ?? cfg.minTp2(t.avg, t.plan) / 2)) {
           t.stop = posStop(t, d); t.stopT = b.t;
         }
         if (isOpen(t) && t.stop != null && b.t > t.stopT && touch(b, d, t.stop)) { exit(t, t.open, t.stop, b.t, "pozitív stop", TAKER); re = true; }

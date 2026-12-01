@@ -59,7 +59,8 @@ export function renderPaper(el, plans, key, rerender) {
   const trades = V4 ? src.trades.filter(src.okT) : src.trades.filter(mine), events = V4 ? src.events.filter(src.okE) : src.events.filter(e => (sb && V4 && !ext) ? (acc === "Összes" || subOf(e) === acc) : (sb || all || rsiM || acc === "Összes" || e.acc === acc));
   const ordTrades = V4 ? src.ord : (rsiM ? rss.trades : ext ? sbs.trades.filter(isExt) : sb ? sbs.trades.filter(t => !isExt(t)) : all ? [...sim.trades, ...rss.trades, ...sbs.trades] : sim.trades).filter(mine);     // élő megbízások: mindig a mostani szabályokból
   const XFL = getPref("paper.transfers", []), xnet = a => (Array.isArray(XFL) ? XFL : []).reduce((x, f) => x + (f.to === a ? f.amt : f.from === a ? -f.amt : 0), 0);
-  const start = V4 ? (acc === "Összes" ? (mode === "safe" ? B.SB + xnet("SB") : mode === "all" ? ALL_ACC.reduce((x, a) => x + B[a], 0) : ACC_NAMES.reduce((x, a) => x + B[a] + xnet(a), 0)) : B[acc] + xnet(acc)) : rsiM ? B[ACC_NAMES[ACC_NAMES.length - 1]] : (sb && V4 && !ext) ? (acc === "Összes" ? ALL_ACC.reduce((x, a) => x + B[a], 0) : B[acc]) : sb ? B.SB : all ? ALL_ACC.reduce((s, a) => s + B[a], 0) : acc === "Összes" ? ACC_NAMES.reduce((s, a) => s + B[a], 0) : B[acc];
+  // v4.4: az „Összes” mindig a 6 számla együtt (102 000 $), a fajtaszűrő csak a köröket szűri
+  const start = V4 ? (acc === "Összes" ? ALL_ACC.reduce((x, a) => x + B[a], 0) : B[acc] + xnet(acc)) : rsiM ? B[ACC_NAMES[ACC_NAMES.length - 1]] : (sb && V4 && !ext) ? (acc === "Összes" ? ALL_ACC.reduce((x, a) => x + B[a], 0) : B[acc]) : sb ? B.SB : all ? ALL_ACC.reduce((s, a) => s + B[a], 0) : acc === "Összes" ? ACC_NAMES.reduce((s, a) => s + B[a], 0) : B[acc];
   const haltOn = [sim.halts, sbs.halts].some(h => h && h.length && h[h.length - 1].on);
   const realized = events.reduce((s, e) => s + e.pnl, 0);
   const open = trades.filter(t => OPEN.includes(t.state) && t.open > 0), last = sim.last ? sim.last.c : NaN;

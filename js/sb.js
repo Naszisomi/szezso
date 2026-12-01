@@ -387,12 +387,14 @@ export function simulateSB(bars, cfg) {
       else if (filled && t.filled >= 2 && t.safe) { const x = safeTp(d, t.avg, lines); setTp(t, x.p, x.why, b); wlog(t, `${side(d)} DCA után a TP → ${f3(x.p)} (${x.why})`); }
       else if (filled && t.filled >= 2) { const be = 0.5 * (t.atr || 0.4); t.noTp1 = true; setTp(t, t.avg + d * be, `DCA után: átlagár + ½ ATR (${f3(be)} $)`, b); wlog(t, `${side(d)} DCA után a TP → ${f3(t.tp.p)} (átlagár ${f3(t.avg)} + ½ ATR)`); }
       if (filled && V.rescueSB && t.filled >= 4) setTp(t, t.avg * (1 + d * 0.0006), "mentőöv (minden láb kitelt)", b);
-      if (!t.safe && !t.rk) refreshTp1(t, b);
+      if (!t.safe && !t.rk && !V.sbTpFix) refreshTp1(t, b);
+      // kísérlet (V.sbTpFix): az SB-rács kör fix céllal zár az átlagártól (pl. 2 $)
+      if (V.sbTpFix && !t.safe && !t.rk && t.avg != null) { const p = t.avg + d * V.sbTpFix; if (!t.tp || Math.abs(t.tp.p - p) > 1e-9) setTp(t, p, `fix ${V.sbTpFix} $ az átlagártól`, b); }
       if (V.hardStop && d * (b.c - t.avg) * t.open < -V.hardStop * (cfg.bal || 17000)) { closePart(t, t.open, b.c - d * 2 * tk, b, `vészkijárat (−${Math.round(V.hardStop * 100)} %)`, TAKER_); continue; }
       const BE = S3 ? (V.sbBE ?? 0.5) : V.sbBE;
       if (BE != null && filled) t.be = null;                           // DCA után az új átlagárhoz kell újra elérnie
       // v3.0: az ablak után (London után is) a TP a közelebbi mai vagy tegnapi ablak-FVG széle lehet, ha közelebb van
-      if (S3 && !t.safe && !t.rk && t.state === "aktív" && (b.t + 300000) % 900000 === 0 && b.t > t.from + 3600000) {
+      if (S3 && !t.safe && !t.rk && !V.sbTpFix && t.state === "aktív" && (b.t + 300000) % 900000 === 0 && b.t > t.from + 3600000) {
         let best = null;
         if (cfg.arrowTips) for (const x of cfg.arrowTips(b.t)) { const p2 = x.p - d * 2 * tick; if (d * (p2 - t.avg) >= Math.max(0.3, t.avg * (MAKER + TAKER_) * 2) && d * (t.tp.p - p2) > 2 * tick && (!best || d * (p2 - best.p) < 0)) best = { p: p2, why: `${x.why} – közelebbi cél (fordulópont)` }; }
         for (const src of [lv, lvPrev]) for (const k of TARGET) { const L2 = src[k]; if (!L2 || !L2.fvg) continue; const ed = d > 0 ? L2.fvg[0] : L2.fvg[1], p2 = ed - d * 2 * tick;
