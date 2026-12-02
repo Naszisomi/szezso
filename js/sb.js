@@ -114,6 +114,46 @@ export function simulateSB(bars, cfg) {
   // hogy egy beragadt kör mellett ne nyíljon túl nagy új; alapból a realizált tőke számít
   const sizeEq = (a, t) => { const r = base(a, t) + (realSub[a] || 0); if (!V.eqMark) return r; const u = trades.filter(x => !x.ext && x.sub === a && x.state === "aktív" && x.open > 0).reduce((y, x) => y + x.dir * (lastPx - x.avg) * x.open, 0); return r + Math.min(0, u); };
   let lastPx = bars[0] ? bars[0].c : 0;
+  // kísérlet (V.gpDca; Zsófi, 2026-12-02): DCA a friss 10/10-es golden pocketre – amikor egy DCA-láb tölt, és az ár és az
+  // átlagár között (legfeljebb 3 ATR-re a töltés fölött / alatt) van friss 10/10-es golden pocket, a láb mérete akkora, hogy az
+  // új átlagár a GP vonala elé kerüljön; a cél ekkor a GP vonala előtt (0,1 ATR). A méret felső határa a kör még hátralévő
+  // (tervezett) lábainak összege – így nem lesz nagyobb a kockázat, mint a terv. Friss: a GP-t adó napi gyertya óta az ár nem
+  // járt a zónában. 10/10: a napi gyertya terjedelme ≥ 160 %-a a 10 napos átlagos napi terjedelemnek (struct2.goldenPocketZones).
+  const GPD = V.gpDca ?? cfg.gpDca, GDAY = [];
+  let gpToday = null;
+  if (GPD) { for (const x of bars) { const k = x.t - x.t % 86400000, g = GDAY[GDAY.length - 1]; if (!g || g.t !== k) GDAY.push({ t: k, o: x.o, h: x.h, l: x.l, c: x.c }); else { g.h = Math.max(g.h, x.h); g.l = Math.min(g.l, x.l); g.c = x.c; } } }
+  const gpZones = t => { const k0 = t - t % 86400000, done = GDAY.filter(x => x.t + 86400000 <= k0).slice(-30); if (done.length < 12) return [];
+    const adr = i => { let s2 = 0, n = 0; for (let q = Math.max(0, i - 9); q <= i; q++) { s2 += done[q].h - done[q].l; n++; } return s2 / n; }, half = adr(done.length - 1) * 0.03 / 2, out = [];
+    for (let i = Math.max(0, done.length - 20); i < done.length; i++) { const x = done[i], cs = x.h - x.l, A = adr(i); if (!(A > 0) || cs / A < 1.6) continue;
+      const mid = x.l + cs * 0.559, z = { lower: mid - half, upper: mid + half, t: x.t };
+      let fresh = true; for (let q = i + 1; q < done.length && fresh; q++) if (done[q].l <= z.upper && done[q].h >= z.lower) fresh = false;
+      if (fresh && gpToday && gpToday.l <= z.upper && gpToday.h >= z.lower) fresh = false;
+      if (fresh) out.push(z); }
+    return out; };
+  // 2. értelmezés (V.gpDca = "at"): a következő DCA-láb a friss 10/10-es GP-re kerül (a vonal elé), ha az a mostani ár és a
+  // következő láb között, vagy legfeljebb V.gpDist-re alatta van; a mérete akkora, hogy az új átlagár a GP fölé ≈ 1 %-ra kerüljön
+  // (felső határ: a hátralévő tervezett lábak összege). A cél ezután a rendszer szokásos DCA utáni célja.
+  const gpPlace = (t, b) => { if (GPD !== "at" || t.ext || t.hg || t.ido || t.rec || t.gpPlaced || t.filled < 1 || t.filled >= 4 || !t.avg) return;
+    const d = t.dir, k = t.filled, P = b.c, a = t.atr || 0.4, dist = (V.gpDist ?? cfg.gpDist ?? 0.08) * P;
+    const zs = gpZones(b.t).map(z => ({ z, G: d > 0 ? z.upper + 0.1 * a : z.lower - 0.1 * a })).filter(o => d * (P - o.G) > 0 && d * (P - o.G) <= dist && d * (t.avg - o.G) > 0).sort((x, y) => d * (y.G - x.G));
+    const o = zs[0]; if (!o) return;
+    const tgt = o.G * (1 + d * 0.01), Q = t.open, A0 = t.avg; if (!(d * (A0 - tgt) > 0)) return;
+    const qNeed = Q * d * (A0 - tgt) / (d * (tgt - o.G)); let rem = 0; for (let j = k; j < t.legs.length; j++) rem += t.legs[j].units * t.unit;
+    const q = Math.min(qNeed, rem); if (!(q > 0)) return;
+    const restU = t.legs.slice(k).reduce((x, l) => x + l.units, 0), left = rem - q;
+    t.legs.splice(k, 0, { p: o.G, why: `DCA${k} a friss 10/10-es golden pocketen (${f3(o.G)}), az átlagár ≈ 1 %-ra fölé`, units: q / t.unit });
+    for (let j = k + 1; j < t.legs.length; j++) t.legs[j].units = restU > 0 ? t.legs[j].units / restU * left / t.unit : 0;
+    t.legs = t.legs.slice(0, 4); t.gpPlaced = true; t.gpLeg = true; wlog(t, `${side(d)} DCA${k} → golden pocket ${f3(o.G)}, ${f3(q)} db`); };
+  const gpAdjust = (t, k, P, b) => { if (!GPD || GPD === "at" || t.ext || t.hg || t.ido || t.rec || k < 1 || t.filled < 1 || !t.avg) return;
+    const d = t.dir, a = atr[Math.min(atr.length - 1, Math.max(0, bars.indexOf ? 0 : 0))] || t.atr || 0.4, A0 = t.avg, Q = t.open;
+    const zs = gpZones(b.t).map(z => ({ z, G: d > 0 ? z.lower - 0.1 * (t.atr || 0.4) : z.upper + 0.1 * (t.atr || 0.4) })).filter(o => d * (o.G - P) > 0 && d * (A0 - o.G) > 0 && Math.abs(o.G - P) <= (V.gpDist ?? cfg.gpDist ? (V.gpDist ?? cfg.gpDist) * P : 3 * (t.atr || 0.4))).sort((x, y) => d * (x.G - y.G));
+    const o = zs[0]; if (!o) return;
+    const Gav = o.G - d * 0.002 * o.G, qNeed = Q * d * (A0 - Gav) / (d * (Gav - P)); if (!(qNeed > 0)) return;
+    let rem = 0; for (let j = k; j < t.legs.length; j++) rem += t.legs[j].units * t.unit;
+    const q = Math.min(qNeed, rem); t.legs[k].units = q / t.unit; t.legs[k].why += ` → golden pocket (10/10, friss) ${f3(o.G)} felé méretezve`;
+    let left = rem - q; const restU = t.legs.slice(k + 1).reduce((x, l) => x + l.units, 0);
+    for (let j = k + 1; j < t.legs.length; j++) t.legs[j].units = restU > 0 ? t.legs[j].units / restU * left / t.unit : 0;
+    t.gpTp = o.G; wlog(t, `${side(d)} DCA${k} a golden pocketre: ${f3(q)} db, cél ${f3(o.G)}`); };
   const liqSeen = new Set(), minEq = {};
   // kísérlet (V.crashDca: "10" | "ob" | "first"; Zsófi, 2026-12-02): zuhanáskor (a zuhanásőr bekapcsol) a hátralévő DCA-lábak
   // fix helyre kerülnek: "10" = az előző töltéstől 10 $-onként; "ob" = az 1W volumetrikus order blokkok POC-jára (a blokk
@@ -478,6 +518,7 @@ export function simulateSB(bars, cfg) {
   while (g4 < B4.length && B4[g4].t + 14400000 <= (bars[0] ? bars[0].t : 0)) g4++;
   for (let i = 2; i < bars.length; i++) {
     const b = bars[i], { m, wd } = nyMin(b.t); tNow = b.t; lastPx = b.c;
+    if (GPD) { const k0 = b.t - b.t % 86400000; if (!gpToday || gpToday.t !== k0) gpToday = { t: k0, h: b.h, l: b.l }; else { gpToday.h = Math.max(gpToday.h, b.h); gpToday.l = Math.min(gpToday.l, b.l); } }
     if (S4 && cfg.safeAcc && B4.length) {
       while (g4 < B4.length && B4[g4].t + 14400000 <= b.t) { const x = B4[g4], y = B4[g4 - 2];
         if (x.l > y.h && x.l - y.h >= 0.5 * A4[g4]) gaps4.push({ d: 1, lvl: y.h, from: x.t + 14400000 }); else if (x.h < y.l && y.l - x.h >= 0.5 * A4[g4]) gaps4.push({ d: -1, lvl: y.l, from: x.t + 14400000 }); g4++; }
@@ -556,6 +597,7 @@ export function simulateSB(bars, cfg) {
       // zuhanásőr (V.dcaGuard = arány, pl. 0.06): ha az utolsó 1 órában az ár ennyit ment ellenünk, a DCA-lábak nem töltenek
       // „késként” – kivár, és az első fordulójelre (5m gyertya a mi irányunkba zár, az előző gyertya csúcsán/alján túl) piaci
       // áron tölti azokat a lábakat, amelyeken az ár már túl van (jobb áron, a zuhanás alján)
+      if (GPD === "at" && t.state === "aktív") gpPlace(t, b);
       const DG = V.dcaGuard ?? cfg.dcaGuard;
       if (DG && t.state === "aktív" && t.filled >= 1 && t.filled < 4 && !t.tp1Hit) {
         const p0 = bars[i - 1];
@@ -564,7 +606,7 @@ export function simulateSB(bars, cfg) {
         if (t.gWait && (!t.cm || t.filled >= t.cm)) {
           if (p0 && d * (b.c - b.o) > 0 && d * (b.c - (d > 0 ? p0.h : p0.l)) > 0) {
             t.gWait = false;
-            while (t.filled < 4 && d * (t.legs[t.filled].p - b.c) > 0) { t.legs[t.filled].p = b.c; t.legs[t.filled].why += " → jelre, piaci"; fill(t, t.filled, b, TAKER_); filled = true; }
+            while (t.filled < 4 && d * (t.legs[t.filled].p - b.c) > 0) { t.legs[t.filled].p = b.c; t.legs[t.filled].why += " → jelre, piaci"; gpAdjust(t, t.filled, b.c, b); fill(t, t.filled, b, TAKER_); filled = true; }
             if (filled) wlog(t, `${side(d)} fordulójel: a kivárt DCA-k piaci áron ${f3(b.c)}`);
           }
         }
@@ -577,7 +619,7 @@ export function simulateSB(bars, cfg) {
           if (kq == null || !(d > 0 ? r15[kq] < 30 || J15[kq] < 0 : r15[kq] > 70 || J15[kq] > 100)) break;
           t.legs[t.filled].p = b.c; t.legs[t.filled].why += " → jelre, piaci"; fill(t, t.filled, b, TAKER_); filled = true;
         }
-      } else if (!t.gWait) while (!t.tp1Hit && t.filled < 4 && (d > 0 ? b.l <= t.legs[t.filled].p - tk : b.h >= t.legs[t.filled].p + tk)) { if (CD) crashCapLeg(t, t.filled); fill(t, t.filled, b); filled = true; }
+      } else if (!t.gWait) while (!t.tp1Hit && t.filled < 4 && (d > 0 ? b.l <= t.legs[t.filled].p - tk : b.h >= t.legs[t.filled].p + tk)) { if (CD) crashCapLeg(t, t.filled); gpAdjust(t, t.filled, t.legs[t.filled].p, b); fill(t, t.filled, b); filled = true; }
       if (t.state !== "aktív") continue;
       if (HG && d > 0 && t.hgT && !t.trig) { const P20 = t.avg - HDROP + 0.1; if (b.l <= P20) { hedgeTrigger(t, P20, b); continue; } }
       if (t.sub && (V.subLiq ?? cfg.subLiq) && subLiqCheck(t.sub, b)) continue;
@@ -605,6 +647,7 @@ export function simulateSB(bars, cfg) {
       }
       // kísérlet (V.maxAge = nap, V.ageExit = "be" | "cut"): a túl régóta nyitott DCA-s kör – "be": a cél az átlagár + díjak
       // (nullszaldós kiszállás az első visszatéréskor), "cut": piaci zárás a határidőn (a veszteség realizálva)
+      if (t.gpTp != null && filled && d * (t.gpTp - posStop(t.avg, d)) > 0) { setTp(t, t.gpTp, `golden pocket (10/10, friss) – az átlagár ide hozva`, b); t.noTp1 = true; t.tp1 = null; }
       if (t.ageBE && filled) { const p = posStop(t.avg, d); setTp(t, p, `időkorlát: nullszaldó + díj (DCA után)`, b); t.noTp1 = true; t.tp1 = null; }
       const MAXAGE = V.maxAge ?? cfg.maxAge, AGEX = V.ageExit ?? cfg.ageExit;
       if (MAXAGE && !t.ageDone && t.state === "aktív" && t.filled >= 1 && b.t - t.from > MAXAGE * 86400000) { t.ageDone = true;

@@ -1,0 +1,24 @@
+== gp
+nettó 469768 $
+likvidációk []
+számlák legkisebb tőkéje (5m, a saját tőke %-ában): Al1 51 % (83880 $, 2025-10-30T08:45) · Fő 51 % (141102 $, 2026-11-21T04:30)
+== gp8
+nettó 471090 $
+likvidációk []
+számlák legkisebb tőkéje (5m, a saját tőke %-ában): Al1 51 % (145001 $, 2026-11-21T04:30) · Fő 55 % (86571 $, 2025-10-30T08:45)
+== at8
+nettó 506149 $
+likvidációk []
+számlák legkisebb tőkéje (5m, a saját tőke %-ában): Al1 51 % (153828 $, 2026-11-21T04:30) · Fő 53 % (75641 $, 2025-09-25T23:35)
+== at15
+nettó 497465 $
+likvidációk []
+számlák legkisebb tőkéje (5m, a saját tőke %-ában): Al1 51 % (90088 $, 2025-10-30T08:45) · Fő 51 % (142737 $, 2026-11-21T04:30)
+== at8s139
+nettó 484049 $
+likvidációk []
+számlák legkisebb tőkéje (5m, a saját tőke %-ában): Al1 59 % (88309 $, 2025-10-10T21:20) · Fő 51 % (134742 $, 2026-11-21T04:30)
+== at8s119
+nettó 476308 $
+likvidációk []
+számlák legkisebb tőkéje (5m, a saját tőke %-ában): Al1 51 % (137675 $, 2026-11-21T04:30) · Fő 53 % (75641 $, 2025-09-25T23:35)
