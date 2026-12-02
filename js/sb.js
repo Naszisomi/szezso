@@ -41,7 +41,8 @@ const OPENS = [["TWO", 18 * 60, true], ["TDO", 0], ["TAO", 20 * 60 + 30], ["TLO"
 export function simulateSB(bars, cfg) {
   const V = cfg.v || V0;
   // kísérlet (V.dcaPct, pl. 0.05): a DCA-lábak távolsága az előző láb árának %-a a fix 3 $ / 4 $ helyett (árszinthez igazodik)
-  const stepD = (prev, usd) => V.dcaPct ? prev * V.dcaPct : usd;
+  const DP = V.dcaPct ?? cfg.dcaPct;   // v4.53: alapból 6 % (Zsófi jóváhagyásával, 2026-12-02)
+  const stepD = (prev, usd) => DP ? prev * DP : usd;
   // kísérlet (V.legUnits, pl. [1, 2, 5, 10]): a lábak egységei a 1-1-2-4 helyett (Zsófi saját létrája: 20/40/100/200)
   const LU = V.legUnits || [1, 1, 2, 4];
   const S3 = V.sb3 ?? cfg.sb3, EXTBE = V.extBE ?? cfg.extBE, BEP = cfg.bePlus;
@@ -97,18 +98,43 @@ export function simulateSB(bars, cfg) {
     return q > 0 ? -t.dir * (cp - c / q) * q : 0; };
   // a méret felső határa: a számla összes köre + az új kör együtt is túlélje az összeomlást (a tőke 90 %-áig)
   const crashCapUnit = (sub, dir, legs, ref, eq) => { if (!(V.crashCap ?? cfg.crashCap)) return Infinity;
-    const other = trades.filter(t => !t.ext && t.sub === sub && t.dir === dir && (t.state === "aktív" || t.state === "vár")).reduce((x, t) => x + Math.max(0, crashLoss(t, ref)), 0);
+    const other = trades.filter(t => !t.ext && !t.hg && t.sub === sub && t.dir === dir && (t.state === "aktív" || t.state === "vár")).reduce((x, t) => x + Math.max(0, crashLoss(t, ref)), 0);
     const one = crashLoss({ dir, legs, unit: 1, filled: 0, open: 0 }, ref); return one > 0 ? Math.max(0, ((V.crashEq ?? cfg.crashEq ?? 0.9) * eq - other) / one) : Infinity; };
   // v4.2: számlánkénti cross likvidáció (Fő, Al1–Al4, SB): ha a számla saját tőkéje a gyertya legrosszabb árán a fenntartási
   // margin (a pozíció értékének 1 %-a) alá esik, a számla összes köre ott zárul. Óvatos: a gyertyán belül előbb a rossz irány jön.
   // az utolsó 12 db 5m gyertya (1 óra) legnagyobb ellenünk menő mozgása arányban (long: csúcstól a mostani aljig)
   const panicAt = (i, d) => { let x = d > 0 ? -Infinity : Infinity; for (let k = Math.max(0, i - 11); k <= i; k++) x = d > 0 ? Math.max(x, bars[k].h) : Math.min(x, bars[k].l);
     return d > 0 ? (x - bars[i].l) / x : (bars[i].h - x) / x; };
-  const liqSeen = new Set();
+  const liqSeen = new Set(), minEq = {};
+  // kísérlet (V.hedge = a kísérő short mérete a long nyitott mennyiségének arányában, pl. 0.1; Zsófi, 2026-12-02):
+  // minden long mellett a HACC (SB) számlán fut egy kis short. Ha az ár a long átlagárától HDROP $-t esik (a vonal előtt,
+  // 0,1 $-ral), a long és a short egyszerre zár; ott nyílik egy háromszoros long (belépő = a lezárt long mérete, + egy dupla
+  // DCA), akkora, hogy további HDROP $ esésnél se likvidálódjon. Egy TP: a két zárás vesztesége + HPLUS. Az SB számla ilyenkor
+  // margin (a Fő/Al1 hiányát a szabad SB-tőke fedezi) – a likvidáció egy áron (gyertya alja ÉS teteje) számol minden pozíciót.
+  const HG = V.hedge, HACC = V.hedgeAcc || cfg.safeAcc || "SB", HDROP = V.hedgeDrop ?? 20, HPLUS = V.hedgePlus ?? 0.1, HDCA = V.hedgeDca ?? 0.06;
+  const hstat = { n: 0, rec: 0, recWin: 0, list: [] };
+  const posOf = a => trades.filter(t => !t.ext && t.sub === a && t.state === "aktív" && t.open > 0);
+  const eqAt = (a, P) => base(a, tNow) + (realSub[a] || 0) + posOf(a).reduce((x, t) => x + t.dir * (P - t.avg) * t.open, 0);
+  const mmAt = (a, P) => posOf(a).reduce((x, t) => x + 0.01 * t.open * P, 0);
+  const poolAccs = () => [...new Set([...(cfg.sbAccs || []), HACC])];
+  const deficit = P => poolAccs().filter(x => x !== HACC).reduce((s2, x) => s2 + Math.max(0, mmAt(x, P) - eqAt(x, P)), 0);
+  const poolBad = (a, P) => a === HACC ? eqAt(a, P) < mmAt(a, P) : (mmAt(a, P) > eqAt(a, P) && deficit(P) > Math.max(0, eqAt(HACC, P) - mmAt(HACC, P)));
   const subLiqCheck = (a, b) => {
     if (liqSeen.has(a + b.t)) return false; liqSeen.add(a + b.t);
+    if (HG) {
+      const eq0 = base(a, b.t) + (realSub[a] || 0), Ps = [b.l, b.h];
+      for (const P of Ps) { const r = eq0 > 0 ? eqAt(a, P) / eq0 : 1; if (!minEq[a] || r < minEq[a].r) minEq[a] = { r, t: b.t, eq: eqAt(a, P), eq0 };
+        if (a !== HACC) { const fr = eqAt(a, P) + eqAt(HACC, P), f0 = eq0 + base(HACC, b.t) + (realSub[HACC] || 0), k = "pool " + a + "+" + HACC; if (!minEq[k] || fr / f0 < minEq[k].r) minEq[k] = { r: fr / f0, t: b.t, eq: fr, eq0: f0 }; } }
+      const P = Ps.find(x => poolBad(a, x)); if (P == null) return false;
+      for (const t of posOf(a)) { closePart(t, t.open, P, b, `LIKVIDÁLVA (a ${a} számla tőkéje az SB-vel együtt is elfogyott)`, TAKER_); wlog(t, `${a} számla likvidálva`); }
+      for (const t of trades) if (!t.ext && t.sub === a && t.state === "vár") { t.state = "lejárt"; t.closeT = b.t; }
+      (liqs = liqs || []).push({ t: b.t, sub: a, eq: eqAt(a, P) });
+      return true;
+    }
     const ts = trades.filter(t => !t.ext && t.sub === a && t.state === "aktív" && t.open > 0), w = t => t.dir > 0 ? b.l : b.h;
-    const eq = base(a, b.t) + (realSub[a] || 0) + ts.reduce((x, t) => x + t.dir * (w(t) - t.avg) * t.open, 0);
+    const eq0 = base(a, b.t) + (realSub[a] || 0), eq = eq0 + ts.reduce((x, t) => x + t.dir * (w(t) - t.avg) * t.open, 0);
+    // diagnosztika: a számla legkisebb tőkéje a saját (realizált) tőkéjéhez képest, 5m gyertyán (a legrosszabb áron)
+    const r = eq0 > 0 ? eq / eq0 : 1; if (!minEq[a] || r < minEq[a].r) minEq[a] = { r, t: b.t, eq, eq0 };
     if (eq > ts.reduce((x, t) => x + 0.01 * t.open * w(t), 0)) return false;
     for (const t of ts) { closePart(t, t.open, w(t), b, `LIKVIDÁLVA (a ${a} számla tőkéje elfogyott)`, TAKER_); wlog(t, `${a} számla likvidálva`); }
     for (const t of trades) if (!t.ext && t.sub === a && t.state === "vár") { t.state = "lejárt"; t.closeT = b.t; }
@@ -128,7 +154,7 @@ export function simulateSB(bars, cfg) {
     const x = c.filter(q => d * (q.p - avg) >= 0.3).sort((p, q) => d * (p.p - q.p))[0];
     return x ? { p: x.p - d * 2 * tick, why: `${x.why} (a legközelebbi ≥ 0,3 $-ra)` } : { p: avg + d * 1.5, why: "átlagár ± 1,5 $" };
   };
-  const liveSub = (a, d) => trades.filter(t => !t.ext && t.sub === a && t.dir === d && (t.state === "vár" || t.state === "aktív")).length;
+  const liveSub = (a, d) => trades.filter(t => !t.ext && !t.hg && t.sub === a && t.dir === d && (t.state === "vár" || t.state === "aktív")).length;
   // a „biztos” kereskedés célja: a legközelebbi vastag egyezésvonal / ablak-nyitás / ablak-FVG széle az átlagártól legalább 1 $-ra
   const safeTp = (d, avg, lines) => {
     const c = []; for (const g of lines) if (g.n >= 5) c.push({ p: g.p, why: `EGYEZÉS ${g.n}` });
@@ -140,7 +166,7 @@ export function simulateSB(bars, cfg) {
   const obLegs = (t0, d, e) => {
     const pool = [...(cfg.obAt ? cfg.obAt(t0, d) : []), ...(cfg.userLines ? cfg.userLines(t0).map(x => x.p) : [])], legs = [{ p: e, why: "entry", units: 1 }];
     for (let k = 1; k < 4; k++) { const prev = legs[k - 1].p, st = stepD(prev, 4), g = pool.filter(p => d * (prev - p) >= st).sort((x, y) => d * (y - x))[0];
-      legs.push({ p: g ?? prev - d * st, why: g != null ? `DCA${k} (order blokk, ≥ ${V.dcaPct ? Math.round(V.dcaPct * 1000) / 10 + " %" : "4 $"})` : `DCA${k} (${V.dcaPct ? Math.round(V.dcaPct * 1000) / 10 + " %" : "4 $"})`, units: LU[k] }); }
+      legs.push({ p: g ?? prev - d * st, why: g != null ? `DCA${k} (order blokk, ≥ ${DP ? Math.round(DP * 1000) / 10 + " %" : "4 $"})` : `DCA${k} (${DP ? Math.round(DP * 1000) / 10 + " %" : "4 $"})`, units: LU[k] }); }
     return legs;
   };
   const safeUnit = (legs, sub) => Math.floor(Math.min(170000, 10 * (base(sub, tNow) + (realSub[sub] || 0))) / legs.reduce((x, l) => x + l.units * l.p, 0) * 10) / 10;
@@ -156,6 +182,34 @@ export function simulateSB(bars, cfg) {
     real += -fee; events.push({ t: b.t, acc: "SB", sub: t.sub || undefined, pnl: -fee, trade: t.id, why: `SB ${side(t.dir)} ${k ? "DCA" + k : "entry"} díj` });
     if (t.state === "vár") t.state = "aktív";
     wlog(t, `${side(t.dir)} ${k ? "DCA" + k : "belépő"} teljesült ${f3(l.p)}`);
+    if (HG && t.dir > 0 && !t.rec && !t.hg && !t.ext) {
+      let h = t.hgT; const qh = HG * q, fh = qh * l.p * TAKER_;
+      if (!h) { h = { id: ++id, acc: "SB", sub: HACC, hg: true, dir: -1, legs: [], unit: 0, filled: 1, qty: 0, cost: 0, avg: null, open: 0, state: "aktív", from: b.t, day: b.t, window: "kísérő short",
+        wkey: "hg" + t.id, fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: b.t, tpHit: [], shares: [1], tpLog: [] }; Object.defineProperty(h, "par", { value: t, enumerable: false }); Object.defineProperty(t, "hgT", { value: h, enumerable: false, writable: true }); trades.push(h); }
+      realSub[HACC] = (realSub[HACC] || 0) - fh; h.qty += qh; h.open += qh; h.cost += qh * l.p; h.avg = h.cost / h.qty; h.fees += fh; h.fills.push({ t: b.t, p: l.p, qty: qh, why: "kísérő", fee: fh });
+      real -= fh; events.push({ t: b.t, acc: "SB", sub: HACC, pnl: -fh, trade: h.id, why: "kísérő short díj" });
+    }
+  };
+  const recTp = (t, b) => { const tg = t.need * (1 + HPLUS) + t.fees, p = (tg + t.avg * t.open) / (t.open * (1 - MAKER)); setTp(t, p, `a veszteség (${Math.round(t.need)} $) + ${Math.round(HPLUS * 100)} % visszahozva`, b); };
+  const hedgeTrigger = (t, P20, b) => {
+    const px = Math.min(b.o, P20) - 2 * tk, a = t.sub, h = t.hgT, q0 = t.open;
+    if (poolBad(a, px)) { subLiqCheck(a, { ...b, l: px, h: px }); return; }
+    closePart(t, t.open, px, b, `${HDROP} $ esés az átlagártól – zárás`, TAKER_);
+    if (h && h.open > 0) closePart(h, h.open, px, b, `kísérő short zárás (${HDROP} $ esés)`, TAKER_);
+    t.trig = true; const need = -((t.realized - t.fees) + (h ? h.realized - h.fees : 0)); hstat.n++;
+    const Pd = Math.max(0, px - HDROP), p1 = px * (1 - HDCA), accs = a === HACC ? [a] : [a, HACC];
+    let avail = 0, oLoss = 0, oQty = 0;
+    for (const x of accs) { avail += eqAt(x, px); for (const o of trades) if (!o.ext && o.sub === x && o.dir > 0 && (o.state === "aktív" || o.state === "vár")) {
+      if (o.open > 0) { oLoss += o.open * (px - Pd); oQty += o.open; }
+      o.legs.forEach((l, k) => { if (k >= (o.filled || 0) && l.p < px && l.p > Pd) { oLoss += l.units * o.unit * (l.p - Pd); oQty += l.units * o.unit; } }); } }
+    const per = (px - Pd) + 2 * (p1 - Pd) + 0.03 * Pd, qRisk = (avail - oLoss - 0.01 * Pd * oQty) / per, qLev = 10 * avail / (3 * px);
+    const q = Math.floor(Math.min(qRisk, qLev, q0) * 10) / 10;
+    const rec = { t: b.t, px, avg: t.avg, need, q0, q, sub: a };
+    hstat.list.push(rec);
+    if (!(q > 0)) { wlog(t, `tripla long nem fér el (${a})`); return; }
+    const r = { id: ++id, acc: "SB", sub: a, rec: true, dir: 1, need, legs: [{ p: px, why: "tripla long belépő (piaci)", units: 1 }, { p: p1, why: `tripla long DCA (dupla, −${Math.round(HDCA * 100)} %)`, units: 2 }], unit: q, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t,
+      window: "tripla long (20 $ esés után)", wkey: "rec" + t.id, fvg: null, target: null, L: null, atr: t.atr, fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true };
+    trades.push(r); hstat.rec++; rec.id = r.id; fill(r, 0, b, TAKER_); recTp(r, b);
   };
   // a végső cél (TP2 – az ablak saját FVG-je, DCA után átlagár + ½ ATR); a TP1 ezt nem írja felül
   const setTp = (t, p, why, b) => { if (t.tp2 && t.tp2.p === p && t.tp === t.tp2) return; t.tp2 = t.tp = { p, why }; t.tp1 = null; t.tps = [t.tp]; t.shares = [1]; t.tpLog.push({ t: b.t, p, why }); };
@@ -380,6 +434,13 @@ export function simulateSB(bars, cfg) {
     // élő kereskedések: belépő/DCA-k, TP, lejárat
     for (const t of live()) {
       const d = t.dir;
+      if (t.hg) continue;
+      if (t.rec) {
+        if (t.filled < 2 && b.l <= t.legs[1].p - tk) { fill(t, 1, b); recTp(t, b); }
+        if (subLiqCheck(t.sub, b)) continue;
+        if (t.lastFill !== b.t && b.h >= t.tp.p + tk) { closePart(t, t.open, t.tp.p, b, "TP (a veszteség visszahozva + plusz)", MAKER); hstat.recWin++; const z = hstat.list.find(x => x.id === t.id); if (z) z.tpT = b.t; }
+        continue;
+      }
       // a belépő nem teljesül, amíg a szűrő tiltja (volumendivergencia, RSI/KDJ nélkül)
       if (t.state === "vár" && halted) continue;                       // vészfék: új belépő nem teljesül
       if (t.state === "vár" && (d > 0 ? b.l <= t.legs[0].p - tk : b.h >= t.legs[0].p + tk)) {
@@ -413,6 +474,7 @@ export function simulateSB(bars, cfg) {
         }
       } else if (!t.gWait) while (!t.tp1Hit && t.filled < 4 && (d > 0 ? b.l <= t.legs[t.filled].p - tk : b.h >= t.legs[t.filled].p + tk)) { fill(t, t.filled, b); filled = true; }
       if (t.state !== "aktív") continue;
+      if (HG && d > 0 && t.hgT && !t.trig) { const P20 = t.avg - HDROP + 0.1; if (b.l <= P20) { hedgeTrigger(t, P20, b); continue; } }
       if (t.sub && (V.subLiq ?? cfg.subLiq) && subLiqCheck(t.sub, b)) continue;
       if (t.rk) { if (filled) { const x = rkTp(d, t.avg, lines, b.t); setTp(t, x.p, x.why, b); wlog(t, `${side(d)} DCA után a TP → ${f3(x.p)} (${x.why})`); } }
       else if (filled && t.filled >= 2 && t.safe) { const x = safeTp(d, t.avg, lines); setTp(t, x.p, x.why, b); wlog(t, `${side(d)} DCA után a TP → ${f3(x.p)} (${x.why})`); }
@@ -453,6 +515,8 @@ export function simulateSB(bars, cfg) {
       }
     }
 
+    if (HG) { for (const h of trades) if (h.hg && h.state === "aktív" && h.open > 0 && h.par.state !== "aktív" && h.par.state !== "vár") { const ex = h.par.exits[h.par.exits.length - 1]; closePart(h, h.open, ex ? ex.p : b.c, b, "kísérő short zárás a longgal", TAKER_); }
+      if (posOf(HACC).length) subLiqCheck(HACC, b); }
     // kísérlet: az SB kereskedések cross marginon – ha a számla tőkéje elfogy, mind likvidálódik, és több SB nem nyílik
     // v4.x-ben (S4) a körök a Fő/Al1… alszámlákon futnak, ott a számlánkénti likvidáció (subLiq) számol – ez a régi,
     // egyetlen SB számlára méretezett ellenőrzés ott hamisan „likvidálna” (az összes alszámla pozícióját a 17 000 $-hoz mérné)
@@ -520,7 +584,7 @@ export function simulateSB(bars, cfg) {
         legs[0].units = 1;
         for (let k = 1; k < 4; k++) {
           const prev = legs[k - 1].p, st = stepD(prev, 3), g = beyond.find(x => -dir * (x.p - prev) >= st && -dir * (x.p - prev) <= st * 5 / 3);
-          legs.push(g ? { p: g.p, why: g.why === "rajzolt vonal" ? `DCA${k} (rajzolt vonal, ≥ 3 $)` : `DCA${k} (EGYEZÉS ${g.n}, ≥ 3 $)`, units: LU[k] } : { p: prev - dir * st, why: V.dcaPct ? `DCA${k} (${Math.round(V.dcaPct * 1000) / 10} %)` : `DCA${k} (3 $)`, units: LU[k] });
+          legs.push(g ? { p: g.p, why: g.why === "rajzolt vonal" ? `DCA${k} (rajzolt vonal, ≥ 3 $)` : `DCA${k} (EGYEZÉS ${g.n}, ≥ 3 $)`, units: LU[k] } : { p: prev - dir * st, why: DP ? `DCA${k} (${Math.round(DP * 1000) / 10} %)` : `DCA${k} (3 $)`, units: LU[k] });
         }
         const eq = (cfg.bal || 14571) + real, wc = legs.reduce((x, l) => x + l.units * (-dir) * (legs[3].p - dir * stepD(legs[3].p, 3) - l.p) * -1, 0);   // a veszteség egységenként, ha minden láb kitelt és még 3 $-t megy
         const byRisk = RISK != null ? RISK * eq / Math.abs(wc) : Infinity;
@@ -568,7 +632,7 @@ export function simulateSB(bars, cfg) {
       if (!sub) continue;
       const e = b15[k].c, pool = [...(cfg.ob1dAt ? cfg.ob1dAt(T, dir) : []), ...(cfg.userLines ? cfg.userLines(T).map(x => x.p) : [])], legs = [{ p: e, why: "entry (piaci, a 15m záráskor)", units: U0 }];
       for (let q = 1; q < 4; q++) { const prev = legs[q - 1].p, st = stepD(prev, 4), g = pool.filter(p => dir * (prev - p) >= st).sort((x, y) => dir * (y - x))[0];
-        legs.push({ p: g ?? prev - dir * st, why: g != null ? `DCA${q} (1d order blokk / rajzolt vonal, ≥ 4 $)` : V.dcaPct ? `DCA${q} (${Math.round(V.dcaPct * 1000) / 10} %)` : `DCA${q} (4 $)`, units: LU[q] }); }
+        legs.push({ p: g ?? prev - dir * st, why: g != null ? `DCA${q} (1d order blokk / rajzolt vonal, ≥ 4 $)` : DP ? `DCA${q} (${Math.round(DP * 1000) / 10} %)` : `DCA${q} (4 $)`, units: LU[q] }); }
       const worst = legs[3].p - dir * stepD(legs[3].p, 4), wl = legs.reduce((x, l) => x + l.units * dir * (l.p - worst), 0);
       const eq2 = base(sub, T) + (realSub[sub] || 0), vd = cfg.vdAt ? cfg.vdAt(T) : 0, boost = vd === dir ? VDB : 1;
       const cap = 10 * eq2 / legs.reduce((x, l) => x + l.units * l.p, 0);          // teljes kitöltésnél se legyen több 10× áttétnél
@@ -591,5 +655,5 @@ export function simulateSB(bars, cfg) {
   // v4.2: számlánkénti tőke és a teljes kitöltéshez szükséges margin (10×) – ha nem fér bele, a Papír fül átpakolást javasol
   const subStat = {};
   if (S4) for (const a of [...cfg.sbAccs, cfg.safeAcc].filter(Boolean)) subStat[a] = statAt(a, last.c, Infinity);
-  return { trades, events, last, windows, curve, halts, extNow, winTp, subStat, liqs: liqs || [], needLog };
+  return { trades, events, last, windows, curve, halts, extNow, winTp, subStat, liqs: liqs || [], needLog, minEq, hstat };
 }

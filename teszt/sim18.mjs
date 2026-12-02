@@ -24,9 +24,11 @@ pm.insts = { HYPE: { tick: 0.001, short: 'HYPE', key: 'HYPE' } }; pm.sims = new 
 pm.merge = (a, b) => { const m = new Map(a.map(x => [x.t, x])); for (const x of b) m.set(x.t, x); return [...m.values()].sort((p, q) => p.t - q.t); };
 const s = (await pm.prepOssz('HYPE', 'h18')).sb, tr = s.trades.filter(t => t.fills.length);
 const net = s.events.reduce((x, e) => x + e.pnl, 0), by = {};
-for (const t of tr) { const k = (t.rk ? 'RSI-KDJ' : t.safe ? 'Biztos' : 'SB-rács') + '@' + t.sub, g = by[k] = by[k] || { n: 0, net: 0, vesztes: 0 }, p = t.realized - t.fees + (t.unreal || 0); g.n++; g.net += p; if (p < 0) g.vesztes++; }
+for (const t of tr) { const k = (t.hg ? 'kísérő short' : t.rec ? 'tripla long' : t.rk ? 'RSI-KDJ' : t.safe ? 'Biztos' : 'SB-rács') + '@' + t.sub, g = by[k] = by[k] || { n: 0, net: 0, vesztes: 0 }, p = t.realized - t.fees + (t.unreal || 0); g.n++; g.net += p; if (p < 0) g.vesztes++; }
 for (const g of Object.values(by)) g.net = Math.round(g.net);
 console.log('nettó', Math.round(net), '$'); console.log('típusonként', JSON.stringify(by)); console.log('likvidációk', JSON.stringify(s.liqs || []));
+if (s.hstat) console.log('20$-esés', JSON.stringify(s.hstat));
+console.log('számlák legkisebb tőkéje (5m, a saját tőke %-ában):', Object.entries(s.minEq || {}).map(([k, v]) => `${k} ${Math.round(v.r * 100)} % (${Math.round(v.eq)} $, ${new Date(v.t).toISOString().slice(0, 16)})`).join(' · '));
 // legrosszabb nyitott mínusz (1h gyertya legrosszabb árán, minden nyitott kör együtt)
 const B = dec(H.b1h), ev = s.events.slice().sort((a, b) => a.t - b.t); let j = 0, real = 0, worst = { u: 0 };
 for (const b of B) { while (j < ev.length && ev[j].t <= b.t + 3599999) real += ev[j++].pnl; let u = 0;

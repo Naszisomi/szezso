@@ -1,7 +1,7 @@
 # A sim18.mjs DUMP-kimeneteinek összegzése: python3 teszt/osszegzes.py base p06 …  (a /tmp/g_<név>.json fájlokból)
 import json,sys,datetime as dt
 C=dt.datetime(2025,6,8,4,tzinfo=dt.timezone.utc).timestamp()*1000
-B=json.load(open('/home/claude/szezso/data/h24-hype.json'))['b1h']
+import os; B=json.load(open(os.environ.get('DATA','/home/claude/szezso/data/h24-hype.json')))['b1h']
 f=lambda t: dt.datetime.fromtimestamp(t/1000,dt.timezone.utc).strftime('%Y-%m-%d')
 print('változat | nettó | régi 6 hó | 18 hó | legrosszabb nyitott $ | a tőke %-ában (mikor) | likv.')
 for n in sys.argv[1:]:
