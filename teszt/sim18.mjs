@@ -10,7 +10,7 @@ const DATA = process.env.DATA || 'data/h18-hype.json';   // DATA=data/h24-hype.j
 const H = JSON.parse(fs.readFileSync(path.join(ROOT, DATA), 'utf8'));
 const st = {}; globalThis.localStorage = { getItem: k => st[k] ?? null, setItem: (k, v) => st[k] = String(v), removeItem: k => delete st[k], key: i => Object.keys(st)[i], get length() { return Object.keys(st).length; } };
 globalThis.document = { addEventListener() {} };
-globalThis.fetch = async u => ({ ok: true, json: async () => JSON.parse(fs.readFileSync(path.join(ROOT, /h18-hype/.test(u) ? DATA : u), 'utf8')) });
+globalThis.fetch = async u => ({ ok: true, json: async () => JSON.parse(fs.readFileSync(path.join(ROOT, /h18-hype|h24-hype/.test(u) ? DATA : u), 'utf8')) });
 const dec = a => a.map(x => ({ t: x[0], o: x[1], h: x[2], l: x[3], c: x[4], v: x[5], done: true }));
 const b5 = dec(H.b5), agg = (a, ms) => { const m = new Map(); for (const b of a) { const k = b.t - b.t % ms, g = m.get(k); if (!g) m.set(k, { ...b, t: k }); else { g.h = Math.max(g.h, b.h); g.l = Math.min(g.l, b.l); g.c = b.c; g.v += b.v; } } return [...m.values()]; };
 const cut = b5.at(-1).t - 4 * 86400000, f = a => a.filter(b => b.t >= cut);
@@ -22,9 +22,9 @@ const pm = Object.create(PlanManager.prototype);
 pm.data = new Map([["HYPE", { bars: f(dec(H.b1h)), bars4: f(dec(H.b4h)), bars15: f(agg(b5, 900000)), bars5: f(b5), daily: dec(H.d1) }]]);
 pm.insts = { HYPE: { tick: 0.001, short: 'HYPE', key: 'HYPE' } }; pm.sims = new Map();
 pm.merge = (a, b) => { const m = new Map(a.map(x => [x.t, x])); for (const x of b) m.set(x.t, x); return [...m.values()].sort((p, q) => p.t - q.t); };
-const s = (await pm.prepOssz('HYPE', 'h18')).sb, tr = s.trades.filter(t => t.fills.length);
+const s = (await pm.prepOssz('HYPE', process.env.KIND || 'h18')).sb, tr = s.trades.filter(t => t.fills.length);
 const net = s.events.reduce((x, e) => x + e.pnl, 0), by = {};
-for (const t of tr) { const k = (t.hg ? 'kísérő short' : t.rec ? 'tripla long' : t.pt ? 'Mintacél-forduló' : t.ido ? 'Gyors esés long' : t.idoD ? 'Gyors esés DCA' : t.rk ? 'RSI-KDJ' : t.safe ? 'Biztos' : 'SB-rács') + '@' + t.sub, g = by[k] = by[k] || { n: 0, net: 0, vesztes: 0 }, p = t.realized - t.fees + (t.unreal || 0); g.n++; g.net += p; if (p < 0) g.vesztes++; }
+for (const t of tr) { const k = (t.hg ? 'kísérő short' : t.rec ? 'tripla long' : t.pt ? 'Mintacél-forduló' : t.ido ? 'Gyors esés long' : t.idoD ? 'Gyors esés DCA' : t.pe ? 'Minta-belépő' : t.rk ? 'RSI-KDJ' : t.safe ? 'Biztos' : 'SB-rács') + '@' + t.sub, g = by[k] = by[k] || { n: 0, net: 0, vesztes: 0 }, p = t.realized - t.fees + (t.unreal || 0); g.n++; g.net += p; if (p < 0) g.vesztes++; }
 for (const g of Object.values(by)) g.net = Math.round(g.net);
 console.log('nettó', Math.round(net), '$'); console.log('típusonként', JSON.stringify(by)); console.log('likvidációk', JSON.stringify(s.liqs || []));
 if (s.wob) console.log('1W OB', JSON.stringify(s.wob));

@@ -16,7 +16,7 @@ const usd = (x, sign = true) => !isFinite(x) ? "–" : `${sign && x >= 0 ? "+" :
 const cls = x => x >= 0 ? "up" : "dn";
 const OPEN = ["aktív", "részben", "védett"];
 let acc = "Összes", sub = "pos", mode = "all", view = "naplo";
-const KIND_OF = { ossz: "ossz", h18: "h18" }, KIND_TXT = { ossz: "180 nap + élő", h18: "18 hónap + élő" };
+const KIND_OF = { ossz: "ossz", h18: "h18", h24: "h24" }, KIND_TXT = { ossz: "180 nap + élő", h18: "18 hónap + élő", h24: "2 év + élő" };
 
 export function renderPaper(el, plans, key, rerender) {
   const live = plans.sim(key), bal = plans.balances(), f = x => (+x).toFixed(3);
@@ -28,7 +28,7 @@ export function renderPaper(el, plans, key, rerender) {
   if (OS) {
     sim = plans.simOssz(key, KIND);
     if (!sim) {
-      el.innerHTML = `<h2>Papírkereskedés – HYPE</h2>${viewTabs(view)}<p class="muted">Számolás (${KIND_TXT[KIND]})… ${KIND === "h18" ? "1–2 perc" : "fél perc"}.</p>`;
+      el.innerHTML = `<h2>Papírkereskedés – HYPE</h2>${viewTabs(view)}<p class="muted">Számolás (${KIND_TXT[KIND]})… ${KIND === "h24" ? "2–4 perc" : KIND === "h18" ? "1–2 perc" : "fél perc"}.</p>`;
       bindViews(el, rerender);
       plans.prepOssz(key, KIND).then(() => rerender()).catch(e => { el.insertAdjacentHTML("beforeend", `<p class="dn">Hiba: ${String(e.message || e)}</p>`); });
       return;
@@ -80,7 +80,7 @@ export function renderPaper(el, plans, key, rerender) {
     const F = globalThis.szezsoFlow, ids = F.insts.map(x => x.instId).filter(x => x.startsWith("HYPE")), wid = ids.find(x => F.walls && F.walls(x)), w = wid && F.walls(wid);
     o.push(`<p class="muted">Mély könyv (${w && w.full ? "teljes könyv, 5000 szint" : "400 szint"}, nyilvános${F.fullErr ? `; teljes könyv hiba: ${esc(F.fullErr)}` : ""}${F.oiErr ? `; OI hiba: ${esc(F.oiErr)}` : ""}): ${w ? `${wid.includes("XPERP") ? "X-Perp" : "perp"} – legnagyobb vételi falak ${w.B.slice(0, 3).map(([p, q]) => `${p.toFixed(2)} (${q})`).join(", ")}; eladási ${w.A.slice(0, 3).map(([p, q]) => `${p.toFixed(2)} (${q})`).join(", ")}; mélység ±1 % ${w.dB[0]} / ${w.dA[0]}, ±10 % ${w.dB[2]} / ${w.dA[2]} HYPE. Percenként mentve, a nyitott kamattal (OI) együtt.` : F.deepErr ? `<span style="color:#B71C1C">hiba – ${esc(String(F.deepErr))}</span>` : "vár adatra"}</p>`); }
   o.push(viewTabs(OS ? view : "naplo"));
-  o.push(`<p class="muted">Szabályverzió: v${RULES.v} (${RULES.date}). ${!OS ? `Élő: a mostani szabályokkal a kezdettől (${sim.days[0] ? fmtT.format(sim.days[0].T) : "–"}) teljesen újraszámolva, minden frissítéssel bővül.` : OS ? `${KIND_TXT[KIND]}: ${fmtT.format(sim.ossz.from)} – ${fmtT.format(sim.ossz.until)} a valódi gyertyákon (${KIND === "h18" ? "2025.11.04-ig Binance futures, 2026.05.20-ig OKX spot, utána OKX X-Perp" : "OKX X-Perp"}; a napi tervek úgy, ahogy a tablet elkészítette volna őket), utána az élő adat, a mostani szabályokkal végigjátszva, számlánkénti likvidációval. A számlák a beállított kezdőegyenlegről indulnak.${sim.ossz.synth ? ` Megjegyzés: ${esc(sim.ossz.synth)}.` : ""}` : ""}</p>`);
+  o.push(`<p class="muted">Szabályverzió: v${RULES.v} (${RULES.date}). ${!OS ? `Élő: a mostani szabályokkal a kezdettől (${sim.days[0] ? fmtT.format(sim.days[0].T) : "–"}) teljesen újraszámolva, minden frissítéssel bővül.` : OS ? `${KIND_TXT[KIND]}: ${fmtT.format(sim.ossz.from)} – ${fmtT.format(sim.ossz.until)} a valódi gyertyákon (${KIND === "h24" ? "2025.05.30-ig Bitget spot, 2025.11.04-ig Binance futures, 2026.05.20-ig OKX spot, utána OKX X-Perp; a régi szakasz volumene becsült skálán" : KIND === "h18" ? "2025.11.04-ig Binance futures, 2026.05.20-ig OKX spot, utána OKX X-Perp" : "OKX X-Perp"}; a napi tervek úgy, ahogy a tablet elkészítette volna őket), utána az élő adat, a mostani szabályokkal végigjátszva, számlánkénti likvidációval. A számlák a beállított kezdőegyenlegről indulnak.${sim.ossz.synth ? ` Megjegyzés: ${esc(sim.ossz.synth)}.` : ""}` : ""}</p>`);
   if (haltOn) o.push(`<p style="background:#FFEBEE;color:#B71C1C;padding:6px 10px;border-radius:6px"><b>VÉSZFÉK:</b> a fiók saját tőkéje 20 %-nál többet esett – új belépő nincs, csak a meglévők kezelése.</p>`);
   // a rács és a silver bullet külön: így a rácsos kereskedés statisztikája tiszta marad
   if (V4) {
@@ -233,7 +233,7 @@ export function renderPaper(el, plans, key, rerender) {
   };
 }
 
-const viewTabs = v => `<div class="ptabs"><button data-view="naplo" class="${v === "naplo" ? "on" : ""}">Élő</button><button data-view="ossz" class="${v === "ossz" ? "on" : ""}">180 nap + élő</button><button data-view="h18" class="${v === "h18" ? "on" : ""}">18 hónap + élő</button></div>`;
+const viewTabs = v => `<div class="ptabs"><button data-view="naplo" class="${v === "naplo" ? "on" : ""}">Élő</button><button data-view="ossz" class="${v === "ossz" ? "on" : ""}">180 nap + élő</button><button data-view="h18" class="${v === "h18" ? "on" : ""}">18 hónap + élő</button><button data-view="h24" class="${v === "h24" ? "on" : ""}">2 év + élő</button></div>`;
 function bindViews(el, rerender) { el.querySelectorAll("[data-view]").forEach(b => b.onclick = () => { view = b.dataset.view; rerender(); }); }
 const side = t => `<span class="${t.dir > 0 ? "up" : "dn"}">${t.dir > 0 ? "Long" : "Short"}</span>`;
 const roleTxt = t => ({ full: "egyben TP1", split: "50/30/20", swing: "swing" }[t.role] || "–");

@@ -384,28 +384,31 @@ export class PlanManager {
   // kind: "ossz" – az utolsó 180 nap; "h18" – a teljes 18 hónap (mindkettő a mostani szabályokkal)
   async prepOssz(key, kind = "ossz") {
     if (this.insts[key].short !== "HYPE") return null;
-    if (!this.osszBase) {
-      const r = await fetch("data/h18-hype.json", { cache: "no-cache" });
-      if (!r.ok) throw new Error("a 18 hónapos adatfájl nem tölthető be (" + r.status + ")");
+    // v4.55: „2 év + élő” (kind "h24") a data/h24-hype.json-ból (2024.12.18-tól); a 180 nap és a 18 hónap a h18-ból
+    const FILE = kind === "h24" ? "data/h24-hype.json" : "data/h18-hype.json";
+    this.osszBases = this.osszBases || {};
+    if (!this.osszBases[FILE]) {
+      const r = await fetch(FILE, { cache: "no-cache" });
+      if (!r.ok) throw new Error((kind === "h24" ? "a 2 éves" : "a 18 hónapos") + " adatfájl nem tölthető be (" + r.status + ")");
       const j = await r.json(), dec = a => a.map(x => ({ t: x[0], o: x[1], h: x[2], l: x[3], c: x[4], v: x[5] }));
       const b5 = dec(j.b5), b15 = [];                                // a 15m gyertyák az 5m-ből
       for (const b of b5) { const t = Math.floor(b.t / 900000) * 900000, y = b15[b15.length - 1];
         if (y && y.t === t) { y.h = Math.max(y.h, b.h); y.l = Math.min(y.l, b.l); y.c = b.c; y.v += b.v; } else b15.push({ ...b, t }); }
-      this.osszBase = { ...j, bars5: b5, bars15: b15, bars: dec(j.b1h), bars4: dec(j.b4h), daily: dec(j.d1) };
+      this.osszBases[FILE] = { ...j, bars5: b5, bars15: b15, bars: dec(j.b1h), bars4: dec(j.b4h), daily: dec(j.d1) };
     }
-    const d = this.data.get(key), B = this.osszBase, st = this.store(key);
+    const d = this.data.get(key), B = this.osszBases[FILE], st = this.store(key);
     const lastLive = d && d.bars15.length ? d.bars15[d.bars15.length - 1].t : 0;
     this.osszSims = this.osszSims || {};
     const c = this.osszSims[kind];
     if (c && c.lastLive === lastLive) return c.sim;
     const m = (a, b) => this.merge(a, b || []);
     // 180 nap: ugyanabból az adatból, csak az utolsó 180 nap tervei (a jelzők a teljes előzményből számolnak)
-    const from = kind === "h18" ? B.from : B.until - 180 * DAY, bd = Object.fromEntries(Object.entries(B.days).filter(([, x]) => x.T >= from));
+    const from = kind === "h18" || kind === "h24" ? (B.from ?? Math.min(...Object.values(B.days).map(x => x.T))) : B.until - 180 * DAY, bd = Object.fromEntries(Object.entries(B.days).filter(([, x]) => x.T >= from));
     const src = { d: { bars5: m(B.bars5, d.bars5), bars15: m(B.bars15, d.bars15), bars: m(B.bars, d.bars), bars4: m(B.bars4, d.bars4), daily: m(B.daily, d.daily) },
       st: { days: { ...bd, ...st.days } }, v: REAL_V };
     await new Promise(r => setTimeout(r, 30));                     // a „számolás…” felirat kirajzolódhasson
     const sim = this.runSim(key, src);
-    if (sim) { sim.ossz = { from, until: B.until, synth: kind === "h18" ? B.synth : null, kind }; sim.balUsed = null; }
+    if (sim) { sim.ossz = { from, until: B.until, synth: kind === "h18" || kind === "h24" ? B.synth : null, kind }; sim.balUsed = null; }
     this.osszSims[kind] = { lastLive, sim };
     return sim;
   }

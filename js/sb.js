@@ -31,6 +31,7 @@ import { unitFor } from "./grid.js";
 import { makeFilter, to15 } from "./filters.js";
 import { rsi, kdj } from "./engine/osc.js";
 import { patterns2 } from "./engine/patterns2.js";
+import { allPatterns } from "./engine/patterns.js";
 import { revOk, revOk1, contOk } from "./engine/patcel.js";
 
 const V0 = {};
@@ -164,6 +165,29 @@ export function simulateSB(bars, cfg) {
   const IDO = V.ido ?? cfg.ido, IDOM = V.idoMode ?? cfg.idoMode, IDOTP = V.idoTp ?? cfg.idoTp ?? 0.03, IACC = V.idoAcc || cfg.safeAcc || "SB", IH = [], IHi = new Map();
   if (IDO) { for (const x of bars) { const k = x.t - x.t % 3600000, g = IH[IH.length - 1]; if (!g || g.t !== k) IH.push({ t: k, o: x.o, h: x.h, l: x.l, c: x.c }); else { g.h = Math.max(g.h, x.h); g.l = Math.min(g.l, x.l); g.c = x.c; } }
     let a = null; IH.forEach((x, k) => { const p = IH[k - 1] || x, tr = Math.max(x.h - x.l, Math.abs(x.h - p.c), Math.abs(x.l - p.c)); x.atr = a = a == null ? tr : a + (tr - a) / 14; IHi.set(x.t + 3600000, k); }); }
+  // kísérlet (V.patEnt: "uj" | "regi" | "mind"; Zsófi, 2026-12-02; mérés: teszt/mintahasonlit.mjs): a mért, mindkét évben pozitív
+  // 1h-s minták belépőként, DCA-körként (mint a gyors esés), TP a minta célja (a vonal előtt), ha az ≥ 0,5 ATR, különben +3 %.
+  //  új: gyémánt kitörés felfelé, csésze füllel kitörés, megafon felső széléről (short), emelkedő ék kitörés felfelé
+  //  régi (a Pine-alapú felismerő): fordított fej-váll, emelkedő háromszög (long)
+  const PE = [], PEi = new Map();
+  if (V.patEnt) { const H = []; for (const x of bars) { const k = x.t - x.t % 3600000, g = H[H.length - 1]; if (!g || g.t !== k) H.push({ t: k, o: x.o, h: x.h, l: x.l, c: x.c, v: x.v || 0, done: true }); else { g.h = Math.max(g.h, x.h); g.l = Math.min(g.l, x.l); g.c = x.c; g.v += x.v || 0; } }
+    H.pop(); let a = null; const A = H.map((x, k) => { const p = H[k - 1] || x, tr = Math.max(x.h - x.l, Math.abs(x.h - p.c), Math.abs(x.l - p.c)); return a = a == null ? tr : a + (tr - a) / 14; });
+    const NEW = [/^gyémánt – kitörés felfelé/, /^csésze füllel – kitörés/, /^táguló forma \(megafon\) – felső szélről/, /^emelkedő ék – kitörés felfelé/], OLD = ["Fordított fej-váll", "Emelkedő háromszög"];
+    if (V.patEnt !== "regi") { const idx = new Map(H.map((b, k) => [b.t, k])); for (const x of patterns2(H, 3600, Infinity).sig) if (NEW.some(r => r.test(x.name))) { const k = idx.get(x.t); PE.push({ T: x.t + 3600000, d: x.dir, tgt: x.target, a: A[k], c: H[k].c, why: "1h " + x.name }); } }
+    if (V.patEnt !== "uj") { const seen = new Set(); for (let i = 300; i < H.length; i++) { const r = allPatterns(H.slice(i - 299, i + 1)); for (const p of r.chart || []) { if (!OLD.includes(p.name) || p.dir !== 1 || p.target == null) continue;
+      const key = p.name + "|" + Math.round((p.neck ?? p.target) / (0.5 * A[i])); if (seen.has(key)) continue; seen.add(key); PE.push({ T: H[i].t + 3600000, d: 1, tgt: p.target - 0.1 * A[i], a: A[i], c: H[i].c, why: "1h (régi) " + p.name }); } } }
+    for (const o of PE) { const L = PEi.get(o.T) || []; L.push(o); PEi.set(o.T, L); } }
+  function peStep(i, b) { const T = b.t + 300000, L = PEi.get(T); if (!L || halted || V.noSB || sbDead) return;
+    for (const o of L) { const dir = o.d; let sub = null; for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < 2) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } }
+      if (!sub) continue; const e = b.c, legs = [{ p: e, why: `minta-belépő (${o.why})`, units: U0 }];
+      for (let q = 1; q < 4; q++) { const prev = legs[q - 1].p, st = stepD(prev, 4); legs.push({ p: prev - dir * st, why: `DCA${q}`, units: LU[q] }); }
+      const worst = legs[3].p - dir * stepD(legs[3].p, 4), wl = legs.reduce((y, l) => y + l.units * dir * (l.p - worst), 0), eq2 = base(sub, T) + (realSub[sub] || 0);
+      const cap = 10 * eq2 / legs.reduce((y, l) => y + l.units * l.p, 0), uFull = Math.min((RISK ?? 0.25) * eq2 / wl, cap), unit = Math.floor(Math.min(uFull, crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10;
+      if (!(unit > 0) || unit < MINF * uFull) continue;
+      const tp = dir * (o.tgt - e) >= 0.5 * o.a ? o.tgt : e * (1 + dir * 0.03);
+      const t = { id: ++id, acc: "SB", sub, rk: true, pe: true, dir, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: "Minta-belépő",
+        wkey: "pe" + T + dir, fvg: null, target: null, L: null, atr: o.a, fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true, why: o.why };
+      setTp(t, tp, `minta célja (${o.why})`, b); trades.push(t); fill(t, 0, b, TAKER_); } }
   const idoSt = { month: -1, start: 0, pnl: 0, halt: false, run: 0, pause: 0, n: 0, list: [] };
   const allEq = t => [...new Set([...(cfg.sbAccs || []), IACC])].reduce((x, a) => x + base(a, t) + (realSub[a] || 0), 0);
   const ptPending = (t, d) => PT.filter(o => o.d === d && o.T <= t && o.endT > t && !o.cont);
@@ -614,6 +638,7 @@ export function simulateSB(bars, cfg) {
     if (RK && S4) rkStep(i, b, lines);
     if (V.patRev && S4) ptStep(i, b, lines);
     if (IDO && S4) idoStep(i, b);
+    if (V.patEnt && S4) peStep(i, b);
     if (needLog && (b.t + 300000) % 3600000 === 0) for (const a of [...cfg.sbAccs, cfg.safeAcc]) { const x = statAt(a, b.c, b.t); if (x.need > 1) { const g = needLog[a] = needLog[a] || { h: 0, max: 0, crash: 0, margin: 0, both: 0 }; g.h++; g.max = Math.max(g.max, x.need); const c1 = x.crash - 0.9 * x.eq > 1, c2 = x.full / 10 - x.eq > 1; if (c1 && c2) g.both++; else if (c1) g.crash++; else g.margin++; } }
 
     // megbízások: az FVG után mindkét irányba, a cél (az ablak nyitóvonala) két oldalán
