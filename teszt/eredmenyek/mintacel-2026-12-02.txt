@@ -1,0 +1,87 @@
+A) a cél elérése: hányszor jön előbb a cél, mint a stop (a jelek közül)
+15m  jelek 12326, cél előbb 4083 (33 %), stop előbb 7646
+1h   jelek 3093, cél előbb 1080 (35 %), stop előbb 1863
+4h   jelek 756, cél előbb 318 (42 %), stop előbb 400
+1D   jelek 122, cél előbb 31 (25 %), stop előbb 82
+
+B) a célnál: forduló vs továbbfutó kereskedés (2R, stop 1 ATR), idősíkonként
+15m                                      n 4083 | FORDULÓ -0.10 R (kontroll -0.15; félévek +0.04 / -0.20) | TOVÁBB -0.27 R (kontroll -0.14) | max vissza 2.9 ATR, max tovább 3.1 ATR
+1h                                       n 1080 | FORDULÓ +0.08 R (kontroll -0.09; félévek +0.22 / -0.06) | TOVÁBB -0.39 R (kontroll -0.06) | max vissza 2.8 ATR, max tovább 3.0 ATR
+4h                                       n  318 | FORDULÓ -0.06 R (kontroll -0.03; félévek -0.18 / +0.04) | TOVÁBB -0.06 R (kontroll -0.10) | max vissza 2.5 ATR, max tovább 3.2 ATR
+1D                                       n   31 | FORDULÓ +0.92 R (kontroll +0.18; félévek +1.69 / +0.55) | TOVÁBB -0.34 R (kontroll -0.12) | max vissza 3.6 ATR, max tovább 2.7 ATR
+MIND                                     n 5512 | FORDULÓ -0.05 R (kontroll -0.13; félévek +0.07 / -0.16) | TOVÁBB -0.28 R (kontroll -0.12) | max vissza 2.9 ATR, max tovább 3.1 ATR
+
+C) több idősík: a célhoz egy másik idősík még nyitott mintacélja is közel esik
+egybeesik (bármelyik irány)              n 1120 | FORDULÓ -0.04 R (kontroll -0.10; félévek +0.16 / -0.21) | TOVÁBB -0.28 R (kontroll -0.11) | max vissza 2.8 ATR, max tovább 3.2 ATR
+egybeesik (azonos irányú minta)          n 1120 | FORDULÓ -0.04 R (kontroll -0.10; félévek +0.16 / -0.21) | TOVÁBB -0.28 R (kontroll -0.11) | max vissza 2.8 ATR, max tovább 3.2 ATR
+nem esik egybe                           n 4392 | FORDULÓ -0.06 R (kontroll -0.14; félévek +0.05 / -0.15) | TOVÁBB -0.28 R (kontroll -0.13) | max vissza 2.9 ATR, max tovább 3.1 ATR
+  15m egybeesik                          n  575 | FORDULÓ -0.06 R (kontroll -0.14; félévek +0.18 / -0.24) | TOVÁBB -0.32 R (kontroll -0.15) | max vissza 2.9 ATR, max tovább 3.1 ATR
+  15m nem                                n 3508 | FORDULÓ -0.10 R (kontroll -0.16; félévek +0.01 / -0.20) | TOVÁBB -0.26 R (kontroll -0.14) | max vissza 3.0 ATR, max tovább 3.1 ATR
+  1h egybeesik                           n  398 | FORDULÓ -0.08 R (kontroll -0.10; félévek +0.12 / -0.27) | TOVÁBB -0.26 R (kontroll -0.05) | max vissza 2.7 ATR, max tovább 3.4 ATR
+  1h nem                                 n  682 | FORDULÓ +0.17 R (kontroll -0.08; félévek +0.28 / +0.06) | TOVÁBB -0.47 R (kontroll -0.07) | max vissza 2.8 ATR, max tovább 2.8 ATR
+  4h egybeesik                           n  131 | FORDULÓ -0.04 R (kontroll +0.03; félévek +0.02 / -0.10) | TOVÁBB -0.18 R (kontroll -0.13) | max vissza 2.5 ATR, max tovább 3.3 ATR
+  4h nem                                 n  187 | FORDULÓ -0.07 R (kontroll -0.08; félévek -0.32 / +0.14) | TOVÁBB +0.01 R (kontroll -0.08) | max vissza 2.4 ATR, max tovább 3.1 ATR
+  1D egybeesik                           n   16 | FORDULÓ +1.23 R (kontroll -0.01; félévek +1.99 / +0.98) | TOVÁBB -0.46 R (kontroll +0.01) | max vissza 3.8 ATR, max tovább 2.3 ATR
+  1D nem                                 n   15 | FORDULÓ +0.58 R (kontroll +0.38; félévek +1.49 / -0.02) | TOVÁBB -0.22 R (kontroll -0.26) | max vissza 3.4 ATR, max tovább 3.2 ATR
+
+D) mintacsaládonként (n ≥ 15), idősík szerint
+1h · emelkedő háromszög ▼                n   19 | FORDULÓ +0.98 R (kontroll -0.30; félévek +1.45 / +0.77) | TOVÁBB -0.59 R (kontroll +0.18) | max vissza 2.3 ATR, max tovább 1.9 ATR
+1h · emelkedő ék ▼                       n   27 | FORDULÓ +0.95 R (kontroll -0.14; félévek +0.78 / +1.28) | TOVÁBB -1.05 R (kontroll +0.01) | max vissza 3.5 ATR, max tovább 1.8 ATR
+4h · dupla alj ▲                         n   41 | FORDULÓ +0.81 R (kontroll -0.04; félévek +0.77 / +0.92) | TOVÁBB -0.15 R (kontroll -0.02) | max vissza 2.8 ATR, max tovább 2.4 ATR
+1h · táguló ék eső ▼                     n   25 | FORDULÓ +0.63 R (kontroll -0.01; félévek +0.54 / +0.81) | TOVÁBB -0.57 R (kontroll -0.20) | max vissza 3.0 ATR, max tovább 2.9 ATR
+1h · emelkedő háromszög ▲                n   27 | FORDULÓ +0.48 R (kontroll +0.02; félévek +0.77 / -0.08) | TOVÁBB -0.52 R (kontroll -0.15) | max vissza 4.2 ATR, max tovább 1.9 ATR
+15m · emelkedő ék ▲                      n   51 | FORDULÓ +0.43 R (kontroll -0.19; félévek +0.61 / +0.26) | TOVÁBB -0.74 R (kontroll -0.22) | max vissza 3.7 ATR, max tovább 2.6 ATR
+1h · eső csatorna ▼                      n   63 | FORDULÓ +0.40 R (kontroll -0.10; félévek +0.70 / +0.08) | TOVÁBB -0.29 R (kontroll -0.03) | max vissza 3.0 ATR, max tovább 3.0 ATR
+1h · táguló ék emelkedő ▲                n   38 | FORDULÓ +0.35 R (kontroll +0.12; félévek +0.61 / +0.12) | TOVÁBB -0.67 R (kontroll -0.07) | max vissza 3.1 ATR, max tovább 2.8 ATR
+4h · táguló ék emelkedő ▼                n   25 | FORDULÓ +0.29 R (kontroll +0.15; félévek -0.69 / +0.84) | TOVÁBB -0.19 R (kontroll -0.06) | max vissza 3.7 ATR, max tovább 2.2 ATR
+15m · fordított fej-váll ▲               n  151 | FORDULÓ +0.28 R (kontroll -0.23; félévek +0.22 / +0.33) | TOVÁBB -0.53 R (kontroll -0.10) | max vissza 3.5 ATR, max tovább 2.8 ATR
+15m · tripla alj ▲                       n   33 | FORDULÓ +0.22 R (kontroll -0.08; félévek +0.38 / +0.07) | TOVÁBB -0.23 R (kontroll -0.16) | max vissza 2.9 ATR, max tovább 2.1 ATR
+1h · eső csatorna ▲                      n   81 | FORDULÓ +0.21 R (kontroll -0.01; félévek +0.37 / +0.01) | TOVÁBB -0.56 R (kontroll -0.06) | max vissza 2.5 ATR, max tovább 2.4 ATR
+15m · eső háromszög ▼                    n   66 | FORDULÓ +0.21 R (kontroll -0.22; félévek +0.34 / +0.09) | TOVÁBB +0.13 R (kontroll +0.01) | max vissza 3.0 ATR, max tovább 3.4 ATR
+15m · tripla tető ▼                      n   37 | FORDULÓ +0.19 R (kontroll -0.27; félévek +0.18 / +0.19) | TOVÁBB -0.09 R (kontroll +0.00) | max vissza 3.0 ATR, max tovább 3.4 ATR
+1h · táguló forma (megafon) ▼            n   29 | FORDULÓ +0.18 R (kontroll -0.06; félévek +0.54 / -0.32) | TOVÁBB -0.47 R (kontroll -0.19) | max vissza 3.7 ATR, max tovább 7.0 ATR
+15m · gyémánt ▼                          n   28 | FORDULÓ +0.18 R (kontroll -0.30; félévek -0.14 / +0.60) | TOVÁBB -0.17 R (kontroll +0.06) | max vissza 2.7 ATR, max tovább 2.6 ATR
+1h · eső háromszög ▼                     n   17 | FORDULÓ +0.17 R (kontroll -0.29; félévek +0.45 / -0.08) | TOVÁBB -1.02 R (kontroll +0.10) | max vissza 3.0 ATR, max tovább 1.7 ATR
+1h · emelkedő ék ▲                       n   27 | FORDULÓ +0.14 R (kontroll -0.14; félévek +0.06 / +0.27) | TOVÁBB -0.41 R (kontroll +0.12) | max vissza 3.1 ATR, max tovább 2.7 ATR
+1h · táguló ék emelkedő ▼                n   55 | FORDULÓ +0.13 R (kontroll -0.05; félévek +0.17 / +0.08) | TOVÁBB -0.13 R (kontroll -0.06) | max vissza 2.2 ATR, max tovább 3.1 ATR
+1h · emelkedő csatorna ▼                 n   70 | FORDULÓ +0.12 R (kontroll -0.12; félévek +0.62 / -0.50) | TOVÁBB -0.19 R (kontroll +0.06) | max vissza 2.5 ATR, max tovább 2.2 ATR
+15m · bikás zászlócska ▲                 n   53 | FORDULÓ +0.12 R (kontroll -0.17; félévek +0.29 / +0.02) | TOVÁBB -0.33 R (kontroll -0.07) | max vissza 3.4 ATR, max tovább 3.4 ATR
+15m · emelkedő csatorna ▲                n  180 | FORDULÓ +0.11 R (kontroll -0.14; félévek +0.36 / -0.10) | TOVÁBB -0.37 R (kontroll -0.15) | max vissza 3.0 ATR, max tovább 2.9 ATR
+15m · téglalap ▲                         n   83 | FORDULÓ +0.07 R (kontroll -0.05; félévek +0.33 / -0.21) | TOVÁBB -0.50 R (kontroll -0.26) | max vissza 3.3 ATR, max tovább 4.5 ATR
+15m · eső ék ▼                           n   42 | FORDULÓ +0.06 R (kontroll -0.13; félévek +0.89 / -0.28) | TOVÁBB -0.02 R (kontroll -0.03) | max vissza 3.2 ATR, max tovább 4.7 ATR
+15m · szimmetrikus háromszög ▼           n   15 | FORDULÓ +0.05 R (kontroll -0.18; félévek +0.39 / -0.33) | TOVÁBB -0.35 R (kontroll -0.15) | max vissza 3.8 ATR, max tovább 3.0 ATR
+15m · táguló forma (megafon) ▼           n  105 | FORDULÓ +0.05 R (kontroll -0.11; félévek +0.24 / -0.10) | TOVÁBB -0.44 R (kontroll -0.13) | max vissza 3.5 ATR, max tovább 3.0 ATR
+1h · emelkedő csatorna ▲                 n   48 | FORDULÓ +0.04 R (kontroll -0.03; félévek +0.04 / +0.04) | TOVÁBB -0.36 R (kontroll -0.13) | max vissza 2.7 ATR, max tovább 2.8 ATR
+15m · medvés zászlócska ▼                n   46 | FORDULÓ +0.03 R (kontroll -0.15; félévek +0.12 / -0.06) | TOVÁBB -0.23 R (kontroll -0.12) | max vissza 3.2 ATR, max tovább 4.7 ATR
+1h · eső ék ▲                            n   57 | FORDULÓ +0.00 R (kontroll -0.05; félévek +0.22 / -0.19) | TOVÁBB -0.50 R (kontroll -0.02) | max vissza 2.6 ATR, max tovább 4.1 ATR
+15m · dupla tető ▼                       n  369 | FORDULÓ -0.00 R (kontroll -0.17; félévek +0.04 / -0.05) | TOVÁBB -0.30 R (kontroll -0.17) | max vissza 3.1 ATR, max tovább 2.7 ATR
+15m · táguló ék eső ▲                    n  233 | FORDULÓ -0.02 R (kontroll -0.19; félévek +0.14 / -0.14) | TOVÁBB -0.29 R (kontroll -0.14) | max vissza 2.8 ATR, max tovább 2.9 ATR
+15m · csésze füllel ▲                    n   85 | FORDULÓ -0.08 R (kontroll -0.13; félévek +0.20 / -0.28) | TOVÁBB -0.29 R (kontroll -0.21) | max vissza 3.1 ATR, max tovább 3.4 ATR
+15m · téglalap ▼                         n   80 | FORDULÓ -0.08 R (kontroll -0.06; félévek -0.29 / +0.13) | TOVÁBB -0.17 R (kontroll -0.12) | max vissza 3.0 ATR, max tovább 3.3 ATR
+15m · emelkedő ék ▼                      n  150 | FORDULÓ -0.10 R (kontroll -0.20; félévek -0.01 / -0.21) | TOVÁBB -0.35 R (kontroll -0.08) | max vissza 3.2 ATR, max tovább 2.7 ATR
+1h · fordított fej-váll ▲                n   43 | FORDULÓ -0.11 R (kontroll -0.05; félévek -0.16 / -0.06) | TOVÁBB -0.04 R (kontroll -0.30) | max vissza 3.4 ATR, max tovább 2.9 ATR
+15m · eső ék ▲                           n  110 | FORDULÓ -0.11 R (kontroll -0.14; félévek -0.17 / -0.07) | TOVÁBB -0.30 R (kontroll -0.19) | max vissza 2.9 ATR, max tovább 3.4 ATR
+1h · táguló ék eső ▲                     n   55 | FORDULÓ -0.11 R (kontroll -0.13; félévek +0.16 / -0.34) | TOVÁBB -0.45 R (kontroll -0.14) | max vissza 2.3 ATR, max tovább 2.9 ATR
+1h · dupla alj ▲                         n  103 | FORDULÓ -0.12 R (kontroll -0.14; félévek -0.25 / -0.02) | TOVÁBB -0.57 R (kontroll -0.08) | max vissza 2.7 ATR, max tovább 2.6 ATR
+1h · dupla tető ▼                        n   84 | FORDULÓ -0.13 R (kontroll -0.12; félévek -0.03 / -0.26) | TOVÁBB -0.29 R (kontroll -0.14) | max vissza 2.1 ATR, max tovább 2.6 ATR
+15m · emelkedő háromszög ▲               n   89 | FORDULÓ -0.14 R (kontroll -0.19; félévek -0.07 / -0.18) | TOVÁBB -0.39 R (kontroll -0.09) | max vissza 3.1 ATR, max tovább 3.0 ATR
+15m · táguló ék emelkedő ▼               n  225 | FORDULÓ -0.15 R (kontroll -0.06; félévek -0.04 / -0.23) | TOVÁBB -0.14 R (kontroll -0.18) | max vissza 2.6 ATR, max tovább 3.1 ATR
+15m · táguló ék emelkedő ▲               n  156 | FORDULÓ -0.17 R (kontroll -0.14; félévek +0.40 / -0.45) | TOVÁBB -0.18 R (kontroll -0.10) | max vissza 2.5 ATR, max tovább 3.3 ATR
+15m · emelkedő csatorna ▼                n  217 | FORDULÓ -0.17 R (kontroll -0.12; félévek -0.14 / -0.21) | TOVÁBB -0.23 R (kontroll -0.10) | max vissza 2.7 ATR, max tovább 2.8 ATR
+15m · eső csatorna ▲                     n  217 | FORDULÓ -0.18 R (kontroll -0.19; félévek -0.07 / -0.29) | TOVÁBB -0.26 R (kontroll -0.17) | max vissza 2.7 ATR, max tovább 2.9 ATR
+15m · táguló forma (megafon) ▲           n  115 | FORDULÓ -0.20 R (kontroll -0.15; félévek -0.45 / -0.06) | TOVÁBB -0.27 R (kontroll -0.11) | max vissza 2.7 ATR, max tovább 3.6 ATR
+1h · fej-váll ▼                          n   31 | FORDULÓ -0.21 R (kontroll -0.12; félévek -0.13 / -0.26) | TOVÁBB -0.69 R (kontroll +0.10) | max vissza 2.6 ATR, max tovább 2.8 ATR
+15m · gyémánt ▲                          n   25 | FORDULÓ -0.21 R (kontroll -0.10; félévek +0.76 / -0.67) | TOVÁBB -0.33 R (kontroll -0.32) | max vissza 3.2 ATR, max tovább 4.1 ATR
+15m · eső háromszög ▲                    n  113 | FORDULÓ -0.22 R (kontroll -0.17; félévek -0.01 / -0.37) | TOVÁBB -0.17 R (kontroll -0.23) | max vissza 2.7 ATR, max tovább 3.9 ATR
+1h · csésze füllel ▲                     n   28 | FORDULÓ -0.23 R (kontroll -0.31; félévek -0.16 / -0.29) | TOVÁBB +0.52 R (kontroll +0.03) | max vissza 2.5 ATR, max tovább 5.8 ATR
+1h · téglalap ▲                          n   18 | FORDULÓ -0.23 R (kontroll -0.13; félévek -0.42 / +0.41) | TOVÁBB -0.23 R (kontroll +0.03) | max vissza 1.8 ATR, max tovább 3.6 ATR
+15m · dupla alj ▲                        n  364 | FORDULÓ -0.24 R (kontroll -0.12; félévek +0.03 / -0.46) | TOVÁBB -0.26 R (kontroll -0.16) | max vissza 2.9 ATR, max tovább 3.0 ATR
+15m · fej-váll ▼                         n  149 | FORDULÓ -0.25 R (kontroll -0.26; félévek -0.10 / -0.37) | TOVÁBB -0.31 R (kontroll -0.07) | max vissza 2.8 ATR, max tovább 3.0 ATR
+15m · fordított csésze ▼                 n   73 | FORDULÓ -0.28 R (kontroll -0.13; félévek +0.01 / -0.54) | TOVÁBB -0.09 R (kontroll -0.11) | max vissza 2.9 ATR, max tovább 3.8 ATR
+15m · eső csatorna ▼                     n  172 | FORDULÓ -0.31 R (kontroll -0.20; félévek -0.36 / -0.28) | TOVÁBB -0.10 R (kontroll -0.06) | max vissza 2.6 ATR, max tovább 3.2 ATR
+1h · eső háromszög ▲                     n   31 | FORDULÓ -0.32 R (kontroll -0.08; félévek +0.10 / -0.62) | TOVÁBB -0.22 R (kontroll -0.24) | max vissza 3.4 ATR, max tovább 2.7 ATR
+15m · emelkedő háromszög ▼               n  101 | FORDULÓ -0.35 R (kontroll -0.13; félévek -0.15 / -0.56) | TOVÁBB +0.01 R (kontroll -0.24) | max vissza 2.7 ATR, max tovább 3.0 ATR
+4h · emelkedő csatorna ▼                 n   26 | FORDULÓ -0.38 R (kontroll -0.13; félévek -1.03 / +0.17) | TOVÁBB +0.01 R (kontroll -0.02) | max vissza 2.2 ATR, max tovább 2.8 ATR
+15m · táguló ék eső ▼                    n  126 | FORDULÓ -0.38 R (kontroll -0.14; félévek -0.26 / -0.46) | TOVÁBB -0.29 R (kontroll -0.18) | max vissza 3.3 ATR, max tovább 3.0 ATR
+4h · dupla tető ▼                        n   30 | FORDULÓ -0.47 R (kontroll +0.01; félévek -0.60 / -0.44) | TOVÁBB -0.17 R (kontroll -0.12) | max vissza 2.2 ATR, max tovább 2.9 ATR
+1h · táguló forma (megafon) ▲            n   25 | FORDULÓ -0.72 R (kontroll -0.16; félévek -1.08 / -0.55) | TOVÁBB +0.31 R (kontroll -0.03) | max vissza 2.1 ATR, max tovább 5.7 ATR
