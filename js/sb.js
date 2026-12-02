@@ -32,6 +32,8 @@ import { makeFilter, to15 } from "./filters.js";
 import { rsi, kdj } from "./engine/osc.js";
 import { patterns2 } from "./engine/patterns2.js";
 import { allPatterns } from "./engine/patterns.js";
+import { mostTouched } from "./engine/struct2.js";
+import { volumeProfile } from "./engine/vp.js";
 import { revOk, revOk1, contOk } from "./engine/patcel.js";
 
 const V0 = {};
@@ -124,24 +126,38 @@ export function simulateSB(bars, cfg) {
   if (GPD) { for (const x of bars) { const k = x.t - x.t % 86400000, g = GDAY[GDAY.length - 1]; if (!g || g.t !== k) GDAY.push({ t: k, o: x.o, h: x.h, l: x.l, c: x.c }); else { g.h = Math.max(g.h, x.h); g.l = Math.min(g.l, x.l); g.c = x.c; } } }
   const gpZones = t => { const k0 = t - t % 86400000, done = GDAY.filter(x => x.t + 86400000 <= k0).slice(-30); if (done.length < 12) return [];
     const adr = i => { let s2 = 0, n = 0; for (let q = Math.max(0, i - 9); q <= i; q++) { s2 += done[q].h - done[q].l; n++; } return s2 / n; }, half = adr(done.length - 1) * 0.03 / 2, out = [];
-    for (let i = Math.max(0, done.length - 20); i < done.length; i++) { const x = done[i], cs = x.h - x.l, A = adr(i); if (!(A > 0) || cs / A < 1.6) continue;
+    for (let i = Math.max(0, done.length - 20); i < done.length; i++) { const x = done[i], cs = x.h - x.l, A = adr(i); if (!(A > 0) || cs / A < ({ 10: 1.6, 9: 1.4, 8: 1.2, 7: 1.0 })[V.gpMin ?? cfg.gpMin ?? 10]) continue;
       const mid = x.l + cs * 0.559, z = { lower: mid - half, upper: mid + half, t: x.t };
       let fresh = true; for (let q = i + 1; q < done.length && fresh; q++) if (done[q].l <= z.upper && done[q].h >= z.lower) fresh = false;
       if (fresh && gpToday && gpToday.l <= z.upper && gpToday.h >= z.lower) fresh = false;
       if (fresh) out.push(z); }
     return out; };
+  // bővítés (V.dcaSrc = ["GP", "GY", "VP"]; Zsófi, 2026-12-02): a DCA-szint lehet friss GP (V.gpMin-től), a leggyakoribb ár (GY,
+  // struct2.mostTouched: 1h és 15m, az utolsó 200 gyertya) vagy a VPOC (vp.volumeProfile: 1h és 15m, az utolsó 100 gyertya) –
+  // óránként újraszámolva, csak a lezárt gyertyákból; a mostani ár alatt (long) a legközelebbi, legfeljebb V.gpDist-re.
+  const SRC = V.dcaSrc ?? cfg.dcaSrc ?? ["GP"], LH = [], LM = [], LHi = new Map(), LMi = new Map(), lvlCache = new Map();
+  if (GPD && SRC.some(x => x !== "GP")) { for (const [arr, ms, ix] of [[LH, 3600000, LHi], [LM, 900000, LMi]]) { for (const x of bars) { const k = x.t - x.t % ms, g = arr[arr.length - 1]; if (!g || g.t !== k) arr.push({ t: k, o: x.o, h: x.h, l: x.l, c: x.c, v: x.v || 0, done: true }); else { g.h = Math.max(g.h, x.h); g.l = Math.min(g.l, x.l); g.c = x.c; g.v += x.v || 0; } } arr.forEach((y, k) => ix.set(y.t + ms, k)); } }
+  const lvlAt = t => { const T = t - t % 3600000; if (lvlCache.has(T)) return lvlCache.get(T); const out = [];
+    const k1 = LHi.get(T), k2 = LMi.get(T);
+    for (const [arr, k, nm] of [[LH, k1, "1h"], [LM, k2, "15m"]]) { if (k == null || k < 210) continue;
+      if (SRC.includes("GY")) { const g = mostTouched(arr.slice(k - 199, k + 1), 200, 100); if (g) out.push({ p: g, src: "gyakori ár " + nm }); }
+      if (SRC.includes("VP")) { const v = volumeProfile(arr.slice(k - 99, k + 1), tick); if (v && v.poc) out.push({ p: v.poc, src: "VPOC " + nm }); } }
+    lvlCache.set(T, out); return out; };
   // 2. értelmezés (V.gpDca = "at"): a következő DCA-láb a friss 10/10-es GP-re kerül (a vonal elé), ha az a mostani ár és a
   // következő láb között, vagy legfeljebb V.gpDist-re alatta van; a mérete akkora, hogy az új átlagár a GP fölé ≈ 1 %-ra kerüljön
   // (felső határ: a hátralévő tervezett lábak összege). A cél ezután a rendszer szokásos DCA utáni célja.
   const gpPlace = (t, b) => { if (GPD !== "at" || t.ext || t.hg || t.ido || t.rec || t.gpPlaced || t.filled < 1 || t.filled >= 4 || !t.avg) return;
     const d = t.dir, k = t.filled, P = b.c, a = t.atr || 0.4, dist = (V.gpDist ?? cfg.gpDist ?? 0.08) * P;
-    const zs = gpZones(b.t).map(z => ({ z, G: d > 0 ? z.upper + 0.1 * a : z.lower - 0.1 * a })).filter(o => d * (P - o.G) > 0 && d * (P - o.G) <= dist && d * (t.avg - o.G) > 0).sort((x, y) => d * (y.G - x.G));
+    const cand = [...(SRC.includes("GP") ? gpZones(b.t).map(z => ({ G: d > 0 ? z.upper + 0.1 * a : z.lower - 0.1 * a, src: `friss golden pocket (≥ ${V.gpMin ?? cfg.gpMin ?? 10}/10)` })) : []),
+      ...lvlAt(b.t).map(l => ({ G: l.p + d * 0.1 * a, src: l.src }))];
+    const zs = cand.filter(o => d * (P - o.G) > 0 && d * (P - o.G) <= dist && d * (t.avg - o.G) > 0).sort((x, y) => d * (y.G - x.G));
     const o = zs[0]; if (!o) return;
     const tgt = o.G * (1 + d * 0.01), Q = t.open, A0 = t.avg; if (!(d * (A0 - tgt) > 0)) return;
     const qNeed = Q * d * (A0 - tgt) / (d * (tgt - o.G)); let rem = 0; for (let j = k; j < t.legs.length; j++) rem += t.legs[j].units * t.unit;
-    const q = Math.min(qNeed, rem); if (!(q > 0)) return;
+    // V.lvlSize = "leg": a nem-GP szinteken (GY, VPOC) csak a soron következő láb mérete (a láb csak az árszintre kerül)
+    const q = (V.lvlSize ?? cfg.lvlSize) === "leg" && !/golden/.test(o.src) ? Math.min(qNeed, t.legs[k].units * t.unit) : Math.min(qNeed, rem); if (!(q > 0)) return;
     const restU = t.legs.slice(k).reduce((x, l) => x + l.units, 0), left = rem - q;
-    t.legs.splice(k, 0, { p: o.G, why: `DCA${k} a friss 10/10-es golden pocketen (${f3(o.G)}), az átlagár ≈ 1 %-ra fölé`, units: q / t.unit });
+    t.legs.splice(k, 0, { p: o.G, why: `DCA${k} a(z) ${o.src} szintjén (${f3(o.G)}), az átlagár ≈ 1 %-ra fölé – golden pocket DCA`, units: q / t.unit });
     for (let j = k + 1; j < t.legs.length; j++) t.legs[j].units = restU > 0 ? t.legs[j].units / restU * left / t.unit : 0;
     t.legs = t.legs.slice(0, 4); t.gpPlaced = true; t.gpLeg = true; wlog(t, `${side(d)} DCA${k} → golden pocket ${f3(o.G)}, ${f3(q)} db`); };
   const gpAdjust = (t, k, P, b) => { if (!GPD || GPD === "at" || t.ext || t.hg || t.ido || t.rec || k < 1 || t.filled < 1 || !t.avg) return;
