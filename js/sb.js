@@ -181,6 +181,9 @@ export function simulateSB(bars, cfg) {
     let left = rem - q; const restU = t.legs.slice(k + 1).reduce((x, l) => x + l.units, 0);
     for (let j = k + 1; j < t.legs.length; j++) t.legs[j].units = restU > 0 ? t.legs[j].units / restU * left / t.unit : 0;
     t.gpTp = o.G; wlog(t, `${side(d)} DCA${k} a golden pocketre: ${f3(q)} db, cél ${f3(o.G)}`); };
+  // kísérlet (V.useFund; 2026-12-02): funding – óránként (a FUND táblából: óra → ráta), minden nyitott pozícióra:
+  // fizetés = irány × ráta × nyitott mennyiség × ár (pozitív rátánál a long fizet, a short kap). A tablet élő számolásában még nincs benne.
+  const FUND = V.useFund ? (globalThis.szezsoFund || null) : null; let fundSum = 0;
   const liqSeen = new Set(), minEq = {};
   // kísérlet (V.crashDca: "10" | "ob" | "first"; Zsófi, 2026-12-02): zuhanáskor (a zuhanásőr bekapcsol) a hátralévő DCA-lábak
   // fix helyre kerülnek: "10" = az előző töltéstől 10 $-onként; "ob" = az 1W volumetrikus order blokkok POC-jára (a blokk
@@ -285,7 +288,7 @@ export function simulateSB(bars, cfg) {
   const hstat = { n: 0, rec: 0, recWin: 0, list: [] };
   const posOf = a => trades.filter(t => !t.ext && t.sub === a && t.state === "aktív" && t.open > 0);
   const eqAt = (a, P) => base(a, tNow) + (realSub[a] || 0) + posOf(a).reduce((x, t) => x + t.dir * (P - t.avg) * t.open, 0);
-  const mmAt = (a, P) => posOf(a).reduce((x, t) => x + 0.01 * t.open * P, 0);
+  const mmAt = (a, P) => posOf(a).reduce((x, t) => x + (V.mm ?? 0.01) * t.open * P, 0);
   const poolAccs = () => [...new Set([...(cfg.sbAccs || []), HACC])];
   const deficit = P => poolAccs().filter(x => x !== HACC).reduce((s2, x) => s2 + Math.max(0, mmAt(x, P) - eqAt(x, P)), 0);
   const poolBad = (a, P) => a === HACC ? eqAt(a, P) < mmAt(a, P) : (mmAt(a, P) > eqAt(a, P) && deficit(P) > Math.max(0, eqAt(HACC, P) - mmAt(HACC, P)));
@@ -305,7 +308,7 @@ export function simulateSB(bars, cfg) {
     const eq0 = base(a, b.t) + (realSub[a] || 0), eq = eq0 + ts.reduce((x, t) => x + t.dir * (w(t) - t.avg) * t.open, 0);
     // diagnosztika: a számla legkisebb tőkéje a saját (realizált) tőkéjéhez képest, 5m gyertyán (a legrosszabb áron)
     const r = eq0 > 0 ? eq / eq0 : 1; if (!minEq[a] || r < minEq[a].r) minEq[a] = { r, t: b.t, eq, eq0 };
-    if (eq > ts.reduce((x, t) => x + 0.01 * t.open * w(t), 0)) return false;
+    if (eq > ts.reduce((x, t) => x + (V.mm ?? 0.01) * t.open * w(t), 0)) return false;
     for (const t of ts) { closePart(t, t.open, w(t), b, `LIKVIDÁLVA (a ${a} számla tőkéje elfogyott)`, TAKER_); wlog(t, `${a} számla likvidálva`); }
     for (const t of trades) if (!t.ext && t.sub === a && t.state === "vár") { t.state = "lejárt"; t.closeT = b.t; }
     (liqs = liqs || []).push({ t: b.t, sub: a, eq });
@@ -546,6 +549,8 @@ export function simulateSB(bars, cfg) {
   while (g4 < B4.length && B4[g4].t + 14400000 <= (bars[0] ? bars[0].t : 0)) g4++;
   for (let i = 2; i < bars.length; i++) {
     const b = bars[i], { m, wd } = nyMin(b.t); tNow = b.t; lastPx = b.c;
+    if (FUND && (b.t + 300000) % 3600000 === 0) { const r = FUND[b.t + 300000 - 3600000] ?? FUND[b.t + 300000];
+      if (r) for (const t of trades) if (!t.ext && t.state === "aktív" && t.open > 0) { const pay = t.dir * r * t.open * b.c; t.realized -= pay; if (t.sub) realSub[t.sub] = (realSub[t.sub] || 0) - pay; real -= pay; fundSum += pay; events.push({ t: b.t, acc: "SB", sub: t.sub, pnl: -pay, trade: t.id, why: "funding" }); } }
     if (GPD) { const k0 = b.t - b.t % 86400000; if (!gpToday || gpToday.t !== k0) gpToday = { t: k0, h: b.h, l: b.l }; else { gpToday.h = Math.max(gpToday.h, b.h); gpToday.l = Math.min(gpToday.l, b.l); } }
     if (S4 && cfg.safeAcc && B4.length) {
       while (g4 < B4.length && B4[g4].t + 14400000 <= b.t) { const x = B4[g4], y = B4[g4 - 2];
@@ -957,5 +962,5 @@ export function simulateSB(bars, cfg) {
   // v4.2: számlánkénti tőke és a teljes kitöltéshez szükséges margin (10×) – ha nem fér bele, a Papír fül átpakolást javasol
   const subStat = {};
   if (S4) for (const a of [...cfg.sbAccs, cfg.safeAcc].filter(Boolean)) subStat[a] = statAt(a, last.c, Infinity);
-  return { trades, events, last, windows, curve, halts, extNow, winTp, subStat, liqs: liqs || [], needLog, minEq, hstat, ido: IDO ? idoSt : null, wob: CD ? WOB.map(o => ({ bull: o.bull, poc: +o.poc.toFixed(2), top: +o.top.toFixed(2), bot: +o.bot.toFixed(2), delta: Math.round(o.delta), from: new Date(o.from).toISOString().slice(0, 10), dead: o.dead === Infinity ? null : new Date(o.dead).toISOString().slice(0, 10) })) : null };
+  return { trades, events, last, windows, curve, halts, extNow, winTp, subStat, liqs: liqs || [], needLog, minEq, hstat, fundSum, ido: IDO ? idoSt : null, wob: CD ? WOB.map(o => ({ bull: o.bull, poc: +o.poc.toFixed(2), top: +o.top.toFixed(2), bot: +o.bot.toFixed(2), delta: Math.round(o.delta), from: new Date(o.from).toISOString().slice(0, 10), dead: o.dead === Infinity ? null : new Date(o.dead).toISOString().slice(0, 10) })) : null };
 }

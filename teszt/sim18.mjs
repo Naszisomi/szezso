@@ -16,6 +16,7 @@ const b5 = dec(H.b5), agg = (a, ms) => { const m = new Map(); for (const b of a)
 const cut = b5.at(-1).t - 4 * 86400000, f = a => a.filter(b => b.t >= cut);
 const days = Object.fromEntries(Object.entries(H.days).sort((a, b) => a[1].T - b[1].T).slice(-3));
 st["szezso.plans.HYPE"] = JSON.stringify({ days }); const NOW = b5.at(-1).t + 300000; Date.now = () => NOW;
+if (process.env.FUND) globalThis.szezsoFund = JSON.parse(fs.readFileSync(process.env.FUND, 'utf8'));
 const { PlanManager, REAL_V } = await import(path.join(ROOT, 'js/plans.js'));
 Object.assign(REAL_V, JSON.parse(process.env.VJ || '{}'));
 const pm = Object.create(PlanManager.prototype);
@@ -29,6 +30,7 @@ for (const g of Object.values(by)) g.net = Math.round(g.net);
 console.log('nettó', Math.round(net), '$'); console.log('típusonként', JSON.stringify(by)); console.log('likvidációk', JSON.stringify(s.liqs || []));
 if (s.wob) console.log('1W OB', JSON.stringify(s.wob));
 const cr = tr.filter(t => (t.legs || []).some(l => l.crash)); console.log('zuhanás-módú körök', cr.length, 'nettó', Math.round(cr.reduce((x, t) => x + t.realized - t.fees + (t.unreal || 0), 0)));
+if (s.fundSum) console.log('funding összesen (fizetett +):', Math.round(s.fundSum));
 if (s.ido) { const L = s.ido.list.filter(x => x.R != null); console.log('gyors esés long:', s.ido.n, 'kör, nyerő', L.filter(x => x.R > 0).length, 'átl R', (L.reduce((a, x) => a + x.R, 0) / (L.length || 1)).toFixed(2)); }
 if (s.hstat) console.log('20$-esés', JSON.stringify(s.hstat));
 console.log('számlák legkisebb tőkéje (5m, a saját tőke %-ában):', Object.entries(s.minEq || {}).map(([k, v]) => `${k} ${Math.round(v.r * 100)} % (${Math.round(v.eq)} $, ${new Date(v.t).toISOString().slice(0, 16)})`).join(' · '));

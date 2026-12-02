@@ -1,0 +1,10 @@
+v457: realizált 564,620 | nyitott 0 | ÖSSZESEN 564,620 | 1. év 317,469 2. év 247,151 | DCA-szintes körök 226 {'friss golden pocket (≥ 8/10)': 226} | Al1 49 % (99045 $, 2026-01-21T17:35) · Fő 51 % (113607 $, 2025-10-30T08:45) | likv []
+okxf: realizált 536,066 | nyitott 0 | ÖSSZESEN 536,066 | 1. év 308,195 2. év 227,872 | DCA-szintes körök 226 {'friss golden pocket (≥ 8/10)': 226} | Al1 49 % (93798 $, 2026-01-21T17:35) · Fő 52 % (111464 $, 2025-10-30T08:45) | likv []
+hl: realizált 549,663 | nyitott 0 | ÖSSZESEN 549,663 | 1. év 312,789 2. év 236,874 | DCA-szintes körök 226 {'friss golden pocket (≥ 8/10)': 226} | Al1 49 % (95125 $, 2026-01-21T17:35) · Fő 52 % (112635 $, 2025-10-30T08:45) | likv []
+hl25: realizált 549,663 | nyitott 0 | ÖSSZESEN 549,663 | 1. év 312,789 2. év 236,874 | DCA-szintes körök 226 {'friss golden pocket (≥ 8/10)': 226} | Al1 49 % (95125 $, 2026-01-21T17:35) · Fő 52 % (112635 $, 2025-10-30T08:45) | likv []
+hl5: realizált 549,663 | nyitott 0 | ÖSSZESEN 549,663 | 1. év 312,789 2. év 236,874 | DCA-szintes körök 226 {'friss golden pocket (≥ 8/10)': 226} | Al1 49 % (95125 $, 2026-01-21T17:35) · Fő 52 % (112635 $, 2025-10-30T08:45) | likv []
+   v457: 14 napnál hosszabb 3 | leghosszabb 54 nap (lezárva) | tehercsökkentő leadások 8
+   okxf: 14 napnál hosszabb 3 | leghosszabb 54 nap (lezárva) | tehercsökkentő leadások 8
+   hl: 14 napnál hosszabb 3 | leghosszabb 54 nap (lezárva) | tehercsökkentő leadások 8
+   hl25: 14 napnál hosszabb 3 | leghosszabb 54 nap (lezárva) | tehercsökkentő leadások 8
+   hl5: 14 napnál hosszabb 3 | leghosszabb 54 nap (lezárva) | tehercsökkentő leadások 8
