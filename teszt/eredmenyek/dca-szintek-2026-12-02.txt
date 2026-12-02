@@ -6,3 +6,13 @@ alllegs139: realizált 498,848 | nyitott 0 | ÖSSZESEN 498,848 | 1. év 251,684 
 gp8s119: realizált 483,920 | nyitott -28,820 | ÖSSZESEN 455,100 | 1. év 252,418 2. év 231,502 | DCA-szintes körök 204 {'friss golden pocket (≥ 8/10)': 204} | Al1 51 % (83465 $, 2025-10-30T08:45) · Fő 47 % (131200 $, 2026-11-23T14:25) | likv []
 poif: realizált 472,549 | nyitott 0 | ÖSSZESEN 472,549 | 1. év 204,154 2. év 268,395 | DCA-szintes körök 802 {'POI (RBME)': 669, 'friss golden pocket (≥ 8/10)': 133} | Al1 8 % (7049 $, 2025-04-07T06:50) · Fő 17 % (14624 $, 2025-04-07T06:50) | likv []
 poil: realizált 539,185 | nyitott -66,739 | ÖSSZESEN 472,446 | 1. év 259,347 2. év 279,838 | DCA-szintes körök 888 {'POI (RBME)': 748, 'friss golden pocket (≥ 8/10)': 140} | Al1 53 % (178863 $, 2026-11-21T04:30) · Fő 31 % (28308 $, 2025-04-07T00:20) | likv []
+tr14: realizált 489,685 | nyitott -21,446 | ÖSSZESEN 468,239 | 1. év 271,760 2. év 217,925 | DCA-szintes körök 219 {'friss golden pocket (≥ 8/10)': 219} | Al1 51 % (93257 $, 2025-10-30T08:45) · Fő 50 % (96661 $, 2026-01-21T17:35) | likv []
+re6: realizált 451,872 | nyitott 0 | ÖSSZESEN 451,872 | 1. év 271,760 2. év 180,112 | DCA-szintes körök 219 {'friss golden pocket (≥ 8/10)': 219} | Al1 51 % (93257 $, 2025-10-30T08:45) · Fő 50 % (96661 $, 2026-01-21T17:35) | likv []
+re3: realizált 457,505 | nyitott 0 | ÖSSZESEN 457,505 | 1. év 271,760 2. év 185,745 | DCA-szintes körök 219 {'friss golden pocket (≥ 8/10)': 219} | Al1 51 % (93257 $, 2025-10-30T08:45) · Fő 50 % (96661 $, 2026-01-21T17:35) | likv []
+re3s139: realizált 429,895 | nyitott 0 | ÖSSZESEN 429,895 | 1. év 256,433 2. év 173,462 | DCA-szintes körök 200 {'friss golden pocket (≥ 8/10)': 200} | Al1 50 % (101036 $, 2026-01-21T17:35) · Fő 51 % (82133 $, 2025-10-30T08:45) | likv []
+re3s119: realizált 425,520 | nyitott 0 | ÖSSZESEN 425,520 | 1. év 252,418 2. év 173,102 | DCA-szintes körök 204 {'friss golden pocket (≥ 8/10)': 204} | Al1 51 % (83465 $, 2025-10-30T08:45) · Fő 50 % (97334 $, 2026-01-21T17:35) | likv []
+   tr14: 14 napnál hosszabb 3 | leghosszabb 54 nap (lezárva) | tehercsökkentő leadások 4
+   re6: 14 napnál hosszabb 3 | leghosszabb 54 nap (lezárva) | tehercsökkentő leadások 7
+   re3: 14 napnál hosszabb 3 | leghosszabb 54 nap (lezárva) | tehercsökkentő leadások 9
+   re3s139: 14 napnál hosszabb 3 | leghosszabb 54 nap (lezárva) | tehercsökkentő leadások 9
+   re3s119: 14 napnál hosszabb 3 | leghosszabb 54 nap (lezárva) | tehercsökkentő leadások 9

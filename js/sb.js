@@ -675,6 +675,25 @@ export function simulateSB(bars, cfg) {
       // (nullszaldós kiszállás az első visszatéréskor), "cut": piaci zárás a határidőn (a veszteség realizálva)
       if (t.gpTp != null && filled && d * (t.gpTp - posStop(t.avg, d)) > 0) { setTp(t, t.gpTp, `golden pocket (10/10, friss) – az átlagár ide hozva`, b); t.noTp1 = true; t.tp1 = null; }
       if (t.ageBE && filled) { const p = posStop(t.avg, d); setTp(t, p, `időkorlát: nullszaldó + díj (DCA után)`, b); t.noTp1 = true; t.tp1 = null; }
+      // kísérlet (V.trimAge = nap, V.trimPct; Zsófi, 2026-12-02 – „tehercsökkentés”): a régóta nyitott DCA-s kör a visszapattanásoknál
+      // leadja a legutóbbi DCA-lábakat (a legutóbb töltöttet először), ha az ár a láb töltési ára fölé ér V.trimPct-vel (alapból 1 %);
+      // a belépő mennyisége megmarad, az a szokásos (nullszaldós / TP) célnál zár. A leadott láb nem töltődik újra.
+      const TRA = V.trimAge ?? cfg.trimAge;
+      if (TRA && t.state === "aktív" && t.lastFill !== b.t && b.t - t.from > TRA * 86400000 && !t.ext && !t.hg && !t.ido && !t.rec) {
+        const tp = V.trimPct ?? cfg.trimPct ?? 0.01; t.trimDone = t.trimDone || 0;
+        const dca = t.fills.slice(1).filter(f => f.qty > 0), first = t.fills[0] ? t.fills[0].qty : 0;
+        for (let j = dca.length - 1 - t.trimDone; j >= 0; j--) { const f = dca[j], px = f.p * (1 + d * tp);
+          if (d > 0 ? b.h < px + tk : b.l > px - tk) break;
+          const q = Math.min(f.qty, t.open - first); if (!(q > 0)) break;
+          closePart(t, q, px, b, `tehercsökkentés: a DCA-láb (${f3(f.p)}) leadva ${Math.round(tp * 100)} %-kal fölötte`, MAKER); t.trimDone++; t.trimN = (t.trimN || 0) + 1;
+          // V.trimRe (pl. 0.06): a leadott láb újra kihelyezve mélyebben – a töltési ára alatt ennyivel (Zsófi: „még egyszer meg lehet dcázni mélyen”)
+          const RE = V.trimRe ?? cfg.trimRe; if (RE != null && t.state === "aktív") (t.reLegs = t.reLegs || []).push({ p: f.p * (1 - d * RE), q }); }
+        if (t.state !== "aktív") continue;
+      }
+      if (t.reLegs && t.reLegs.length && t.state === "aktív" && t.lastFill !== b.t) for (let j = t.reLegs.length - 1; j >= 0; j--) { const r = t.reLegs[j];
+        if (d > 0 ? b.l <= r.p - tk : b.h >= r.p + tk) { const fee = r.q * r.p * MAKER; realSub[t.sub] = (realSub[t.sub] || 0) - fee; const na = (t.avg * t.open + r.q * r.p) / (t.open + r.q); t.qty += r.q; t.open += r.q; t.avg = na; t.cost = na * t.qty; t.fees += fee;   // a NYITOTT rész átlaga (a részzárások után) t.lastFill = b.t;
+          t.fills.push({ t: b.t, p: r.p, qty: r.q, why: "újra-DCA", fee }); real -= fee; events.push({ t: b.t, acc: "SB", sub: t.sub, pnl: -fee, trade: t.id, why: "újra-DCA díj" }); t.trimDone = Math.max(0, t.trimDone - 1); t.reN = (t.reN || 0) + 1;
+          wlog(t, `${side(d)} újra-DCA mélyen ${f3(r.p)} (${f3(r.q)} db)`); t.reLegs.splice(j, 1); filled = true; } }
       const MAXAGE = V.maxAge ?? cfg.maxAge, AGEX = V.ageExit ?? cfg.ageExit;
       if (MAXAGE && !t.ageDone && t.state === "aktív" && t.filled >= 1 && b.t - t.from > MAXAGE * 86400000) { t.ageDone = true;
         if (AGEX === "cut") { closePart(t, t.open, b.c - d * 2 * tk, b, `időkorlát (${MAXAGE} nap) – zárás`, TAKER_); continue; }
