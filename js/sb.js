@@ -137,7 +137,17 @@ export function simulateSB(bars, cfg) {
   // óránként újraszámolva, csak a lezárt gyertyákból; a mostani ár alatt (long) a legközelebbi, legfeljebb V.gpDist-re.
   const SRC = V.dcaSrc ?? cfg.dcaSrc ?? ["GP"], LH = [], LM = [], LHi = new Map(), LMi = new Map(), lvlCache = new Map();
   if (GPD && SRC.some(x => x !== "GP")) { for (const [arr, ms, ix] of [[LH, 3600000, LHi], [LM, 900000, LMi]]) { for (const x of bars) { const k = x.t - x.t % ms, g = arr[arr.length - 1]; if (!g || g.t !== k) arr.push({ t: k, o: x.o, h: x.h, l: x.l, c: x.c, v: x.v || 0, done: true }); else { g.h = Math.max(g.h, x.h); g.l = Math.min(g.l, x.l); g.c = x.c; g.v += x.v || 0; } } arr.forEach((y, k) => ix.set(y.t + ms, k)); } }
+  // POI (RBME, a Pine POI indikátorból – struct2.pois): a NY 11:00–13:30 sáv közepe; a sáv végétől látszik, és az első érintéskor
+  // törlődik (az érintés csak a sáv vége után 870 perccel – pénteken +2 nappal – számít); egyszerre legfeljebb 10
+  const POIL = [];
+  if (GPD && SRC.includes("POI")) { let h = null, l = null, prev = false; const act = [];
+    for (const b of bars) { const { m, wd } = nyMin(b.t), inS = m >= 660 && m < 810;
+      if (inS && !prev) { h = b.h; l = b.l; } else if (inS) { h = Math.max(h, b.h); l = Math.min(l, b.l); }
+      if (!inS && prev && h !== null) { const o = { lvl: (h + l) / 2, from: b.t, active: b.t + 870 * 60000 + (wd === 5 ? 2 * 86400000 : 0), gone: Infinity }; POIL.push(o); act.push(o); h = l = null; while (act.length > 10) { act[0].gone = Math.min(act[0].gone, b.t); act.shift(); } }
+      for (let k = act.length - 1; k >= 0; k--) { const o = act[k]; if (b.t >= o.active && b.l <= o.lvl && b.h >= o.lvl) { o.gone = b.t; act.splice(k, 1); } }
+      prev = inS; } }
   const lvlAt = t => { const T = t - t % 3600000; if (lvlCache.has(T)) return lvlCache.get(T); const out = [];
+    for (const o of POIL) if (o.from <= t && o.gone > t) out.push({ p: o.lvl, src: "POI (RBME)" });
     const k1 = LHi.get(T), k2 = LMi.get(T);
     for (const [arr, k, nm] of [[LH, k1, "1h"], [LM, k2, "15m"]]) { if (k == null || k < 210) continue;
       if (SRC.includes("GY")) { const g = mostTouched(arr.slice(k - 199, k + 1), 200, 100); if (g) out.push({ p: g, src: "gyakori ár " + nm }); }
