@@ -19,6 +19,10 @@ export class FlowRecorder {
     this.ready = Promise.all(insts.map(async x => { this.bars.set(x.instId, await loadCandles("OF:" + x.instId, "5m")); this.status.set(x.instId, { n: 0, last: null, err: null }); }));
     this.ready.then(() => this.connect());
     setInterval(() => this.flush(), 30000);
+    // v4 (2026-12-02): a 400 szint HYPE-on csak kb. ±0,4 %-ot fed le – percenként a teljes könyv (books-full, 5000 szint, REST,
+    // nyilvános) és a nyitott kamat (public/open-interest) is, a HYPE termékekre; a teljes könyv falai a vödör `dwF` listájába,
+    // az OI a vödör `oi` mezőjébe kerül (így az OI-nak is lesz saját előzménye – az OKX rubik OI-előzménye a böngészőből nem érhető el)
+    this.ready.then(() => { this.pollFull(); setInterval(() => this.pollFull(), 60000); });
     if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => { if (document.hidden) this.flush(); });
   }
   connect() {
@@ -80,18 +84,40 @@ export class FlowRecorder {
     if (!k || action === "snapshot") { k = { bids: new Map(), asks: new Map(), lastS: 0 }; this.deep.set(instId, k); }
     for (const [lst, m] of [[r.bids || [], k.bids], [r.asks || [], k.asks]]) for (const y of lst) { const p = +y[0], q = +y[1]; if (q > 0) m.set(p, q); else m.delete(p); }
     k.ts = +r.ts || Date.now();
-    if (k.ts - k.lastS >= 60000) { k.lastS = k.ts; const w = this.walls(instId); if (w) { const b = this.bucket(instId, k.ts, w.mid); if (b) { (b.dw = b.dw || []).push(w); this.dirty.add(instId); } } }
+    if (k.ts - k.lastS >= 60000) { k.lastS = k.ts; const w = this.wallsOf(this.insts.find(x => x.instId === instId), k); if (w) { const b = this.bucket(instId, k.ts, w.mid); if (b) { (b.dw = b.dw || []).push(w); this.dirty.add(instId); } } }
   }
   // a mostani mély könyv összefoglalója: falak (5 tickes sávok, ±10 %, oldalanként 5 legnagyobb), mélység ±1 / 3 / 10 %
   walls(instId) {
-    const k = this.deep && this.deep.get(instId), inst = this.insts.find(x => x.instId === instId); if (!k || !k.bids.size || !k.asks.size) return null;
-    const bb = Math.max(...k.bids.keys()), ba = Math.min(...k.asks.keys()), mid = (bb + ba) / 2, bin = inst.step * 5, r2 = x => +x.toFixed(inst.step < 1 ? 2 : 0);
+    const f = this.full && this.full.get(instId); if (f && Date.now() - f.t < 180000) return f;   // ha van friss teljes könyv, az a pontosabb
+    const k = this.deep && this.deep.get(instId), inst = this.insts.find(x => x.instId === instId); return k ? this.wallsOf(inst, k) : null;
+  }
+  wallsOf(inst, k) {
+    if (!k || !k.bids.size || !k.asks.size) return null;
+    let bb = -Infinity, ba = Infinity; for (const p of k.bids.keys()) if (p > bb) bb = p; for (const p of k.asks.keys()) if (p < ba) ba = p;
+    const mid = (bb + ba) / 2, bin = inst.step * 5, r2 = x => +x.toFixed(inst.step < 1 ? 2 : 0);
     const side = (m, sgn) => { const bins = new Map(), dep = [0, 0, 0];
       for (const [p, q] of m) { const dist = sgn * (mid - p) / mid; if (dist < 0 || dist > 0.1) continue; const kk = Math.floor(p / bin) * bin; bins.set(kk, (bins.get(kk) || 0) + q);
         if (dist <= 0.01) dep[0] += q; if (dist <= 0.03) dep[1] += q; dep[2] += q; }
       return { top: [...bins].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([p, q]) => [r2(p), Math.round(q)]), dep: dep.map(Math.round) }; };
     const B = side(k.bids, 1), A = side(k.asks, -1);
     return { t: k.ts, mid: r2(mid), B: B.top, A: A.top, dB: B.dep, dA: A.dep, nB: k.bids.size, nA: k.asks.size };
+  }
+  async pollFull() {
+    if (typeof fetch === "undefined" || (typeof document !== "undefined" && document.hidden)) return;
+    for (const x of this.insts.filter(i => i.instId.startsWith("HYPE"))) {
+      try {
+        const r = await fetch(`https://www.okx.com/api/v5/market/books-full?instId=${encodeURIComponent(x.instId)}&sz=5000`), j = await r.json();
+        const d = j && j.data && j.data[0]; if (!d) { this.fullErr = (j && j.msg) || "üres válasz"; continue; }
+        const k = { bids: new Map(d.bids.map(y => [+y[0], +y[1]])), asks: new Map(d.asks.map(y => [+y[0], +y[1]])), ts: +d.ts || Date.now() };
+        const w = this.wallsOf(x, k); if (w) { w.full = true; const b = this.bucket(x.instId, k.ts, w.mid); if (b) { (b.dwF = b.dwF || []).push(w); this.dirty.add(x.instId); } (this.full = this.full || new Map()).set(x.instId, w); }
+        this.fullErr = null;
+      } catch (e) { this.fullErr = String(e.message || e); }
+      try {
+        const r = await fetch(`https://www.okx.com/api/v5/public/open-interest?instId=${encodeURIComponent(x.instId)}`), j = await r.json(), d = j && j.data && j.data[0];
+        if (d) { const st = this.status.get(x.instId), b = st && st.bbo ? this.bucket(x.instId, +d.ts || Date.now(), (st.bbo.pb + st.bbo.pa) / 2) : null;
+          if (b) { b.oi = [+d.oi, +d.oiCcy, d.oiUsd != null ? +d.oiUsd : null]; this.dirty.add(x.instId); } this.oiErr = null; }
+      } catch (e) { this.oiErr = String(e.message || e); }
+    }
   }
   flush() { for (const id of this.dirty) saveCandles("OF:" + id, "5m", this.bars.get(id)); this.dirty.clear(); }
   // összefoglaló a kijelzéshez
