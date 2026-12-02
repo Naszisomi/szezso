@@ -161,7 +161,7 @@ export function simulateSB(bars, cfg) {
   // DCA NÉLKÜL, szerkezeti stop (az utolsó 3 óra alja − 0,1 ATR), +1R-nél pozitív stop, cél 3R, 72 órás időstop. A V.idoAcc
   // (alapból az SB) számlán; egyszerre legfeljebb 2, 4 óránál sűrűbben nem. Vészfék: a modul havi vesztesége a hónap eleji teljes
   // tőke 10 %-a fölött → a hónap végéig áll; 5 vesztes egymás után → 24 óra szünet.
-  const IDO = V.ido, IACC = V.idoAcc || cfg.safeAcc || "SB", IH = [], IHi = new Map();
+  const IDO = V.ido ?? cfg.ido, IDOM = V.idoMode ?? cfg.idoMode, IDOTP = V.idoTp ?? cfg.idoTp ?? 0.03, IACC = V.idoAcc || cfg.safeAcc || "SB", IH = [], IHi = new Map();
   if (IDO) { for (const x of bars) { const k = x.t - x.t % 3600000, g = IH[IH.length - 1]; if (!g || g.t !== k) IH.push({ t: k, o: x.o, h: x.h, l: x.l, c: x.c }); else { g.h = Math.max(g.h, x.h); g.l = Math.min(g.l, x.l); g.c = x.c; } }
     let a = null; IH.forEach((x, k) => { const p = IH[k - 1] || x, tr = Math.max(x.h - x.l, Math.abs(x.h - p.c), Math.abs(x.l - p.c)); x.atr = a = a == null ? tr : a + (tr - a) / 14; IHi.set(x.t + 3600000, k); }); }
   const idoSt = { month: -1, start: 0, pnl: 0, halt: false, run: 0, pause: 0, n: 0, list: [] };
@@ -720,7 +720,7 @@ export function simulateSB(bars, cfg) {
     const op = trades.filter(t => (t.ido || t.idoD) && t.state === "aktív"); if (op.length >= 2 || op.some(t => T - t.from < 4 * 3600000)) return;
     const x = IH[k]; let h24 = 0, h48 = 0; for (let q = k - 47; q <= k; q++) { h48 = Math.max(h48, IH[q].h); if (q > k - 24) h24 = Math.max(h24, IH[q].h); }
     if (!((h24 - x.c) / h24 >= 0.12 || (h48 - x.c) / h48 >= 0.15)) return;
-    if (V.idoMode === "dca") {      // a jel DCA-s körként (RSI-KDJ-szerű méretezés, v4.53 létra + zuhanásőr) az SB-rács számlákon
+    if (IDOM === "dca") {      // a jel DCA-s körként (RSI-KDJ-szerű méretezés, v4.53 létra + zuhanásőr) az SB-rács számlákon
       const dir = 1; let sub = null; for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < 2) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } }
       if (!sub) return; const e = b.c, legs = [{ p: e, why: "gyors esés long (piaci)", units: U0 }];
       for (let q = 1; q < 4; q++) { const prev = legs[q - 1].p, st = stepD(prev, 4); legs.push({ p: prev - dir * st, why: `DCA${q}`, units: LU[q] }); }
@@ -729,7 +729,7 @@ export function simulateSB(bars, cfg) {
       if (!(unit > 0) || unit < MINF * uFull) return;
       const t = { id: ++id, acc: "SB", sub, rk: true, idoD: true, dir, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: "Gyors esés long (DCA)",
         wkey: "idod" + T, fvg: null, target: null, L: null, atr: x.atr, fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true };
-      setTp(t, e * (1 + (V.idoTp || 0.03)), `+${Math.round((V.idoTp || 0.03) * 100)} %`, b); trades.push(t); fill(t, 0, b, TAKER_); idoSt.n++; return;
+      setTp(t, e * (1 + IDOTP), `gyors esés: +${Math.round(IDOTP * 100)} %`, b); trades.push(t); fill(t, 0, b, TAKER_); idoSt.n++; return;
     }
     const a = x.atr, lo = Math.min(IH[k].l, IH[k - 1].l, IH[k - 2].l), stop = lo - 0.1 * a, e = b.c, r = e - stop;
     if (!(r > 0.05 * a) || r > 5 * a) return;

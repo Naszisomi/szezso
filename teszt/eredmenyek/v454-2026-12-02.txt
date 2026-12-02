@@ -1,0 +1,25 @@
+== v454
+nettó 387550 $
+típusonként {"SB-rács@Al1":{"n":415,"net":84033,"vesztes":2},"SB-rács@Fő":{"n":407,"net":118827,"vesztes":0},"Gyors esés DCA@Al1":{"n":123,"net":41370,"vesztes":0},"RSI-KDJ@Al1":{"n":84,"net":28578,"vesztes":0},"Gyors esés DCA@Fő":{"n":130,"net":56003,"vesztes":0},"Biztos@SB":{"n":69,"net":9041,"vesztes":0},"RSI-KDJ@Fő":{"n":92,"net":27432,"vesztes":0}}
+likvidációk []
+számlák legkisebb tőkéje (5m, a saját tőke %-ában): Al1 51 % (110359 $, 2026-11-21T04:30) · Fő 51 % (68234 $, 2025-10-30T08:45) · SB 64 % (16711 $, 2026-10-24T15:25)
+== v454_sbsplit
+nettó 460900 $
+típusonként {"SB-rács@Al1":{"n":419,"net":139106,"vesztes":0},"SB-rács@Fő":{"n":420,"net":108537,"vesztes":2},"Gyors esés DCA@Al1":{"n":118,"net":55659,"vesztes":0},"RSI-KDJ@Al1":{"n":96,"net":37449,"vesztes":0},"Gyors esés DCA@Fő":{"n":134,"net":61413,"vesztes":0},"RSI-KDJ@Fő":{"n":80,"net":30267,"vesztes":0}}
+likvidációk []
+számlák legkisebb tőkéje (5m, a saját tőke %-ában): Al1 51 % (83880 $, 2025-10-30T08:45) · Fő 51 % (141102 $, 2026-11-21T04:30)
+== v454_sbsplit_s139
+nettó 465599 $
+típusonként {"SB-rács@Al1":{"n":427,"net":118439,"vesztes":2},"SB-rács@Fő":{"n":412,"net":129058,"vesztes":0},"Gyors esés DCA@Al1":{"n":123,"net":64496,"vesztes":0},"RSI-KDJ@Al1":{"n":89,"net":41522,"vesztes":0},"Gyors esés DCA@Fő":{"n":129,"net":54121,"vesztes":0},"RSI-KDJ@Fő":{"n":87,"net":26745,"vesztes":0}}
+likvidációk []
+számlák legkisebb tőkéje (5m, a saját tőke %-ában): Al1 51 % (154714 $, 2026-11-21T04:30) · Fő 51 % (77279 $, 2025-10-30T08:45)
+== v454_al2
+nettó 275301 $
+típusonként {"SB-rács@Al1":{"n":305,"net":46049,"vesztes":1},"SB-rács@Al2":{"n":324,"net":26089,"vesztes":1},"SB-rács@Fő":{"n":295,"net":59421,"vesztes":0},"Gyors esés DCA@Fő":{"n":112,"net":36869,"vesztes":0},"RSI-KDJ@Al2":{"n":80,"net":7538,"vesztes":0},"RSI-KDJ@Al1":{"n":78,"net":21731,"vesztes":0},"Gyors esés DCA@Al1":{"n":98,"net":30110,"vesztes":0},"Gyors esés DCA@Al2":{"n":92,"net":11410,"vesztes":0},"RSI-KDJ@Fő":{"n":82,"net":20145,"vesztes":0}}
+likvidációk []
+számlák legkisebb tőkéje (5m, a saját tőke %-ában): Al1 51 % (78663 $, 2026-11-21T04:30) · Al2 71 % (15149 $, 2025-02-03T02:05) · Fő 51 % (51699 $, 2025-10-30T08:45)
+== v454_al2_s139
+nettó 280335 $
+típusonként {"SB-rács@Al1":{"n":323,"net":69479,"vesztes":1},"SB-rács@Al2":{"n":304,"net":23913,"vesztes":0},"SB-rács@Fő":{"n":297,"net":42685,"vesztes":1},"Gyors esés DCA@Fő":{"n":109,"net":37891,"vesztes":0},"RSI-KDJ@Al2":{"n":87,"net":7691,"vesztes":0},"RSI-KDJ@Al1":{"n":86,"net":23614,"vesztes":0},"Gyors esés DCA@Al1":{"n":100,"net":29520,"vesztes":0},"Gyors esés DCA@Al2":{"n":94,"net":11493,"vesztes":0},"RSI-KDJ@Fő":{"n":67,"net":18027,"vesztes":0}}
+likvidációk []
+számlák legkisebb tőkéje (5m, a saját tőke %-ában): Al1 51 % (52681 $, 2025-10-30T08:45) · Al2 71 % (15149 $, 2025-02-03T02:05) · Fő 51 % (79066 $, 2026-11-21T04:30)
