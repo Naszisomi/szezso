@@ -20,7 +20,7 @@ import { volDivergence } from "./engine/extra.js";
 import { vol3 } from "./engine/crt3.js";
 import { loadDrawings } from "./drawings.js";
 import { updateJournal } from "./journal.js";
-import { saveCandles, getPref } from "./store.js";
+import { saveCandles, getPref, setPref } from "./store.js";
 export { ACC_NAMES };
 
 const H = 3600000, DAY = 86400000, KEEP_DAYS = 30, TV = 7;
@@ -31,7 +31,8 @@ export const SWAN = 50;
 export const DEFAULT_BAL = 102000 / 6;
 // v4.5: a 18 hónapos szimuláció szerint kevesebb, nagyobb rácsszámla hoz többet (2 × 42 500 $: +102 000 $, likvidáció nélkül);
 // az SB számlán 17 000 $ elég (a biztos kör legfeljebb 170 000 $ értékű). A 0 $-os számla nem kereskedik.
-export const DEF_ALLOC = { "Fő": 42500, Al1: 42500, Al2: 0, Al3: 0, Al4: 0, SB: 17000 };   // 6 OKX-számla: Fő, Al1–Al4 (rács) és Al5 = SB (silver bullet + extrém izo) – 17 000 $ mindegyik
+export const DEF_ALLOC = { "Fő": 51000, Al1: 51000, Al2: 0, Al3: 0, Al4: 0, SB: 0 };   // v4.55: az SB 17 000 $-ja a Fő és az Al1 közt elosztva (2 év: +460 900 $ a +387 550 $ helyett)
+const OLD_ALLOC = { "Fő": 42500, Al1: 42500, SB: 17000 };   // 6 OKX-számla: Fő, Al1–Al4 (rács) és Al5 = SB (silver bullet + extrém izo) – 17 000 $ mindegyik
 export const ALL_ACC = [...ACC_NAMES, "SB"];
 // szabályverzió: minden szabályváltozásnál nő; az élő napló eseményei ezt is rögzítik
 // napi trend (a lezárt napi gyertyákból): +1, ha a záró az EMA(n) fölött van és az EMA 5 nap alatt emelkedett; −1 fordítva; különben 0
@@ -52,7 +53,7 @@ export const WIN_V = { noGrid: 1, noSB: 1, noRSI: 1, extTrend: 20, extExR: 80, e
 // az összimulációban is a valóság szerint: a cross számlák (rács, SB) és az izolált extrém izo is likvidálódhat
 export const REAL_V = { gridLiq: 1, sbLiq: 1, extLiq: 1 };
 export const WIN_BAL = { Fő: 0, Al1: 0, Al2: 0, Al3: 0, Al4: 0, SB: 102000 };
-export const RULES = { v: 4.54, date: "2026-12-02", reset: 23,
+export const RULES = { v: 4.55, date: "2026-12-02", reset: 24,
   note: "végleges felosztás: 6 OKX-számla, 17 000 $ mindegyik – Fő, Al1–Al4 rács (cross + izo kör, 3 DCA), Al5 = SB (silver bullet + extrém izo); a napló ezzel újraszámolva",
   changes: [
     { v: 1, note: "napló-indító: rács + SB (London/TNY/NY AM/NY PM), szűrők, C2, vészfék 20 %, tick-átütés, csúszás" },
@@ -82,7 +83,8 @@ export const RULES = { v: 4.54, date: "2026-12-02", reset: 23,
     { v: 4.51, note: "javítás: a régi, egyetlen SB számlára méretezett likvidációs ellenőrzés a 18 hónapos és a 180 napos nézetben hamisan „likvidálta” a Fő/Al1 köröket (az összes alszámla pozícióját a 17 000 $-hoz mérte), ami a vészféket is beindította; most csak a számlánkénti likvidáció számol – a 18 hónapos eredmény így +102 371 $; a napló újraszámolva" },
     { v: 4.52, note: "Gann v2: csak a nagy csúcsoktól/aljaktól számol, súlyozva, a hónap 2-a is benne; IDŐ-tényező csak az erős Gann-ablakban (több vetítés egybeesése) (önmagában −736 $ a 18 hónapos teszten, elhanyagolható); a holdfázis és a Merkúr-retrográd csak információ. Minden rajz jelként számít a rajzolásától: vízszintes vonal, Fib-szintek, csatorna, trendvonal (DCA-/TP-jelölt), a Long/Short doboz célja TP-jelölt. A normál méret 10 %-ánál kisebb kör nem nyílik (18 hónapos teszt összesen: +103 121 $, likvidáció nélkül). A napló újraszámolva" },
     { v: 4.53, note: "Zuhanásőr: ha az ár 1 órán belül 6 %-ot megy ellenünk, a DCA-lábak nem töltenek, hanem az első fordulójelre (5m gyertya a mi irányunkba zár az előző csúcsán/alján túl) piaci áron, az alján. A DCA-lábak távolsága az előző láb árának 6 %-a a fix 3 $ / 4 $ helyett. 2 éves teszt (2024.12–2026.12): +196 878 $ (v4.52: +162 006 $); a legmélyebb pont számlánként 5m-en a tőke 51 %-a (v4.52: 3 %, 2025.10.10.); a 10.10-i zuhanás 10 / 20 %-kal mélyebb változatán sincs likvidáció (v4.52-vel mindkettőn likvidáció). A napló újraszámolva" },
-    { v: 4.54, note: "Gyors esés long: 1h záráskor, ha 24 órán belül ≥ 12 % vagy 48 órán belül ≥ 15 % volt az esés a csúcstól, long kör nyílik piaci áron a Fő/Al1 számlán (RSI-KDJ-szerű méretezés, 6 %-os DCA-létra, zuhanásőr), cél +3 %. Egyszerre legfeljebb 2, 4 óránként legfeljebb 1. 2 éves teszt: +387 550 $ (v4.53: +196 878 $), a legmélyebb pont változatlan (51 %), a 10.10-i zuhanás 10/20 %-kal mélyebb változatán sincs likvidáció; a küszöb az 1. évből választva, a 2. évben vakon is pozitív. A napló újraszámolva" }] };
+    { v: 4.54, note: "Gyors esés long: 1h záráskor, ha 24 órán belül ≥ 12 % vagy 48 órán belül ≥ 15 % volt az esés a csúcstól, long kör nyílik piaci áron a Fő/Al1 számlán (RSI-KDJ-szerű méretezés, 6 %-os DCA-létra, zuhanásőr), cél +3 %. Egyszerre legfeljebb 2, 4 óránként legfeljebb 1. 2 éves teszt: +387 550 $ (v4.53: +196 878 $), a legmélyebb pont változatlan (51 %), a 10.10-i zuhanás 10/20 %-kal mélyebb változatán sincs likvidáció; a küszöb az 1. évből választva, a 2. évben vakon is pozitív. A napló újraszámolva" },
+    { v: 4.55, note: "Felosztás: az SB számla 17 000 $-ja a Fő és az Al1 közt elosztva (51 000 + 51 000 $, SB 0) – a Biztos kör 2 év alatt csak +9 041 $-t hozott. 2 éves teszt: +460 900 $ (v4.54: +387 550 $), a legmélyebb pont változatlan (51 %), a 10.10-i zuhanás 20 %-kal mélyebb változatán sincs likvidáció. Az SB 0 egyenlegénél Biztos kör nem nyílik, az SB-rács körei a Fő/Al1-en futnak. Az OKX-en az átvezetés kézzel történik. A napló újraszámolva" }] };
 export const RISK_DEF = 0.5;
 // görbe [[t, érték]] → függvény: az utolsó t-ig ismert érték
 function curveAt(c) { return t => { let lo = 0, hi = c.length - 1, r = 0; while (lo <= hi) { const m = (lo + hi) >> 1; if (c[m][0] <= t) { r = c[m][1]; lo = m + 1; } else hi = m - 1; } return r; }; }
@@ -278,7 +280,13 @@ export class PlanManager {
   setRsiTf(tf) { this.rsiTf = tf; this.tickAll(); }
 
   // papírszámlák egyenlege (a tableten, számlánként szerkeszthető)
-  balances() { const b = getPref("paper.bal7", {}); return Object.fromEntries(ALL_ACC.map(a => [a, b[a] != null && isFinite(+b[a]) ? +b[a] : DEF_ALLOC[a] ?? DEFAULT_BAL])); }
+  balances() {
+    // v4.55 egyszeri átállás: ha a mentett felosztás még a régi alapértelmezés (42 500 / 42 500 / 17 000), az új felosztásra vált;
+    // a kézzel beállított (eltérő) egyenlegekhez nem nyúl
+    if (!getPref("paper.alloc455", 0)) { const o = getPref("paper.bal7", null);
+      if (o && Object.entries(OLD_ALLOC).every(([a, v]) => +o[a] === v)) setPref("paper.bal7", { ...o, "Fő": 51000, Al1: 51000, SB: 0 });
+      setPref("paper.alloc455", 1); }
+    const b = getPref("paper.bal7", {}); return Object.fromEntries(ALL_ACC.map(a => [a, b[a] != null && isFinite(+b[a]) ? +b[a] : DEF_ALLOC[a] ?? DEFAULT_BAL])); }
 
   // a folyamatos rács végigjátszása a 15m gyertyákon (csak HYPE-pal kereskedünk: a többinél méretezés nélkül)
   // src: { d, st } – más adatokon (pl. az összimuláció: 55 nap + élő) is lefuttatható; ilyenkor nem kerül a gyorsítótárba
