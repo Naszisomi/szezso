@@ -30,6 +30,8 @@ import { UNITS } from "./engine/tradeutil.js";
 import { unitFor } from "./grid.js";
 import { makeFilter, to15 } from "./filters.js";
 import { rsi, kdj } from "./engine/osc.js";
+import { patterns2 } from "./engine/patterns2.js";
+import { revOk, revOk1, contOk } from "./engine/patcel.js";
 
 const V0 = {};
 const EXT_SIG = { r15: 25, r1h: 40, j: 10 };     // v2.9 (lazítva, az 55 napon mérve): 15m RSI < 25, 1h RSI < 40, 15m J < 10 (long; a short a tükre: > 75, > 60, > 90)
@@ -131,6 +133,28 @@ export function simulateSB(bars, cfg) {
     // érvényesség: azóta egy lezárt heti gyertya sem ment teljesen a blokkon túl (BigBeluga: bika blokk törött, ha a hét csúcsa az alja alatt)
     for (const o of WOB) { o.dead = Infinity; for (const y of wb) if (y.t >= o.from && y.t + W <= bars[bars.length - 1].t && (o.bull ? y.h < o.bot : y.l > o.top)) { o.dead = y.t + W; break; } }
   }
+  // kísérlet (Zsófi, 2026-12-02; mérés: teszt/mintacel.mjs): a Minták v2 céljai 15m/1h/4h/1D-n, az 5m gyertyákból.
+  //  V.patTp: a nyitott kör TP-je a közelebbi, még el nem ért, azonos irányú mintacél (a cél jó kilépő – utána a továbbfutás átlagosan
+  //           rosszabb a véletlennél); kivétel, ahol a mérés szerint a cél után inkább továbbfut (pl. 1h csésze füllel).
+  //  V.patRev: a célnál ellenirányú kör (RSI-KDJ-szerű méretezés, a v4.53 DCA-létra), csak a mindkét félévben pozitív mintacsaládoknál;
+  //           cél: a belépőtől 2 × a minta idősíkjának ATR-je.
+  const PT = [];
+  if (V.patTp || V.patRev) {
+    const ag = ms => { const m = []; for (const x of bars) { const k = x.t - x.t % ms, g = m[m.length - 1]; if (!g || g.t !== k) m.push({ t: k, o: x.o, h: x.h, l: x.l, c: x.c, v: x.v || 0, done: true }); else { g.h = Math.max(g.h, x.h); g.l = Math.min(g.l, x.l); g.c = x.c; g.v += x.v || 0; } } return m; };
+    const fam = nm => nm.replace(/ – .*/, "").replace(/ (Adam|Eve) & (Adam|Eve)/, "").replace(/ fül (alja|teteje) .*/, "");
+    const idx = t => { let lo = 0, hi = bars.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (bars[m].t < t) lo = m + 1; else hi = m; } return lo; };
+    for (const [tf, ms] of [["15m", 900000], ["1h", 3600000], ["4h", 14400000], ["1D", 86400000]]) {
+      const B = ag(ms); if (B.length < 60) continue; B.pop();                 // az utolsó (futó) gyertya nem lezárt
+      let A = null; const AT = B.map((x, k) => { const p = B[k - 1] || x, tr = Math.max(x.h - x.l, Math.abs(x.h - p.c), Math.abs(x.l - p.c)); return A = A == null ? tr : A + (tr - A) / 14; });
+      const r = patterns2(B, ms / 1000, Infinity);
+      for (const x of r.sig) { if (/CRT|Turtle/.test(x.name)) continue; const k = B.findIndex(y => y.t === x.t), T = x.t + ms, f = fam(x.name);
+        const o = { tf, fam: f, d: x.dir, T, tgt: x.target, stop: x.stop, A: AT[k], cont: contOk(tf, f, x.dir), rev: (V.patOOS ? revOk1 : revOk)(tf, f, x.dir), hitT: Infinity, endT: Infinity, why: `${tf} ${x.name}` };
+        for (let j = idx(T); j < bars.length; j++) { const y = bars[j]; if (x.dir > 0 ? y.l <= o.stop : y.h >= o.stop) { o.endT = y.t; break; } if (x.dir > 0 ? y.h >= o.tgt + tick : y.l <= o.tgt - tick) { o.hitT = o.endT = y.t; break; } }
+        PT.push(o); }
+    }
+    PT.sort((a, b) => a.T - b.T);
+  }
+  const ptPending = (t, d) => PT.filter(o => o.d === d && o.T <= t && o.endT > t && !o.cont);
   const wobAt = (t, d) => WOB.filter(o => o.bull === (d > 0) && o.from <= t && o.dead > t && (d > 0 ? o.delta > 0 : o.delta < 0)).map(o => o.poc);
   const crashPlace = (t, b) => {
     let prev = t.fills[t.fills.length - 1].p; const d = t.dir, obs = CD === "10" ? [] : wobAt(b.t, d); let n = t.filled;
@@ -473,6 +497,7 @@ export function simulateSB(bars, cfg) {
     for (const t of live()) {
       const d = t.dir;
       if (t.hg) continue;
+      if (t.pt && t.hs != null && t.state === "aktív" && t.lastFill !== b.t && (d > 0 ? b.l <= t.hs : b.h >= t.hs)) { closePart(t, t.open, t.hs - d * 2 * tk, b, "stop (1 ATR)", TAKER_); continue; }
       if (t.rec) {
         if (t.filled < 2 && b.l <= t.legs[1].p - tk) { fill(t, 1, b); recTp(t, b); }
         if (subLiqCheck(t.sub, b)) continue;
@@ -533,6 +558,10 @@ export function simulateSB(bars, cfg) {
           if (d * (p2 - t.avg) >= Math.max(0.3, t.avg * (MAKER + TAKER_) * 2) && d * (t.tp.p - p2) > 2 * tick && (!best || d * (p2 - best.p) < 0)) best = { p: p2, why: `${k} FVG ${f3(ed)}${src === lvPrev ? " (tegnapi)" : ""} – közelebbi cél az ablak után` }; }
         if (best) { setTp(t, best.p, best.why, b); t.noTp1 = true; wlog(t, `${side(d)} TP → ${f3(best.p)} (${best.why})`); }
       }
+      if (V.patTp && !t.pt && t.tp && t.avg != null) {
+        const mn = Math.max(0.3 * (t.atr || 0.4), t.avg * (MAKER + TAKER_) * 2), x = ptPending(b.t, d).filter(o => d * (o.tgt - t.avg) >= mn && d * (t.tp.p - o.tgt) > 2 * tick).sort((p, q) => d * (p.tgt - q.tgt))[0];
+        if (x && Math.abs(x.tgt - t.tp.p) > 1e-9) { setTp(t, x.tgt, `mintacél (${x.why}) – közelebbi kilépő`, b); t.noTp1 = true; t.tp1 = null; wlog(t, `${side(d)} TP → ${f3(x.tgt)} (mintacél: ${x.why})`); }
+      }
       if (t.lastFill === b.t) continue;
       const hit = p => d > 0 ? b.h >= p + tk : b.l <= p - tk;
       if (BE != null) {
@@ -570,6 +599,7 @@ export function simulateSB(bars, cfg) {
     if (V.winTp || V.extWinTp || V.rsiWinTp) { const a = curWinTp(1), z = curWinTp(-1); if (a || z) winTp.push([b.t, a ? a.p : null, z ? z.p : null]); }
     extStep(i, b, lines);
     if (RK && S4) rkStep(i, b, lines);
+    if (V.patRev && S4) ptStep(i, b, lines);
     if (needLog && (b.t + 300000) % 3600000 === 0) for (const a of [...cfg.sbAccs, cfg.safeAcc]) { const x = statAt(a, b.c, b.t); if (x.need > 1) { const g = needLog[a] = needLog[a] || { h: 0, max: 0, crash: 0, margin: 0, both: 0 }; g.h++; g.max = Math.max(g.max, x.need); const c1 = x.crash - 0.9 * x.eq > 1, c2 = x.full / 10 - x.eq > 1; if (c1 && c2) g.both++; else if (c1) g.crash++; else g.margin++; } }
 
     // megbízások: az FVG után mindkét irányba, a cél (az ablak nyitóvonala) két oldalán
@@ -655,6 +685,29 @@ export function simulateSB(bars, cfg) {
       if (sub) act.log.push(`${side(dir)} → ${sub} számla${safe ? " (biztos belépő: nagy mozgás után, nagy méret, TP ≥ 1 $)" : ""}`);
       trades.push(t); act.placed[dir] = true;
       act.log.push(`megbízás: ${side(dir)} limit ${f3(e)} (EGYEZÉS ${c.n}) → TP ${f3(t.tp.p)} (${t.tp.why})`);
+    }
+  }
+  let ptAt = 0;
+  function ptStep(i, b, lines) {
+    if (halted || V.noSB || sbDead) return;
+    for (const o of PT) { if (!o.rev || o.used || o.hitT !== b.t) continue; o.used = true;
+      const dir = -o.d; let sub = null; for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < 2) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } }
+      if (!sub) continue;
+      const e = o.tgt, legs = [{ p: e, why: `mintacél-forduló belépő (${o.why})`, units: U0 }];
+      // V.patRevStop (pl. 0.02): DCA nélkül, kemény stop 1 ATR-rel túl, kockázat a számla tőkéjének ennyi része – ahogy mérve volt
+      if (V.patRevStop) { for (let q = 1; q < 4; q++) legs.push({ p: e - dir * 1e6, why: "nincs DCA (stoppal)", units: 0 }); const eq2 = base(sub, b.t) + (realSub[sub] || 0), q = Math.min(V.patRevStop * eq2 / o.A, 10 * eq2 / e), unit = Math.floor(q * 10) / 10; if (!(unit > 0)) continue;
+        const t = { id: ++id, acc: "SB", sub, rk: true, pt: true, hs: e - dir * o.A, dir, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: "Mintacél-forduló (stoppal)",
+          wkey: "pt" + b.t + dir, fvg: null, target: null, L: null, atr: o.A, fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true, why: o.why };
+        setTp(t, e + dir * 2 * o.A, `2 ATR (${o.tf}) a mintacéltól`, b); trades.push(t); fill(t, 0, b, MAKER); continue; }
+      for (let q = 1; q < 4; q++) { const prev = legs[q - 1].p, st = stepD(prev, 4); legs.push({ p: prev - dir * st, why: `DCA${q}`, units: LU[q] }); }
+      const worst = legs[3].p - dir * stepD(legs[3].p, 4), wl = legs.reduce((x, l) => x + l.units * dir * (l.p - worst), 0), eq2 = base(sub, b.t) + (realSub[sub] || 0);
+      const cap = 10 * eq2 / legs.reduce((x, l) => x + l.units * l.p, 0), uFull = Math.min((RISK ?? 0.25) * eq2 / wl, cap), unit = Math.floor(Math.min(uFull, crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10;
+      if (!(unit > 0) || unit < MINF * uFull) continue;
+      const t = { id: ++id, acc: "SB", sub, rk: true, pt: true, dir, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: "Mintacél-forduló",
+        wkey: "pt" + b.t + dir, fvg: null, target: null, L: null, atr: o.A, fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true, why: o.why };
+      setTp(t, e + dir * 2 * o.A, `2 ATR (${o.tf}) a mintacéltól`, b);
+      trades.push(t); logs.push({ key: t.wkey, idx: -2, t: b.t, fvg: null, placed: {}, miss: {}, log: [`Mintacél-forduló ${side(dir)} → ${sub} (${o.why} célja ${f3(e)} elérve), TP ${f3(t.tp.p)}`] });
+      fill(t, 0, b, MAKER);
     }
   }
   function rkStep(i, b, lines) {

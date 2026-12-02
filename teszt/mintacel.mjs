@@ -60,3 +60,12 @@ for (const tf of Object.keys(TF)) { console.log(line(`  ${tf} egybeesik`, rows.f
 console.log('\nD) mintacsaládonként (n ≥ 15), idősík szerint');
 const fams = {}; for (const x of rows) (fams[x.tf + ' · ' + x.fam + (x.d > 0 ? ' ▲' : ' ▼')] = fams[x.tf + ' · ' + x.fam + (x.d > 0 ? ' ▲' : ' ▼')] || []).push(x);
 for (const [k, g] of Object.entries(fams).sort((a, b) => m(b[1], x => x.rev) - m(a[1], x => x.rev))) if (g.length >= 15) console.log(line(k, g));
+// táblázat az appnak és a szimulátornak: „idősík|család|irány” → [n, forduló R, kontroll, 1. félév, 2. félév, tovább R, kontroll]
+if (process.env.WRITE) {
+  const T = {}, put = (k, g) => { T[k] = [g.length, ...[m(g, x => x.rev), m(g, x => x.cr), m(g.filter(x => !x.h2), x => x.rev), m(g.filter(x => x.h2), x => x.rev), m(g, x => x.cont), m(g, x => x.cc)].map(v => isNaN(v) ? null : +v.toFixed(2))]; };
+  for (const [k, g] of Object.entries(fams)) { const [tf, rest] = k.split(' · '); put(`${tf}|${rest.slice(0, -2)}|${rest.endsWith('▲') ? 1 : -1}`, g); }
+  for (const tf of Object.keys(TF)) put(`${tf}|*|0`, rows.filter(x => x.tf === tf));
+  fs.writeFileSync(path.join(ROOT, 'js/engine/patcel.js'), `// A mintacélok mérése (teszt/mintacel.mjs, 2 év HYPE, ${new Date().toISOString().slice(0, 10)}): a cél elérése után ellenirányú (FORDULÓ) és\n// azonos irányú (TOVÁBB) kereskedés, stop 1 ATR, cél 2R, díj után. Kulcs: „idősík|minta család|irány (1 / −1; 0 = mind)” →\n// [n, forduló R, kontroll, forduló 1. félév, 2. félév, tovább R, kontroll].\nexport const PAT_CEL = ${JSON.stringify(T)};\n// fordulós belépő csak ott, ahol: n ≥ 15, a forduló a kontroll fölött ≥ 0,1 R-rel, és mindkét félévben pozitív (1D-n az összesített sor)\nexport const revOk = (tf, fam, d) => { const s = PAT_CEL[\`\${tf}|\${fam}|\${d}\`] || (tf === "1D" ? PAT_CEL["1D|*|0"] : null); return !!s && s[0] >= 15 && s[1] > s[2] + 0.1 && s[3] > 0 && s[4] > 0; };\n// a cél után inkább továbbfut (a mért továbbfutó R pozitív és jobb a fordulónál)\nexport const contOk = (tf, fam, d) => { const s = PAT_CEL[\`\${tf}|\${fam}|\${d}\`]; return !!s && s[0] >= 15 && s[5] > 0 && s[5] > s[1]; };\n`);
+  fs.appendFileSync(path.join(ROOT, 'js/engine/patcel.js'), '// csak az 1. félév alapján választva (a 2. félév így „vak” próba): n ≥ 15 és az 1. félév fordulója a kontroll fölött ≥ 0,1 R-rel\nexport const revOk1 = (tf, fam, d) => { const s = PAT_CEL[`${tf}|${fam}|${d}`] || (tf === "1D" ? PAT_CEL["1D|*|0"] : null); return !!s && s[0] >= 15 && s[3] > s[2] + 0.1; };\n');
+  console.log('írva: js/engine/patcel.js', Object.keys(T).length);
+}
