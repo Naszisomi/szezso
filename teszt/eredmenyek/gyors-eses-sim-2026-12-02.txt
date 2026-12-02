@@ -1,0 +1,38 @@
+== ido
+nettó 169246 $
+típusonként {"SB-rács@Al1":{"n":408,"net":79035,"vesztes":0},"SB-rács@Fő":{"n":408,"net":56474,"vesztes":2},"Gyors esés long@SB":{"n":111,"net":-17221,"vesztes":49},"RSI-KDJ@Fő":{"n":86,"net":17724,"vesztes":0},"RSI-KDJ@Al1":{"n":95,"net":19831,"vesztes":0},"Biztos@SB":{"n":5,"net":123,"vesztes":0}}
+likvidációk []
+gyors esés long: 111 kör, nyerő 62 átl R -0.15
+számlák legkisebb tőkéje (5m, a saját tőke %-ában): Al1 76 % (37569 $, 2025-01-30T15:05) · Fő 51 % (65569 $, 2026-11-21T04:30) · SB 97 % (3701 $, 2025-01-28T22:00)
+== idod3
+nettó 387550 $
+típusonként {"SB-rács@Al1":{"n":415,"net":84033,"vesztes":2},"SB-rács@Fő":{"n":407,"net":118827,"vesztes":0},"Gyors esés DCA@Al1":{"n":123,"net":41370,"vesztes":0},"RSI-KDJ@Al1":{"n":84,"net":28578,"vesztes":0},"Gyors esés DCA@Fő":{"n":130,"net":56003,"vesztes":0},"Biztos@SB":{"n":69,"net":9041,"vesztes":0},"RSI-KDJ@Fő":{"n":92,"net":27432,"vesztes":0}}
+likvidációk []
+gyors esés long: 253 kör, nyerő 0 átl R 0.00
+számlák legkisebb tőkéje (5m, a saját tőke %-ában): Al1 51 % (110359 $, 2026-11-21T04:30) · Fő 51 % (68234 $, 2025-10-30T08:45) · SB 64 % (16711 $, 2026-10-24T15:25)
+== idod5
+nettó 373659 $
+típusonként {"SB-rács@Al1":{"n":423,"net":108138,"vesztes":0},"SB-rács@Fő":{"n":399,"net":90827,"vesztes":2},"Gyors esés DCA@Al1":{"n":119,"net":39156,"vesztes":0},"RSI-KDJ@Al1":{"n":95,"net":30723,"vesztes":0},"Gyors esés DCA@Fő":{"n":132,"net":47971,"vesztes":0},"Biztos@SB":{"n":69,"net":9041,"vesztes":0},"RSI-KDJ@Fő":{"n":81,"net":24482,"vesztes":0}}
+likvidációk []
+gyors esés long: 251 kör, nyerő 0 átl R 0.00
+számlák legkisebb tőkéje (5m, a saját tőke %-ában): Al1 51 % (63852 $, 2025-10-30T08:45) · Fő 51 % (115585 $, 2026-11-21T04:30) · SB 64 % (16711 $, 2026-10-24T15:25)
+== s119_idod3
+nettó 387447 $
+típusonként {"SB-rács@Al1":{"n":420,"net":113394,"vesztes":0},"SB-rács@Fő":{"n":402,"net":87772,"vesztes":2},"Gyors esés DCA@Al1":{"n":121,"net":41379,"vesztes":0},"RSI-KDJ@Al1":{"n":99,"net":33318,"vesztes":0},"Gyors esés DCA@Fő":{"n":132,"net":56400,"vesztes":0},"Biztos@SB":{"n":69,"net":9041,"vesztes":0},"RSI-KDJ@Fő":{"n":77,"net":22444,"vesztes":0}}
+likvidációk []
+gyors esés long: 253 kör, nyerő 0 átl R 0.00
+számlák legkisebb tőkéje (5m, a saját tőke %-ában): Al1 51 % (64285 $, 2025-10-30T08:45) · Fő 51 % (117452 $, 2026-11-21T04:30) · SB 64 % (16711 $, 2026-10-24T15:25)
+== s139_idod3
+nettó 389173 $
+típusonként {"SB-rács@Al1":{"n":420,"net":114636,"vesztes":0},"SB-rács@Fő":{"n":402,"net":87787,"vesztes":2},"Gyors esés DCA@Al1":{"n":121,"net":41494,"vesztes":0},"RSI-KDJ@Al1":{"n":99,"net":33444,"vesztes":0},"Gyors esés DCA@Fő":{"n":132,"net":56588,"vesztes":0},"Biztos@SB":{"n":69,"net":9041,"vesztes":0},"RSI-KDJ@Fő":{"n":77,"net":22461,"vesztes":0}}
+likvidációk []
+gyors esés long: 253 kör, nyerő 0 átl R 0.00
+számlák legkisebb tőkéje (5m, a saját tőke %-ában): Al1 51 % (64699 $, 2025-10-30T08:45) · Fő 51 % (117582 $, 2026-11-21T04:30) · SB 64 % (16711 $, 2026-10-24T15:25)
+== pct25
+nettó 249516 $
+likvidációk []
+számlák legkisebb tőkéje (5m, a saját tőke %-ában): Al1 21 % (17332 $, 2025-10-10T21:20) · Fő 20 % (16229 $, 2025-10-10T21:20) · SB 72 % (23503 $, 2026-10-24T15:25)
+== pct40
+nettó 170403 $
+likvidációk []
+számlák legkisebb tőkéje (5m, a saját tőke %-ában): Al1 51 % (40054 $, 2025-10-30T08:45) · Fő 51 % (59676 $, 2026-11-21T04:30) · SB 65 % (16766 $, 2026-10-24T15:25)
