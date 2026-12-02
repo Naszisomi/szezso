@@ -159,3 +159,17 @@ export async function okxDerivs(say, instId = "HYPE-USDT-SWAP", ccy = "HYPE") {
   });
   return out;
 }
+
+// Funding-előzmény (nyilvános, kulcs nélkül): az OKX kb. az utolsó 3 hónapot adja, 100-as lapokban; [{ t, rate }]
+export async function okxFunding(instId, say) {
+  const out = []; let after = "";
+  for (let k = 0; k < 40; k++) {
+    const r = await fetch(`${REST}/api/v5/public/funding-rate-history?instId=${encodeURIComponent(instId)}&limit=100${after ? "&after=" + after : ""}`);
+    if (!r.ok) throw new Error("OKX HTTP " + r.status);
+    const j = await r.json(); const d = j && j.data; if (!Array.isArray(d) || !d.length) break;
+    for (const x of d) out.push({ t: +x.fundingTime, rate: +(x.realizedRate || x.fundingRate) });
+    after = d[d.length - 1].fundingTime; if (say) say(`OKX funding · ${new Date(+after).toISOString().slice(0, 10)}…`);
+    await new Promise(z => setTimeout(z, 150));
+  }
+  return out.sort((a, b) => a.t - b.t);
+}

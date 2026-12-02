@@ -9,6 +9,7 @@ import { updateJournal, journalView, loadJournal } from "./journal.js";
 import { mexcFutures, mexcSpot, binanceFutures, kucoinSpot, bitgetSpot, hyperliquidPerp, hlFunding } from "./hl.js";
 import { okxDerivs } from "./okx.js";
 import { ofContext, ofHint } from "./ofhint.js";
+import { VENUES, venue } from "./plans.js";
 
 const fmtT = new Intl.DateTimeFormat("hu-HU", { timeZone: "Europe/Budapest", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -18,7 +19,10 @@ const OPEN = ["aktív", "részben", "védett"];
 let acc = "Összes", sub = "pos", mode = "all", view = "naplo";
 const KIND_OF = { ossz: "ossz", h18: "h18", h24: "h24" }, KIND_TXT = { ossz: "180 nap + élő", h18: "18 hónap + élő", h24: "2 év + élő" };
 
+let PL = null, RR = null, fundHooked = false;
 export function renderPaper(el, plans, key, rerender) {
+  PL = plans; RR = rerender;
+  if (!fundHooked && typeof document !== "undefined") { fundHooked = true; document.addEventListener("szezso:fund", () => { if (RR) RR(); }); }
   const live = plans.sim(key), bal = plans.balances(), f = x => (+x).toFixed(3);
   if (!live) { el.innerHTML = `<p class="muted">Adatok betöltése…</p>`; return; }
   // összimuláció: az 55 napos visszamérés + az élő adat (külön számolva, a mostani szabályokkal)
@@ -81,6 +85,7 @@ export function renderPaper(el, plans, key, rerender) {
     o.push(`<p class="muted">Mély könyv (${w && w.full ? "teljes könyv, 5000 szint" : "400 szint"}, nyilvános${F.fullErr ? `; teljes könyv hiba: ${esc(F.fullErr)}` : ""}${F.oiErr ? `; OI hiba: ${esc(F.oiErr)}` : ""}): ${w ? `${wid.includes("XPERP") ? "X-Perp" : "perp"} – legnagyobb vételi falak ${w.B.slice(0, 3).map(([p, q]) => `${p.toFixed(2)} (${q})`).join(", ")}; eladási ${w.A.slice(0, 3).map(([p, q]) => `${p.toFixed(2)} (${q})`).join(", ")}; mélység ±1 % ${w.dB[0]} / ${w.dA[0]}, ±10 % ${w.dB[2]} / ${w.dA[2]} HYPE. Percenként mentve, a nyitott kamattal (OI) együtt.` : F.deepErr ? `<span style="color:#B71C1C">hiba – ${esc(String(F.deepErr))}</span>` : "vár adatra"}</p>`); }
   o.push(viewTabs(OS ? view : "naplo"));
   o.push(`<p class="muted">Szabályverzió: v${RULES.v} (${RULES.date}). ${!OS ? `Élő: a mostani szabályokkal a kezdettől (${sim.days[0] ? fmtT.format(sim.days[0].T) : "–"}) teljesen újraszámolva, minden frissítéssel bővül.` : OS ? `${KIND_TXT[KIND]}: ${fmtT.format(sim.ossz.from)} – ${fmtT.format(sim.ossz.until)} a valódi gyertyákon (${KIND === "h24" ? "2025.05.30-ig Bitget spot, 2025.11.04-ig Binance futures, 2026.05.20-ig OKX spot, utána OKX X-Perp; a régi szakasz volumene becsült skálán" : KIND === "h18" ? "2025.11.04-ig Binance futures, 2026.05.20-ig OKX spot, utána OKX X-Perp" : "OKX X-Perp"}; a napi tervek úgy, ahogy a tablet elkészítette volna őket), utána az élő adat, a mostani szabályokkal végigjátszva, számlánkénti likvidációval. A számlák a beállított kezdőegyenlegről indulnak.${sim.ossz.synth ? ` Megjegyzés: ${esc(sim.ossz.synth)}.` : ""}` : ""}</p>`);
+  if (sim.sb) o.push(`<p class="muted">Tőzsde: ${VENUES[venue()].name} · funding ebben az időszakban: ${sim.sb.fundSum ? `${sim.sb.fundSum > 0 ? "fizetett" : "kapott"} ${Math.abs(sim.sb.fundSum).toLocaleString("hu-HU", { maximumFractionDigits: 0 })} $` : (PL && PL.fundMaps && PL.fundMaps[venue()] ? "0 $" : "a ráták töltődnek…")} (a nyereségben már benne).</p>`);
   if (haltOn) o.push(`<p style="background:#FFEBEE;color:#B71C1C;padding:6px 10px;border-radius:6px"><b>VÉSZFÉK:</b> a fiók saját tőkéje 20 %-nál többet esett – új belépő nincs, csak a meglévők kezelése.</p>`);
   // a rács és a silver bullet külön: így a rácsos kereskedés statisztikája tiszta marad
   if (V4) {
@@ -233,8 +238,9 @@ export function renderPaper(el, plans, key, rerender) {
   };
 }
 
-const viewTabs = v => `<div class="ptabs"><button data-view="naplo" class="${v === "naplo" ? "on" : ""}">Élő</button><button data-view="ossz" class="${v === "ossz" ? "on" : ""}">180 nap + élő</button><button data-view="h18" class="${v === "h18" ? "on" : ""}">18 hónap + élő</button><button data-view="h24" class="${v === "h24" ? "on" : ""}">2 év + élő</button></div>`;
-function bindViews(el, rerender) { el.querySelectorAll("[data-view]").forEach(b => b.onclick = () => { view = b.dataset.view; rerender(); }); }
+const viewTabs = v => `<div class="ptabs"><button data-view="naplo" class="${v === "naplo" ? "on" : ""}">Élő</button><button data-view="ossz" class="${v === "ossz" ? "on" : ""}">180 nap + élő</button><button data-view="h18" class="${v === "h18" ? "on" : ""}">18 hónap + élő</button><button data-view="h24" class="${v === "h24" ? "on" : ""}">2 év + élő</button></div><div class="seg" style="margin-top:6px">Tőzsde: ${Object.entries(VENUES).map(([k, x]) => `<button data-venue="${k}" class="${venue() === k ? "on" : ""}">${x.name}</button>`).join("")} <span class="muted">díj: maker ${(VENUES[venue()].maker * 100).toFixed(3)} % / taker ${(VENUES[venue()].taker * 100).toFixed(3)} % · funding: ${esc((PL && PL.fundInfo && PL.fundInfo[venue()]) || "töltődik…")}</span></div>`;
+function bindViews(el, rerender) { el.querySelectorAll("[data-view]").forEach(b => b.onclick = () => { view = b.dataset.view; rerender(); });
+  el.querySelectorAll("[data-venue]").forEach(b => b.onclick = () => { setPref("paper.venue", b.dataset.venue); if (PL) { PL.sims.clear(); PL.osszSims = {}; PL.loadFund(); } rerender(); }); }
 const side = t => `<span class="${t.dir > 0 ? "up" : "dn"}">${t.dir > 0 ? "Long" : "Short"}</span>`;
 const roleTxt = t => ({ full: "egyben TP1", split: "50/30/20", swing: "swing" }[t.role] || "–");
 function table(head, rows, empty) {
@@ -363,16 +369,17 @@ export async function exportLong(plans) {
     // v4.53: derivatív adatok a nagy esések előjeleinek méréséhez (open interest, funding, long/short, taker) – hiba esetén is megy tovább
     const derivs = { okx: await okxDerivs(say).catch(e => ({ errors: { all: String(e.message || e) } })) };
     try { derivs.hlFunding = await hlFunding("HYPE", from, Date.now(), say); } catch (e) { derivs.hlFundingError = String(e.message || e); }
+    const hlBars = await hlCandles(from, say);
     info.derivs = { okxErrors: derivs.okx.errors, n: Object.fromEntries(Object.entries(derivs.okx).filter(([, v]) => Array.isArray(v)).map(([k, v]) => [k, v.length])), hlFunding: (derivs.hlFunding || []).length };
     const out = { exported: new Date().toISOString(), app: "szezso", kind: DAYS > 365 ? "testdata-full" : "testdata-long", days: DAYS, info, rules: RULES, balances: plans.balances(),
       prefs: { remMode: getPref("paper.remMode", "a") }, instruments: { [key]: { inst, days: plans.store(key).days, ...got,
-        drawings: (() => { try { return JSON.parse(localStorage.getItem("szezso.draw." + key)) || []; } catch { return []; } })(), journal: loadJournal(key) } } };
+        drawings: (() => { try { return JSON.parse(localStorage.getItem("szezso.draw." + key)) || []; } catch { return []; } })(), journal: loadJournal(key) }, HYPE_HL: hlBars } };
     if (true) {
       // két fájl: a régebbi rész és az utolsó 365 nap (a feltöltési méretkorlát miatt)
       const cut = Date.now() - 365 * 86400000, part = (lo, hi) => { const I = out.instruments[key], o2 = { ...out, part: lo < cut ? "régebbi" : "utolsó 365 nap", instruments: { [key]: { ...I } } };
         for (const [, name] of tfs) o2.instruments[key][name] = (I[name] || []).filter(b => b.t >= lo - 86400000 && b.t < hi);
         o2.instruments.BTC = { inst: { instId: BTC_ID, short: "BTC", tick: 0.1 } }; for (const [, name] of tfs) o2.instruments.BTC[name] = (btc[name] || []).filter(b => b.t >= lo - 86400000 && b.t < hi);
-        if (hi === Infinity) o2.derivs = derivs;                     // a derivatív adatok a 2. (utolsó év) fájlba kerülnek, teljes hosszukban
+        if (hi === Infinity) { o2.derivs = derivs; o2.instruments.HYPE_HL = out.instruments.HYPE_HL; }                     // a derivatív adatok a 2. (utolsó év) fájlba kerülnek, teljes hosszukban
         return o2; };
       download(part(0, cut), "szezso-teljes-1-regebbi");
       await new Promise(r => setTimeout(r, 1500));
@@ -392,6 +399,10 @@ let incBusy = false, incStatus = "";
 const INC_KEY = "szezso.lastExport", INC_FIRST = Date.UTC(2026, 11, 1);          // Claude adatsora 2026.12.01-ig megvan
 function incSince() { const v = +localStorage.getItem(INC_KEY); return v > 0 ? v : INC_FIRST; }
 const sayInc = t => { incStatus = t; const b = document.querySelector("[data-export-inc]"); if (b) b.textContent = t || `⇩ Kiegészítő export (${new Date(incSince()).toLocaleDateString("hu-HU")} óta)`; };
+// a Hyperliquid saját HYPE perp gyertyái (a HL csak a legutóbbi kb. 5000 gyertyát adja idősíkonként: 5m ≈ 17 nap, 1h ≈ 208 nap, 4h ≈ 2,3 év)
+async function hlCandles(from, say) { const o = {}, err = {};
+  for (const [tf, nm] of [["5m", "bars5"], ["1h", "bars1h"], ["4h", "bars4h"], ["1D", "daily"]]) { try { o[nm] = await hyperliquidPerp(tf, from, Date.now(), say); } catch (e) { err[tf] = String(e.message || e); } }
+  return { inst: { venue: "Hyperliquid", coin: "HYPE", tick: 0.001 }, ...o, errors: err }; }
 export async function exportInc(plans) {
   if (incBusy) return; incBusy = true;
   const now = Date.now(), since = incSince(), from = since - 86400000, key = "HYPE", inst = plans.insts[key], BTC_ID = "BTC-USDT-SWAP";
@@ -405,10 +416,11 @@ export async function exportInc(plans) {
     for (const [tf, name] of tfs) { H[name] = await pull(inst.instId, tf); B[name] = await pull(BTC_ID, tf); info[tf] = { n: H[name].length, first: H[name][0] ? new Date(H[name][0].t).toISOString() : null }; }
     const derivs = { okx: await okxDerivs(sayInc).catch(e => ({ errors: { all: String(e.message || e) } })) };
     try { derivs.hlFunding = await hlFunding("HYPE", from, now, sayInc); } catch (e) { derivs.hlFundingError = String(e.message || e); }
+    const hlBars = await hlCandles(from, sayInc);
     let orderflow = null; if (globalThis.szezsoFlow) orderflow = Object.fromEntries(Object.entries(globalThis.szezsoFlow.export()).map(([k, a]) => [k, a.filter(b => b.t >= from)]));
     const out = { exported: new Date(now).toISOString(), app: "szezso", kind: "testdata-inc", info, rules: RULES, balances: plans.balances(), prefs: { remMode: getPref("paper.remMode", "a") },
       instruments: { [key]: { inst, days: plans.store(key).days, ...H, drawings: (() => { try { return JSON.parse(localStorage.getItem("szezso.draw." + key)) || []; } catch { return []; } })(), journal: loadJournal(key) },
-        BTC: { inst: { instId: BTC_ID, short: "BTC", tick: 0.1 }, ...B } }, derivs, orderflow };
+        BTC: { inst: { instId: BTC_ID, short: "BTC", tick: 0.1 }, ...B }, HYPE_HL: hlBars }, derivs, orderflow };
     download(out, "szezso-kiegeszites");
     localStorage.setItem(INC_KEY, String(now));
     sayInc(`Kész – ${new Date(from).toLocaleDateString("hu-HU")} óta, 5m: ${info["5m"].n} gyertya`);

@@ -21,6 +21,8 @@ import { vol3 } from "./engine/crt3.js";
 import { loadDrawings } from "./drawings.js";
 import { updateJournal } from "./journal.js";
 import { saveCandles, getPref, setPref } from "./store.js";
+import { hlFunding } from "./hl.js";
+import { okxFunding } from "./okx.js";
 export { ACC_NAMES };
 
 const H = 3600000, DAY = 86400000, KEEP_DAYS = 30, TV = 7;
@@ -88,6 +90,11 @@ export const RULES = { v: 4.57, date: "2026-12-02", reset: 26,
     { v: 4.56, note: "Időkorlát: a 14 napnál régebben nyitott DCA-s kör célja az átlagár + díjak (nullszaldós kiszállás az első visszatéréskor, a messzi TP helyett); DCA után is ez marad. 2 éves teszt: realizált +469 768 $ (v4.55: +460 900 $), a 12.02-i nyitott körrel együtt +426 100 $ (v4.55: +417 232 $); a piaci kényszerzárás rosszabb volt (+347–376 ezer). A napló újraszámolva" },
     { v: 4.57, note: "1) DCA a friss golden pocketre: ha a mostani ár alatt (long) / fölött (short) legfeljebb 8 %-ra van friss (érintetlen), legalább 8/10-es GP, a következő DCA-láb oda kerül (a vonal elé), akkora mérettel, hogy az átlagár ≈ 1 %-ra a GP fölé kerüljön (felső határ: a hátralévő tervezett lábak). 2) Tehercsökkentés: a 14 napnál régebbi kör a visszapattanásokon leadja a legutóbbi DCA-lábakat (a töltési áruk fölött 1 %-kal); a leadott láb 3 %-kal mélyebben, 1,5× mérettel újra kihelyezve (legfeljebb 10× tőkeáttétig). 3) Sell the first bounce / buy the first dip: nagy mozgás (≥ 12 % / 24 h vagy ≥ 15 % / 48 h) után 72 órán belül a mozgás 0,618-as visszapattanásán ellenirányú DCA-s kör, cél az alj / csúcs újratesztje. 2 éves teszt: +564 620 $ (v4.56: +426 100 $ a nyitott körrel), beragadt kör nincs, legmélyebb pont 49–51 %; a 10.10-i zuhanás 10/20 %-kal mélyebb változatán és a tükrözött (2 évig eső) piacon sincs likvidáció (a v4.56 a tükrözött piacon likvidálódott). A napló újraszámolva" }] };
 export const RISK_DEF = 0.5;
+// Tőzsde a papírszámoláshoz (2026-12-02): díjak és funding. OKX: maker 0,02 % / taker 0,05 %, funding 8 óránként (az OKX csak
+// kb. 3 hónapnyi előzményt ad – előtte a Hyperliquid óránkénti rátái közelítésként); Hyperliquid: maker 0,015 % / taker 0,045 %
+// (alapsáv), funding óránként.
+export const VENUES = { okx: { name: "OKX", maker: 0.0002, taker: 0.0005 }, hl: { name: "Hyperliquid", maker: 0.00015, taker: 0.00045 } };
+export const venue = () => VENUES[getPref("paper.venue", "okx")] ? getPref("paper.venue", "okx") : "okx";
 // görbe [[t, érték]] → függvény: az utolsó t-ig ismert érték
 function curveAt(c) { return t => { let lo = 0, hi = c.length - 1, r = 0; while (lo <= hi) { const m = (lo + hi) >> 1; if (c[m][0] <= t) { r = c[m][1]; lo = m + 1; } else hi = m - 1; } return r; }; }
 
@@ -358,7 +365,9 @@ export class PlanManager {
     const RISKP = V.sbRiskPct ?? +getPref("paper.risk2", RISK_DEF);
     const XF = V.transfers ?? (() => { const x = getPref("paper.transfers", []); return Array.isArray(x) ? x : []; })();
     const v4cfg = V4 ? { sbAccs: V.sbAccs ?? (RULES.v >= 4.5 ? ACC_NAMES.filter(a => bal[a] > 0) : ACC_NAMES.slice(0, 5)), safeAcc: V.safeAcc !== undefined ? V.safeAcc : (bal.SB > 0 ? "SB" : null), sbRisk: RULES.v >= 4.2 ? RISKP : 0.25, rsiK: RULES.v >= 4.2, crashCap: RULES.v >= 4.3, xfer: (a, t) => XF.reduce((x, f) => x + (f.t <= t ? (f.to === a ? f.amt : f.from === a ? -f.amt : 0) : 0), 0), subLiq: RULES.v >= 4.2, vdBoost: RULES.v >= 4.2 ? 1.5 : 1, minFrac: RULES.v >= 4.52 ? 0.1 : 0, dcaGuard: RULES.v >= 4.53 ? 0.06 : 0, dcaPct: RULES.v >= 4.53 ? 0.06 : 0, ido: RULES.v >= 4.54 ? 0.01 : 0, idoMode: "dca", idoTp: 0.03, maxAge: RULES.v >= 4.56 ? 14 : 0, ageExit: "be", gpDca: RULES.v >= 4.57 ? "at" : 0, gpDist: 0.08, gpMin: 8, trimAge: RULES.v >= 4.57 ? 14 : 0, trimRe: 0.03, trimReX: 1.5, bounce: RULES.v >= 4.57 ? 0.618 : 0, ob1dAt, arrowTips, chAt: t => { const r = engAt(t); return r && r.ch || []; }, vdAt: t => { const r = engAt(t); return r && r.vd || 0; }, subBal: a => (V.subBals && V.subBals[a] != null ? V.subBals[a] : bal[a]) * X, bigAt, obAt, stAt: t => { const r = engAt(t); return r ? r.st : 0; }, pdAt: t => { const r = engAt(t); return r ? r.pd : 0; }, bars4h: d.bars4 } : {};
-    const sbRun = hype && d.bars5 && days[0] ? extEq => simulateSB(d.bars5.filter(b => b.t >= days[0].T), { ...v4cfg, userLines, v: V4 ? { noExt: 1, ...V } : V, sb3: RULES.v >= 3, bePlus: RULES.v >= 3.3 ? 0.1 : null, extBE: RULES.v >= 3.2 ? 0.5 : null, sbGuard: RULES.v >= 3.1 ? 'ema' : null, wyAt, arrowDir: RULES.v >= 4.5 ? null : arrowDir, dailyAt, trend, filter, tick, sized: true, bal: bal.SB * X, swan: SWAN, extStart: ACC_NAMES.reduce((s, a) => s + bal[a], 0), extEq, bars1h: d.bars,
+    const VEN = VENUES[venue()], FM = this.fundMaps && this.fundMaps[venue()];
+    if (hype && !FM) this.loadFund();
+    const sbRun = hype && d.bars5 && days[0] ? extEq => simulateSB(d.bars5.filter(b => b.t >= days[0].T), { ...v4cfg, maker: VEN.maker, taker: VEN.taker, fund: FM || null, userLines, v: V4 ? { noExt: 1, ...V } : V, sb3: RULES.v >= 3, bePlus: RULES.v >= 3.3 ? 0.1 : null, extBE: RULES.v >= 3.2 ? 0.5 : null, sbGuard: RULES.v >= 3.1 ? 'ema' : null, wyAt, arrowDir: RULES.v >= 4.5 ? null : arrowDir, dailyAt, trend, filter, tick, sized: true, bal: bal.SB * X, swan: SWAN, extStart: ACC_NAMES.reduce((s, a) => s + bal[a], 0), extEq, bars1h: d.bars,
       // vastag egyezésvonalak a silver bullet belépőjéhez: az adott nap tervéből (15m, 1h, 4h)
       gpz: t => { const day = days.filter(x => x.T <= t).pop() || days[0]; return (day.long && day.long.cand && day.long.cand.gpz) || (day.short && day.short.cand && day.short.cand.gpz) || []; },
       cfLines: t => { const day = days.filter(x => x.T <= t).pop() || days[0]; return ["long", "short"].flatMap(k => day[k] && day[k].cand ? ["m15", "h1", "h4"].flatMap(f => (day[k].cand[f] && day[k].cand[f].cf) || []) : []).filter(g => g.n >= 5); } }) : null;
@@ -384,7 +393,28 @@ export class PlanManager {
   // ── Összimuláció: a 10.07–11.28-i (55 napos) visszamérés + az élő adat, a mostani szabályokkal végigjátszva ──
   // A múlt a data/h18-hype.json-ból jön (18 hónap: gyertyák és a tervek úgy, ahogy a tablet elkészítette volna őket), utána az élő.
   // kind: "ossz" – az utolsó 180 nap; "h18" – a teljes 18 hónap (mindkettő a mostani szabályokkal)
+  // funding-tábla (óra → ráta) a választott tőzsdéhez; egyszer töltődik le munkamenetenként, utána újraszámol
+  loadFund() {
+    const v = venue(); this.fundMaps = this.fundMaps || {}; this.fundInfo = this.fundInfo || {};
+    if (this.fundMaps[v] || (this.fundLoading && this.fundLoading[v])) return (this.fundLoading || {})[v];
+    (this.fundLoading = this.fundLoading || {})[v] = (async () => {
+      const from = Date.UTC(2024, 11, 1), m = {};
+      const hl = await hlFunding("HYPE", from, Date.now()).catch(e => { this.fundInfo[v] = "hiba: " + (e.message || e); return []; });
+      for (const x of hl) m[Math.floor(x.t / 3600000) * 3600000] = x.rate;
+      let info = `Hyperliquid óránkénti funding (${hl.length} óra)`;
+      if (v === "okx") { const inst = (this.insts.HYPE && this.insts.HYPE.instId) || "HYPE-USD_UM_XPERP-310523";
+        const ok = await okxFunding(inst).catch(() => []);
+        if (ok.length) { const t0 = ok[0].t; for (const k of Object.keys(m)) if (+k >= t0) delete m[k]; for (const x of ok) m[Math.floor(x.t / 3600000) * 3600000] = x.rate;
+          info = `OKX 8 órás funding ${new Date(t0).toISOString().slice(0, 10)}-től (${ok.length} elszámolás), előtte a Hyperliquid óránkénti rátái közelítésként`; }
+        else info = "az OKX funding nem jött le – a Hyperliquid óránkénti rátái közelítésként"; }
+      this.fundMaps[v] = m; this.fundInfo[v] = info; this.sims.clear(); this.osszSims = {};
+      if (typeof document !== "undefined" && document.dispatchEvent && typeof CustomEvent !== "undefined") document.dispatchEvent(new CustomEvent("szezso:fund"));
+      return m;
+    })();
+    return this.fundLoading[v];
+  }
   async prepOssz(key, kind = "ossz") {
+    if (key === "HYPE") await this.loadFund();
     if (this.insts[key].short !== "HYPE") return null;
     // v4.55: „2 év + élő” (kind "h24") a data/h24-hype.json-ból (2024.12.18-tól); a 180 nap és a 18 hónap a h18-ból
     const FILE = kind === "h24" ? "data/h24-hype.json" : "data/h18-hype.json";

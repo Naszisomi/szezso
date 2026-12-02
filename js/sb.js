@@ -57,7 +57,7 @@ export function simulateSB(bars, cfg) {
   let rot = 0;                    // v3.0 SB-szabályok (Zsófi, 2026-11-29)
   let sbDead = false;
   // díjak: alapból futures (limit 0,02 %, piaci 0,05 %); kísérlet: spot (V.maker / V.taker, pl. 0,08 % / 0,10 %)
-  const MAKER = V.maker ?? MAKER0, TAKER_ = V.taker ?? MAKER0 * 2.5;                                  // kísérleti változatok (alapból mind ki)
+  const MAKER = V.maker ?? cfg.maker ?? MAKER0, TAKER_ = V.taker ?? cfg.taker ?? MAKER0 * 2.5;                                  // kísérleti változatok (alapból mind ki)
   const trades = [], events = [], logs = [], curve = [], halts = [];
   const START = (cfg.bal || 14571) + (cfg.extStart || 0);
   let real = 0, halted = false;
@@ -182,8 +182,8 @@ export function simulateSB(bars, cfg) {
     for (let j = k + 1; j < t.legs.length; j++) t.legs[j].units = restU > 0 ? t.legs[j].units / restU * left / t.unit : 0;
     t.gpTp = o.G; wlog(t, `${side(d)} DCA${k} a golden pocketre: ${f3(q)} db, cél ${f3(o.G)}`); };
   // kísérlet (V.useFund; 2026-12-02): funding – óránként (a FUND táblából: óra → ráta), minden nyitott pozícióra:
-  // fizetés = irány × ráta × nyitott mennyiség × ár (pozitív rátánál a long fizet, a short kap). A tablet élő számolásában még nincs benne.
-  const FUND = V.useFund ? (globalThis.szezsoFund || null) : null; let fundSum = 0;
+  // fizetés = irány × ráta × nyitott mennyiség × ár (pozitív rátánál a long fizet, a short kap). A tablet a plans.js-ből kapja (cfg.fund).
+  const FUND = (cfg.fund && Object.keys(cfg.fund).length ? cfg.fund : null) || (V.useFund ? (globalThis.szezsoFund || null) : null); let fundSum = 0;
   const liqSeen = new Set(), minEq = {};
   // kísérlet (V.crashDca: "10" | "ob" | "first"; Zsófi, 2026-12-02): zuhanáskor (a zuhanásőr bekapcsol) a hátralévő DCA-lábak
   // fix helyre kerülnek: "10" = az előző töltéstől 10 $-onként; "ob" = az 1W volumetrikus order blokkok POC-jára (a blokk
