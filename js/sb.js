@@ -818,6 +818,7 @@ export function simulateSB(bars, cfg) {
       let sub = null, safe = false, L2 = L, legs2 = legs;
       if (S4) {
         if (V.dirOnly && dir !== V.dirOnly) continue;
+        if (V.noGrid4) continue;   // kísérlet: csak az RSI-KDJ-típusú körök (gyors esés, RSI-KDJ, pattanás) – SB-rács nélkül
         if (cfg.safeAcc && cfg.bigAt && cfg.bigAt(b.t, dir) && liveSub(cfg.safeAcc, dir) < 1) { sub = cfg.safeAcc; safe = true; }
         else for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < SLN) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } }
         if (!sub) { if (!act.fullLog) { act.fullLog = true; act.log.push(`${side(dir)}: minden SB-rács számla foglalt – nincs új kör`); } continue; }
