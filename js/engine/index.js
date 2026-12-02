@@ -12,6 +12,7 @@ import { gannEvents, gannTimeScore, gannDays, GANN_YEARS } from "./gann.js";
 import { autoFib, gann, fibLayer } from "./fib.js";
 import { supertrend } from "./st.js";
 import { allPatterns } from "./patterns.js";
+import { patterns2, patterns2Layer } from "./patterns2.js";
 import { wyckoff } from "./wyckoff.js";
 import { weeklyProfile } from "./weekly.js";
 import { confluence, confluenceLayer } from "./confluence.js";
@@ -37,6 +38,7 @@ export const LAYERS = [
   { key: "crt3",   label: "CRT 3 gy.", def: true },
   { key: "wy",     label: "Wyckoff",   def: true },
   { key: "ipa",    label: "Intézményi", def: true },
+  { key: "mt",     label: "Minták v2", def: true },
   { key: "liq",    label: "Likv. térkép", def: true },
   { key: "of",     label: "Order flow", def: true },
   { key: "gy",     label: "Gyertyaminták", def: true },   // az app rajzolja a rögzített kötésekből (ofsignals.js), a motor nem
@@ -78,6 +80,7 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
   ctx.poi = pois(bars, barSec, ny);
   ctx.ams = angleStructure(bars);
   ctx.pat = allPatterns(bars);
+  try { ctx.pat2 = patterns2(bars, barSec); } catch (e) { ctx.pat2 = null; }
   ctx.wy = wyckoff(bars);
   ctx.week = weeklyProfile(bars, barSec, ny);
   ctx.dwm = dwmLevels(daily, now);
@@ -102,6 +105,7 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
   if (layers.liq) { try { items.push(...liqLayer(bars.filter(b => b.done !== false))); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.ipa) { try { items.push(...ipaLayer(bars, ipaScan(bars.filter(b => b.done !== false)), 10)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.wy) { try { items.push(...wyckoffLayer(bars, wyckoffScan(bars.filter(b => b.done !== false)), 2)); } catch (e) { /* a Wyckoff-réteg hibája ne állítsa meg a motort */ } }
+  if (layers.mt && ctx.pat2) { try { items.push(...patterns2Layer(bars, barSec, ctx.pat2)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.cf) items.push(...confluenceLayer(bars, barSec, ctx.cf));
   if (layers.ict) items.push(...nr.items);
   const barColors = layers.crt ? crtColors(bars) : null;

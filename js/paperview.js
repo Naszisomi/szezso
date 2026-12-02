@@ -8,6 +8,7 @@ import { DEFAULT_BAL, ALL_ACC, SWAN, RULES, RISK_DEF } from "./plans.js";
 import { updateJournal, journalView, loadJournal } from "./journal.js";
 import { mexcFutures, mexcSpot, binanceFutures, kucoinSpot, bitgetSpot, hyperliquidPerp, hlFunding } from "./hl.js";
 import { okxDerivs } from "./okx.js";
+import { ofContext, ofHint } from "./ofhint.js";
 
 const fmtT = new Intl.DateTimeFormat("hu-HU", { timeZone: "Europe/Budapest", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -75,7 +76,9 @@ export function renderPaper(el, plans, key, rerender) {
   o.push(`<p style="float:right"><button data-backup="1" title="Minden beállítás, rajz, napló és az order flow felvétel ezen az eszközön – ezzel egy másik eszközre vagy törlés után visszatölthető">⇩ Teljes mentés</button> <label style="display:inline-block;border:1px solid #ccc;border-radius:6px;padding:4px 10px;cursor:pointer" title="Teljes mentés vagy Adat export fájl visszatöltése: a rajzok és az order flow összefésülődik a meglévőkkel, a többi beállítás a fájlból jön">⇧ Visszatöltés<input type="file" accept=".json,application/json" data-restore="1" style="display:none"></label> <button data-export="1">⇩ Export (elemzéshez)</button> <button data-export-data="1" title="A gyertyák, tervek és beállítások – ezzel a valódi napokon tesztelhetők a szabályok">⇩ Adat export (teszthez)</button> <button data-export-long="1" title="A HYPE 5m/15m/1h/4h/napi gyertyái a HYPE indulásáig (2024. 11. 29.) visszamenőleg: OKX X-Perp, előtte OKX HYPE-USDT spot, előtte MEXC (futures, majd spot), utána Binance futures, KuCoin spot, Bitget spot és Hyperliquid (ahol a korábbi forrás nem ér vissza); mellé a BTC (OKX BTC-USDT-SWAP) ugyanettől a naptól. Két fájlba menti (régebbi rész + utolsó 365 nap). 10–20 percig is tarthat. A tárolóhoz és a naplóhoz nem nyúl.">${longStatus || "⇩ Hosszú adat export (HYPE + BTC, teljes előzmény)"}</button></p>`);
   o.push(`<h2>Papírkereskedés – HYPE</h2>`);
   if (globalThis.szezsoFlow) { const fl = globalThis.szezsoFlow.summary();
-    o.push(`<p class="muted">Order flow rögzítő: ${fl.map(x => `${x.instId.split("-")[0]} ${x.instId.includes("XPERP") ? "X-Perp" : "perp"}: ${x.err ? `<span style="color:#B71C1C">hiba – ${esc(String(x.err))}</span>` : x.live ? "<b style='color:#089981'>fut</b>" : "vár adatra"}, ${x.bars} × 5m${x.since ? ` (${fmtT.format(x.since)} óta)` : ""}${x.delta != null ? `, utolsó delta ${x.delta >= 0 ? "+" : ""}${x.delta.toFixed(1)}` : ""}`).join(" · ")}. Az „Adat export” gomb ezt is menti.</p>`); }
+    o.push(`<p class="muted">Order flow rögzítő: ${fl.map(x => `${x.instId.split("-")[0]} ${x.instId.includes("XPERP") ? "X-Perp" : "perp"}: ${x.err ? `<span style="color:#B71C1C">hiba – ${esc(String(x.err))}</span>` : x.live ? "<b style='color:#089981'>fut</b>" : "vár adatra"}, ${x.bars} × 5m${x.since ? ` (${fmtT.format(x.since)} óta)` : ""}${x.delta != null ? `, utolsó delta ${x.delta >= 0 ? "+" : ""}${x.delta.toFixed(1)}` : ""}`).join(" · ")}. Az „Adat export” gomb ezt is menti.</p>`);
+    const F = globalThis.szezsoFlow, ids = F.insts.map(x => x.instId).filter(x => x.startsWith("HYPE")), wid = ids.find(x => F.walls && F.walls(x)), w = wid && F.walls(wid);
+    o.push(`<p class="muted">Mély könyv (400 szint, nyilvános): ${w ? `${wid.includes("XPERP") ? "X-Perp" : "perp"} – legnagyobb vételi falak ${w.B.slice(0, 3).map(([p, q]) => `${p.toFixed(2)} (${q})`).join(", ")}; eladási ${w.A.slice(0, 3).map(([p, q]) => `${p.toFixed(2)} (${q})`).join(", ")}; mélység ±1 % ${w.dB[0]} / ${w.dA[0]} HYPE. Percenként mentve.` : F.deepErr ? `<span style="color:#B71C1C">hiba – ${esc(String(F.deepErr))}</span>` : "vár adatra"}</p>`); }
   o.push(viewTabs(OS ? view : "naplo"));
   o.push(`<p class="muted">Szabályverzió: v${RULES.v} (${RULES.date}). ${!OS ? `Élő: a mostani szabályokkal a kezdettől (${sim.days[0] ? fmtT.format(sim.days[0].T) : "–"}) teljesen újraszámolva, minden frissítéssel bővül.` : OS ? `${KIND_TXT[KIND]}: ${fmtT.format(sim.ossz.from)} – ${fmtT.format(sim.ossz.until)} a valódi gyertyákon (${KIND === "h18" ? "2025.11.04-ig Binance futures, 2026.05.20-ig OKX spot, utána OKX X-Perp" : "OKX X-Perp"}; a napi tervek úgy, ahogy a tablet elkészítette volna őket), utána az élő adat, a mostani szabályokkal végigjátszva, számlánkénti likvidációval. A számlák a beállított kezdőegyenlegről indulnak.${sim.ossz.synth ? ` Megjegyzés: ${esc(sim.ossz.synth)}.` : ""}` : ""}</p>`);
   if (haltOn) o.push(`<p style="background:#FFEBEE;color:#B71C1C;padding:6px 10px;border-radius:6px"><b>VÉSZFÉK:</b> a fiók saját tőkéje 20 %-nál többet esett – új belépő nincs, csak a meglévők kezelése.</p>`);
@@ -115,19 +118,20 @@ export function renderPaper(el, plans, key, rerender) {
   o.push(`<div class="ptabs">${SUBS.map(([k, l]) => `<button data-sub="${k}" class="${k === sub ? "on" : ""}">${l}</button>`).join("")}</div>`);
 
   if (sub === "pos") {
-    o.push(table(["Számla", "Irány", "Menny.", "Átlagár", "Utolsó ár", "Nem real. PnL", "%", "Érték", "Margin", "Szerep", "SL+"], open.map(t => {
+    const OFX = globalThis.szezsoFlow ? ofContext(globalThis.szezsoFlow.insts.map(x => x.instId).filter(x => x.startsWith("HYPE"))) : null;
+    o.push(table(["Számla", "Irány", "Menny.", "Átlagár", "Utolsó ár", "Nem real. PnL", "%", "Érték", "Margin", "Szerep", "SL+", "Order flow (kilépés)"], open.map(t => {
       const u = t.dir * (last - t.avg) * t.open;
       return [(t.sub ? t.sub + " · " : t.acc + " ") + (t.window || ""), side(t), t.open.toFixed(1), f(t.avg), f(last), `<span class="${cls(u)}">${usd(u)}</span>`, `${(u / mg(t) * 100).toFixed(2)}%`,
-        usd(t.avg * t.open, false), usd(mg(t), false) + (t.iso ? " (izo)" : ""), t.acc === "SB" || isRsi(t) ? (t.tps && t.tps.length > 1 ? t.tps.map((x, i) => `TP${i + 1} ${f(x.p)}${t.tpHit.includes(i) ? " ✓" : ""}`).join(" · ") : t.tp ? "TP " + f(t.tp.p) : "–") : roleTxt(t), t.stop != null ? f(t.stop) : "–"];
+        usd(t.avg * t.open, false), usd(mg(t), false) + (t.iso ? " (izo)" : ""), t.acc === "SB" || isRsi(t) ? (t.tps && t.tps.length > 1 ? t.tps.map((x, i) => `TP${i + 1} ${f(x.p)}${t.tpHit.includes(i) ? " ✓" : ""}`).join(" · ") : t.tp ? "TP " + f(t.tp.p) : "–") : roleTxt(t), t.stop != null ? f(t.stop) : "–", t.tp ? ofHint(OFX, "tp", t.dir, t.tp.p) : "–"];
     }), "Nincs nyitott pozíció."));
   } else if (sub === "ord") {
-    const rows = [];
+    const rows = [], OFX = globalThis.szezsoFlow ? ofContext(globalThis.szezsoFlow.insts.map(x => x.instId).filter(x => x.startsWith("HYPE"))) : null;
     for (const t of ordTrades) {
-      if (t.state === "vár" || (t.state === "aktív" && !t.exits.length)) t.legs.forEach((l, i) => { if (i >= t.filled) rows.push([t.sub || t.acc, t.dir > 0 ? "Vétel" : "Eladás", "Limit", (l.units * t.unit).toFixed(1), f(l.p), i ? "DCA" + i : "entry", fmtT.format(t.from)]); });
-      if (OPEN.includes(t.state) && t.tps) t.tps.forEach((x, i) => { if (t.shares[i] && !t.tpHit.includes(i)) rows.push([t.acc, t.dir > 0 ? "Eladás" : "Vétel", "Limit (TP)", (t.qty * t.shares[i]).toFixed(1), f(x.p), (i < 3 ? "TP" + (i + 1) : "swing") + " · " + esc(x.why), "–"]); });
-      if (OPEN.includes(t.state) && t.stop != null) rows.push([t.acc, t.dir > 0 ? "Eladás" : "Vétel", "Stop", t.open.toFixed(1), f(t.stop), "pozitív stop", fmtT.format(t.stopT)]);
+      if (t.state === "vár" || (t.state === "aktív" && !t.exits.length)) t.legs.forEach((l, i) => { if (i >= t.filled) rows.push([t.sub || t.acc, t.dir > 0 ? "Vétel" : "Eladás", "Limit", (l.units * t.unit).toFixed(1), f(l.p), i ? "DCA" + i : "entry", fmtT.format(t.from), ofHint(OFX, i ? "dca" : "entry", t.dir, l.p)]); });
+      if (OPEN.includes(t.state) && t.tps) t.tps.forEach((x, i) => { if (t.shares[i] && !t.tpHit.includes(i)) rows.push([t.acc, t.dir > 0 ? "Eladás" : "Vétel", "Limit (TP)", (t.qty * t.shares[i]).toFixed(1), f(x.p), (i < 3 ? "TP" + (i + 1) : "swing") + " · " + esc(x.why), "–", ofHint(OFX, "tp", t.dir, x.p)]); });
+      if (OPEN.includes(t.state) && t.stop != null) rows.push([t.acc, t.dir > 0 ? "Eladás" : "Vétel", "Stop", t.open.toFixed(1), f(t.stop), "pozitív stop", fmtT.format(t.stopT), ofHint(OFX, "stop", t.dir, t.stop)]);
     }
-    o.push(table(["Számla", "Oldal", "Típus", "Menny.", "Ár", "Mi", "Elhelyezve"], rows, "Nincs élő megbízás."));
+    o.push(table(["Számla", "Oldal", "Típus", "Menny.", "Ár", "Mi", "Elhelyezve", "Order flow most (még nem mért)"], rows, "Nincs élő megbízás."));
   } else if (sub === "hist") {
     const done = trades.filter(t => t.state === "lezárva" && t.fills.length).sort((a, b) => b.closeT - a.closeT);
     o.push(table(["Számla", "Irány", "Nyitás", "Zárás", "Menny.", "Átlagár", "Zárások", "Díj", "Nettó"], done.map(t => {

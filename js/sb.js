@@ -106,6 +106,44 @@ export function simulateSB(bars, cfg) {
   const panicAt = (i, d) => { let x = d > 0 ? -Infinity : Infinity; for (let k = Math.max(0, i - 11); k <= i; k++) x = d > 0 ? Math.max(x, bars[k].h) : Math.min(x, bars[k].l);
     return d > 0 ? (x - bars[i].l) / x : (bars[i].h - x) / x; };
   const liqSeen = new Set(), minEq = {};
+  // kísérlet (V.crashDca: "10" | "ob" | "first"; Zsófi, 2026-12-02): zuhanáskor (a zuhanásőr bekapcsol) a hátralévő DCA-lábak
+  // fix helyre kerülnek: "10" = az előző töltéstől 10 $-onként; "ob" = az 1W volumetrikus order blokkok POC-jára (a blokk
+  // képződési heteinek 5m volumenprofiljából; csak ha a becsült delta – zöld 5m gyertya = vétel – a mi irányunkba mutat);
+  // "first" = lábanként a kettő közül a közelebbi. Mindig a vonal előtt 0,1 $-ral. Lábanként a méret legfeljebb akkora,
+  // hogy további 10 $ ellenmozgásnál se fogyjon el a számla (a fenntartási margin fölött maradjon).
+  const CD = V.crashDca, WOB = [];
+  if (CD && CD !== "10") {
+    const W = 7 * 86400000, wk = t => Math.floor((t + 3 * 86400000) / W), wb = [];
+    for (let k = 0; k < bars.length; k++) { const x = bars[k], w = wk(x.t); let y = wb[wb.length - 1];
+      if (!y || y.w !== w) { y = { w, t: w * W - 3 * 86400000, o: x.o, h: x.h, l: x.l, c: x.c, i0: k, i1: k }; wb.push(y); } else { y.h = Math.max(y.h, x.h); y.l = Math.min(y.l, x.l); y.c = x.c; y.i1 = k; } }
+    let at = 0;
+    for (let k = 0; k < wb.length; k++) { const y = wb[k], p = wb[k - 1] || y, tr = Math.max(y.h - y.l, Math.abs(y.h - p.c), Math.abs(y.l - p.c)); at = k < 14 ? (at * k + tr) / (k + 1) : (at * 13 + tr) / 14; y.atr = at; }
+    for (let k = 2; k < wb.length; k++) {
+      const b0 = wb[k], b1 = wb[k - 1], b2 = wb[k - 2], end = b0.t + W; if (k < 4) continue;
+      const mk = (bull, top, bot) => { const bin = 0.05, prof = new Map(); let dl = 0, vol = 0;
+        for (let q = b2.i0; q <= b0.i1; q++) { const x = bars[q], tp = (x.h + x.l + x.c) / 3; if (tp < bot || tp > top) continue; const v = x.v || 0, key = Math.round(tp / bin);
+          prof.set(key, (prof.get(key) || 0) + v); vol += v; dl += x.c >= x.o ? v : -v; }
+        if (!vol) return; let pk = null, pv = -1; for (const [kk, v] of prof) if (v > pv) { pv = v; pk = kk; }
+        WOB.push({ bull, top, bot, poc: pk * bin, delta: dl, vol, from: end, k }); };
+      if (b2.h < b0.l && b2.h < b1.h && b2.l < b0.l && (b0.l - b2.h) / b0.l * 100 > 0.5) mk(true, b2.h, b2.h - b0.atr);
+      if (b2.l > b0.h && b2.l > b1.l && b2.h > b0.h && (b2.l - b0.h) / b2.l * 100 > 0.5) mk(false, b2.l + b0.atr, b2.l);
+    }
+    // érvényesség: azóta egy lezárt heti gyertya sem ment teljesen a blokkon túl (BigBeluga: bika blokk törött, ha a hét csúcsa az alja alatt)
+    for (const o of WOB) { o.dead = Infinity; for (const y of wb) if (y.t >= o.from && y.t + W <= bars[bars.length - 1].t && (o.bull ? y.h < o.bot : y.l > o.top)) { o.dead = y.t + W; break; } }
+  }
+  const wobAt = (t, d) => WOB.filter(o => o.bull === (d > 0) && o.from <= t && o.dead > t && (d > 0 ? o.delta > 0 : o.delta < 0)).map(o => o.poc);
+  const crashPlace = (t, b) => {
+    let prev = t.fills[t.fills.length - 1].p; const d = t.dir, obs = CD === "10" ? [] : wobAt(b.t, d); let n = t.filled;
+    for (let k = t.filled; k < 4; k++) {
+      const s10 = prev - d * 10, ob = obs.filter(p => d * (prev - p) > 0.5).sort((x, y) => d * (y - x))[0];
+      let p = CD === "10" ? s10 : CD === "ob" ? ob : (ob != null && d * (ob - s10) > 0 ? ob : s10), why = CD === "10" || p === s10 ? "10 $ lépcső" : "1W volumetrikus OB POC";
+      if (p == null || !(p > 0)) break; t.legs[k].p = p + d * 0.1; t.legs[k].why += ` → zuhanás: ${why}`; t.legs[k].crash = true; prev = p; n = k + 1;
+    }
+    t.cm = n; wlog(t, `${side(d)} zuhanás: ${n - t.filled} DCA-láb fix helyre (${CD})`);
+  };
+  const crashCapLeg = (t, k) => { const l = t.legs[k], a = t.sub; if (!a || !l.crash) return;
+    const P = l.p - t.dir * 10, room = eqAt(a, P) - mmAt(a, P), qmax = room / (10 + 0.01 * P), q = l.units * t.unit;
+    if (q > qmax) { const nu = Math.max(0, qmax) / t.unit; wlog(t, `${side(t.dir)} DCA${k} méret ${f3(q)} → ${f3(Math.max(0, qmax))} (további 10 $-nál se fogyjon el a számla)`); l.units = nu; } };
   // kísérlet (V.hedge = a kísérő short mérete a long nyitott mennyiségének arányában, pl. 0.1; Zsófi, 2026-12-02):
   // minden long mellett a HACC (SB) számlán fut egy kis short. Ha az ár a long átlagárától HDROP $-t esik (a vonal előtt,
   // 0,1 $-ral), a long és a short egyszerre zár; ott nyílik egy háromszoros long (belépő = a lezárt long mérete, + egy dupla
@@ -455,8 +493,9 @@ export function simulateSB(bars, cfg) {
       const DG = V.dcaGuard ?? cfg.dcaGuard;
       if (DG && t.state === "aktív" && t.filled >= 1 && t.filled < 4 && !t.tp1Hit) {
         const p0 = bars[i - 1];
-        if (!t.gWait && panicAt(i, d) >= DG) { t.gWait = true; wlog(t, `${side(d)} DCA kivárva: zuhanás ${Math.round(100 * panicAt(i, d))} % / 1 óra – fordulójelre tölt`); }
-        if (t.gWait) {
+        if (!t.gWait && panicAt(i, d) >= DG) { t.gWait = true; wlog(t, `${side(d)} DCA kivárva: zuhanás ${Math.round(100 * panicAt(i, d))} % / 1 óra – fordulójelre tölt`); if (CD) crashPlace(t, b); }
+        if (t.gWait && t.cm) while (t.filled < t.cm && (d > 0 ? b.l <= t.legs[t.filled].p - tk : b.h >= t.legs[t.filled].p + tk)) { crashCapLeg(t, t.filled); fill(t, t.filled, b); filled = true; }
+        if (t.gWait && (!t.cm || t.filled >= t.cm)) {
           if (p0 && d * (b.c - b.o) > 0 && d * (b.c - (d > 0 ? p0.h : p0.l)) > 0) {
             t.gWait = false;
             while (t.filled < 4 && d * (t.legs[t.filled].p - b.c) > 0) { t.legs[t.filled].p = b.c; t.legs[t.filled].why += " → jelre, piaci"; fill(t, t.filled, b, TAKER_); filled = true; }
@@ -472,7 +511,7 @@ export function simulateSB(bars, cfg) {
           if (kq == null || !(d > 0 ? r15[kq] < 30 || J15[kq] < 0 : r15[kq] > 70 || J15[kq] > 100)) break;
           t.legs[t.filled].p = b.c; t.legs[t.filled].why += " → jelre, piaci"; fill(t, t.filled, b, TAKER_); filled = true;
         }
-      } else if (!t.gWait) while (!t.tp1Hit && t.filled < 4 && (d > 0 ? b.l <= t.legs[t.filled].p - tk : b.h >= t.legs[t.filled].p + tk)) { fill(t, t.filled, b); filled = true; }
+      } else if (!t.gWait) while (!t.tp1Hit && t.filled < 4 && (d > 0 ? b.l <= t.legs[t.filled].p - tk : b.h >= t.legs[t.filled].p + tk)) { if (CD) crashCapLeg(t, t.filled); fill(t, t.filled, b); filled = true; }
       if (t.state !== "aktív") continue;
       if (HG && d > 0 && t.hgT && !t.trig) { const P20 = t.avg - HDROP + 0.1; if (b.l <= P20) { hedgeTrigger(t, P20, b); continue; } }
       if (t.sub && (V.subLiq ?? cfg.subLiq) && subLiqCheck(t.sub, b)) continue;
@@ -655,5 +694,5 @@ export function simulateSB(bars, cfg) {
   // v4.2: számlánkénti tőke és a teljes kitöltéshez szükséges margin (10×) – ha nem fér bele, a Papír fül átpakolást javasol
   const subStat = {};
   if (S4) for (const a of [...cfg.sbAccs, cfg.safeAcc].filter(Boolean)) subStat[a] = statAt(a, last.c, Infinity);
-  return { trades, events, last, windows, curve, halts, extNow, winTp, subStat, liqs: liqs || [], needLog, minEq, hstat };
+  return { trades, events, last, windows, curve, halts, extNow, winTp, subStat, liqs: liqs || [], needLog, minEq, hstat, wob: CD ? WOB.map(o => ({ bull: o.bull, poc: +o.poc.toFixed(2), top: +o.top.toFixed(2), bot: +o.bot.toFixed(2), delta: Math.round(o.delta), from: new Date(o.from).toISOString().slice(0, 10), dead: o.dead === Infinity ? null : new Date(o.dead).toISOString().slice(0, 10) })) : null };
 }

@@ -27,6 +27,8 @@ const net = s.events.reduce((x, e) => x + e.pnl, 0), by = {};
 for (const t of tr) { const k = (t.hg ? 'kísérő short' : t.rec ? 'tripla long' : t.rk ? 'RSI-KDJ' : t.safe ? 'Biztos' : 'SB-rács') + '@' + t.sub, g = by[k] = by[k] || { n: 0, net: 0, vesztes: 0 }, p = t.realized - t.fees + (t.unreal || 0); g.n++; g.net += p; if (p < 0) g.vesztes++; }
 for (const g of Object.values(by)) g.net = Math.round(g.net);
 console.log('nettó', Math.round(net), '$'); console.log('típusonként', JSON.stringify(by)); console.log('likvidációk', JSON.stringify(s.liqs || []));
+if (s.wob) console.log('1W OB', JSON.stringify(s.wob));
+const cr = tr.filter(t => (t.legs || []).some(l => l.crash)); console.log('zuhanás-módú körök', cr.length, 'nettó', Math.round(cr.reduce((x, t) => x + t.realized - t.fees + (t.unreal || 0), 0)));
 if (s.hstat) console.log('20$-esés', JSON.stringify(s.hstat));
 console.log('számlák legkisebb tőkéje (5m, a saját tőke %-ában):', Object.entries(s.minEq || {}).map(([k, v]) => `${k} ${Math.round(v.r * 100)} % (${Math.round(v.eq)} $, ${new Date(v.t).toISOString().slice(0, 16)})`).join(' · '));
 // legrosszabb nyitott mínusz (1h gyertya legrosszabb árán, minden nyitott kör együtt)

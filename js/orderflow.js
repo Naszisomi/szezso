@@ -3,6 +3,9 @@
 // kötésszám és egyszerű footprint (árszintenként vétel/eladás). Csak akkor gyűjt, amikor az app nyitva van.
 // v2: a könyv legjobb 5 szintje is (books5): ebből 5 percenként OFI (Cont–Kukanov–Stoikov order flow imbalance a legjobb
 // vételi/eladási ajánlaton), átlagos spread, átlagos mélység (bid/ask, 5 szint) és a legnagyobb fal (ár, méret) mindkét oldalon.
+// v3 (2026-12-02): a mély könyv is (books, 400 szint oldalanként, 100 ms-os változásokkal, nyilvános, kulcs nélkül): a helyi
+// könyvből percenként a legnagyobb falak (5 tickes sávokba összevonva, ±10 %-on belül, oldalanként 5) és a mélység ±1 / 3 / 10 %-on,
+// a vödör `dw` listájába (percenként egy minta) – ebből mérhető, hogy a falak tartották-e az árat, vagy eltűntek előtte.
 // Tárolás a tableten/laptopon (IndexedDB, „OF:<instId>” kulcson, legfeljebb ~100 nap 5 perces gyertya), export a Papír fülön.
 import { loadCandles, saveCandles } from "./store.js";
 
@@ -21,13 +24,16 @@ export class FlowRecorder {
   connect() {
     let ws; try { ws = new WebSocket(WS_PUBLIC); } catch { return; }
     this.ws = ws;
-    ws.onopen = () => { this.retry = 0; ws.send(JSON.stringify({ op: "subscribe", args: this.insts.flatMap(x => [{ channel: "trades", instId: x.instId }, { channel: "books5", instId: x.instId }]) }));
+    ws.onopen = () => { this.retry = 0; ws.send(JSON.stringify({ op: "subscribe", args: this.insts.flatMap(x => [{ channel: "trades", instId: x.instId }, { channel: "books5", instId: x.instId }, { channel: "books", instId: x.instId }]) }));
+      this.deep = new Map();
       clearInterval(this.ping); this.ping = setInterval(() => { if (ws.readyState === 1) ws.send("ping"); }, 25000); };
     ws.onmessage = ev => {
       if (ev.data === "pong") return;
       let m; try { m = JSON.parse(ev.data); } catch { return; }
+      if (m.event === "error" && /books(?!5)/.test(String(m.msg || "") + JSON.stringify(m.arg || {}))) { this.deepErr = m.msg || m.code; return; }
       if (m.event === "error") { const id = (m.arg && m.arg.instId) || (String(m.msg || "").match(/[A-Z]+-[\w-]+/) || [])[0]; for (const [k, s] of this.status) if (!id || k === id) s.err = m.msg || m.code; return; }
       if (m.data && m.arg && m.arg.channel === "books5") { for (const r of m.data) this.book(m.arg.instId, r); return; }
+      if (m.data && m.arg && m.arg.channel === "books") { for (const r of m.data) this.deepBook(m.arg.instId, r, m.action); return; }
       if (!m.data || !m.arg || m.arg.channel !== "trades") return;
       for (const r of m.data) this.add(m.arg.instId, +r.ts, +r.px, +r.sz, r.side, +(r.count || 1));
     };
@@ -66,6 +72,26 @@ export class FlowRecorder {
     b.bk = (b.bk || 0) + 1; b.spr = (b.spr || 0) + (pa - pb); b.dB = (b.dB || 0) + dB; b.dA = (b.dA || 0) + dA;
     for (const [lst, key] of [[bids, "wB"], [asks, "wA"]]) for (const y of lst) if (!b[key] || +y[1] > b[key][1]) b[key] = [+y[0], +y[1]];
     this.dirty.add(instId);
+  }
+  // mély könyv: snapshot után a változások (méret 0 = a szint törlődik)
+  deepBook(instId, r, action) {
+    if (!this.deep) this.deep = new Map();
+    let k = this.deep.get(instId);
+    if (!k || action === "snapshot") { k = { bids: new Map(), asks: new Map(), lastS: 0 }; this.deep.set(instId, k); }
+    for (const [lst, m] of [[r.bids || [], k.bids], [r.asks || [], k.asks]]) for (const y of lst) { const p = +y[0], q = +y[1]; if (q > 0) m.set(p, q); else m.delete(p); }
+    k.ts = +r.ts || Date.now();
+    if (k.ts - k.lastS >= 60000) { k.lastS = k.ts; const w = this.walls(instId); if (w) { const b = this.bucket(instId, k.ts, w.mid); if (b) { (b.dw = b.dw || []).push(w); this.dirty.add(instId); } } }
+  }
+  // a mostani mély könyv összefoglalója: falak (5 tickes sávok, ±10 %, oldalanként 5 legnagyobb), mélység ±1 / 3 / 10 %
+  walls(instId) {
+    const k = this.deep && this.deep.get(instId), inst = this.insts.find(x => x.instId === instId); if (!k || !k.bids.size || !k.asks.size) return null;
+    const bb = Math.max(...k.bids.keys()), ba = Math.min(...k.asks.keys()), mid = (bb + ba) / 2, bin = inst.step * 5, r2 = x => +x.toFixed(inst.step < 1 ? 2 : 0);
+    const side = (m, sgn) => { const bins = new Map(), dep = [0, 0, 0];
+      for (const [p, q] of m) { const dist = sgn * (mid - p) / mid; if (dist < 0 || dist > 0.1) continue; const kk = Math.floor(p / bin) * bin; bins.set(kk, (bins.get(kk) || 0) + q);
+        if (dist <= 0.01) dep[0] += q; if (dist <= 0.03) dep[1] += q; dep[2] += q; }
+      return { top: [...bins].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([p, q]) => [r2(p), Math.round(q)]), dep: dep.map(Math.round) }; };
+    const B = side(k.bids, 1), A = side(k.asks, -1);
+    return { t: k.ts, mid: r2(mid), B: B.top, A: A.top, dB: B.dep, dA: A.dep, nB: k.bids.size, nA: k.asks.size };
   }
   flush() { for (const id of this.dirty) saveCandles("OF:" + id, "5m", this.bars.get(id)); this.dirty.clear(); }
   // összefoglaló a kijelzéshez
