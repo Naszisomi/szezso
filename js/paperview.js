@@ -73,7 +73,7 @@ export function renderPaper(el, plans, key, rerender) {
   const margin = open.reduce((s, t) => s + mg(t), 0);
   const o = [];
   o.push(cloudBar());
-  o.push(`<p style="float:right"><button data-backup="1" title="Minden beállítás, rajz, napló és az order flow felvétel ezen az eszközön – ezzel egy másik eszközre vagy törlés után visszatölthető">⇩ Teljes mentés</button> <label style="display:inline-block;border:1px solid #ccc;border-radius:6px;padding:4px 10px;cursor:pointer" title="Teljes mentés vagy Adat export fájl visszatöltése: a rajzok és az order flow összefésülődik a meglévőkkel, a többi beállítás a fájlból jön">⇧ Visszatöltés<input type="file" accept=".json,application/json" data-restore="1" style="display:none"></label> <button data-export="1">⇩ Export (elemzéshez)</button> <button data-export-data="1" title="A gyertyák, tervek és beállítások – ezzel a valódi napokon tesztelhetők a szabályok">⇩ Adat export (teszthez)</button> <button data-export-long="1" title="A HYPE 5m/15m/1h/4h/napi gyertyái a HYPE indulásáig (2024. 11. 29.) visszamenőleg: OKX X-Perp, előtte OKX HYPE-USDT spot, előtte MEXC (futures, majd spot), utána Binance futures, KuCoin spot, Bitget spot és Hyperliquid (ahol a korábbi forrás nem ér vissza); mellé a BTC (OKX BTC-USDT-SWAP) ugyanettől a naptól. Két fájlba menti (régebbi rész + utolsó 365 nap). 10–20 percig is tarthat. A tárolóhoz és a naplóhoz nem nyúl.">${longStatus || "⇩ Hosszú adat export (HYPE + BTC, teljes előzmény)"}</button></p>`);
+  o.push(`<p style="float:right"><button data-backup="1" title="Minden beállítás, rajz, napló és az order flow felvétel ezen az eszközön – ezzel egy másik eszközre vagy törlés után visszatölthető">⇩ Teljes mentés</button> <label style="display:inline-block;border:1px solid #ccc;border-radius:6px;padding:4px 10px;cursor:pointer" title="Teljes mentés vagy Adat export fájl visszatöltése: a rajzok és az order flow összefésülődik a meglévőkkel, a többi beállítás a fájlból jön">⇧ Visszatöltés<input type="file" accept=".json,application/json" data-restore="1" style="display:none"></label> <button data-export="1">⇩ Export (elemzéshez)</button> <button data-export-data="1" title="A gyertyák, tervek és beállítások – ezzel a valódi napokon tesztelhetők a szabályok">⇩ Adat export (teszthez)</button> <button data-export-long="1" title="A HYPE 5m/15m/1h/4h/napi gyertyái a HYPE indulásáig (2024. 11. 29.) visszamenőleg: OKX X-Perp, előtte OKX HYPE-USDT spot, előtte MEXC (futures, majd spot), utána Binance futures, KuCoin spot, Bitget spot és Hyperliquid (ahol a korábbi forrás nem ér vissza); mellé a BTC (OKX BTC-USDT-SWAP) ugyanettől a naptól. Két fájlba menti (régebbi rész + utolsó 365 nap). 10–20 percig is tarthat. A tárolóhoz és a naplóhoz nem nyúl.">${longStatus || "⇩ Hosszú adat export (HYPE + BTC, teljes előzmény)"}</button> <button data-export-inc="1" title="Csak az előző (hosszú vagy kiegészítő) export óta eltelt rész, 1 nap átfedéssel: HYPE és BTC gyertyák minden idősíkon, OI/funding, rajzok, napló, egyenlegek, order flow a mély könyvvel. Pár másodperc. Claude a meglévő adatsorhoz fűzi.">${incStatus || `⇩ Kiegészítő export (${new Date(incSince()).toLocaleDateString("hu-HU")} óta)`}</button></p>`);
   o.push(`<h2>Papírkereskedés – HYPE</h2>`);
   if (globalThis.szezsoFlow) { const fl = globalThis.szezsoFlow.summary();
     o.push(`<p class="muted">Order flow rögzítő: ${fl.map(x => `${x.instId.split("-")[0]} ${x.instId.includes("XPERP") ? "X-Perp" : "perp"}: ${x.err ? `<span style="color:#B71C1C">hiba – ${esc(String(x.err))}</span>` : x.live ? "<b style='color:#089981'>fut</b>" : "vár adatra"}, ${x.bars} × 5m${x.since ? ` (${fmtT.format(x.since)} óta)` : ""}${x.delta != null ? `, utolsó delta ${x.delta >= 0 ? "+" : ""}${x.delta.toFixed(1)}` : ""}`).join(" · ")}. Az „Adat export” gomb ezt is menti.</p>`);
@@ -210,6 +210,8 @@ export function renderPaper(el, plans, key, rerender) {
   };
   const exl = el.querySelector("[data-export-long]");
   if (exl) exl.onclick = () => exportLong(plans);
+  const exi = el.querySelector("[data-export-inc]");
+  if (exi) exi.onclick = () => exportInc(plans);
   const exd = el.querySelector("[data-export-data]");
   if (exd) exd.onclick = () => exportData(plans);
   // minden beállítás-változás után az élő ÉS a 180 napos / 18 hónapos szimuláció is újraszámol
@@ -376,6 +378,7 @@ export async function exportLong(plans) {
       await new Promise(r => setTimeout(r, 1500));
       download(part(cut, Infinity), "szezso-teljes-2-utolso-ev");
     } else download(out, "szezso-hosszu-adat");
+    localStorage.setItem("szezso.lastExport", String(Date.now()));
     say(`Kész – 5m ${info["5m"].first ? info["5m"].first.slice(0, 10) : "–"}-tól, 15m ${info["15m"].first ? info["15m"].first.slice(0, 10) : "–"}-tól`);
   } catch (e) {
     say("Hiba: " + String(e.message || e));
@@ -383,6 +386,34 @@ export async function exportLong(plans) {
     longBusy = false;
     setTimeout(() => say(""), 15000);
   }
+}
+// ── Kiegészítő export (Zsófi, 2026-12-02): csak az előző export óta (1 nap átfedéssel) – a teljes előzményt nem tölti le újra ──
+let incBusy = false, incStatus = "";
+const INC_KEY = "szezso.lastExport", INC_FIRST = Date.UTC(2026, 11, 1);          // Claude adatsora 2026.12.01-ig megvan
+function incSince() { const v = +localStorage.getItem(INC_KEY); return v > 0 ? v : INC_FIRST; }
+const sayInc = t => { incStatus = t; const b = document.querySelector("[data-export-inc]"); if (b) b.textContent = t || `⇩ Kiegészítő export (${new Date(incSince()).toLocaleDateString("hu-HU")} óta)`; };
+export async function exportInc(plans) {
+  if (incBusy) return; incBusy = true;
+  const now = Date.now(), since = incSince(), from = since - 86400000, key = "HYPE", inst = plans.insts[key], BTC_ID = "BTC-USDT-SWAP";
+  const tfs = [["5m", "bars5"], ["15m", "bars15"], ["1h", "bars1h"], ["4h", "bars4h"], ["1D", "daily"]], info = { since: new Date(since).toISOString(), from: new Date(from).toISOString() };
+  const pull = async (id, tf) => { let bars = await plans.fetchLatest(id, tf), n = 0;
+    while (bars.length && bars[0].t > from) { sayInc(`Kiegészítés: ${id.split("-")[0]} ${tf} · ${new Date(bars[0].t).toISOString().slice(0, 10)}…`); await new Promise(r => setTimeout(r, 120));
+      const older = await plans.fetchOlder(id, tf, bars[0].t); if (!older.length || older[0].t >= bars[0].t) break; bars = plans.merge(older, bars); if (++n > 400) break; }
+    return bars.filter(b => b.t >= from); };
+  try {
+    const H = {}, B = {};
+    for (const [tf, name] of tfs) { H[name] = await pull(inst.instId, tf); B[name] = await pull(BTC_ID, tf); info[tf] = { n: H[name].length, first: H[name][0] ? new Date(H[name][0].t).toISOString() : null }; }
+    const derivs = { okx: await okxDerivs(sayInc).catch(e => ({ errors: { all: String(e.message || e) } })) };
+    try { derivs.hlFunding = await hlFunding("HYPE", from, now, sayInc); } catch (e) { derivs.hlFundingError = String(e.message || e); }
+    let orderflow = null; if (globalThis.szezsoFlow) orderflow = Object.fromEntries(Object.entries(globalThis.szezsoFlow.export()).map(([k, a]) => [k, a.filter(b => b.t >= from)]));
+    const out = { exported: new Date(now).toISOString(), app: "szezso", kind: "testdata-inc", info, rules: RULES, balances: plans.balances(), prefs: { remMode: getPref("paper.remMode", "a") },
+      instruments: { [key]: { inst, days: plans.store(key).days, ...H, drawings: (() => { try { return JSON.parse(localStorage.getItem("szezso.draw." + key)) || []; } catch { return []; } })(), journal: loadJournal(key) },
+        BTC: { inst: { instId: BTC_ID, short: "BTC", tick: 0.1 }, ...B } }, derivs, orderflow };
+    download(out, "szezso-kiegeszites");
+    localStorage.setItem(INC_KEY, String(now));
+    sayInc(`Kész – ${new Date(from).toLocaleDateString("hu-HU")} óta, 5m: ${info["5m"].n} gyertya`);
+  } catch (e) { sayInc("Hiba: " + String(e.message || e)); }
+  finally { incBusy = false; setTimeout(() => sayInc(""), 15000); }
 }
 function download(out, name) {
   const blob = new Blob([JSON.stringify(out)], { type: "application/json" });
