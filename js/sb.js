@@ -52,6 +52,7 @@ export function simulateSB(bars, cfg) {
   const LU = V.legUnits || [1, 1, 2, 4];
   const S3 = V.sb3 ?? cfg.sb3, EXTBE = V.extBE ?? cfg.extBE, BEP = cfg.bePlus;
   // v4.0: SB-rács több számlán (körkörösen, számlánként irányonként 2 kör) + a „biztos” belépők a saját számlájukon
+  const SLN = V.slotN ?? 2;   // kísérlet: körök száma számlánként és irányonként (alapból 2)
   const S4 = !!(cfg.sbAccs && cfg.sbAccs.length), MULTI = V.sbMulti ?? (S4 || cfg.sbMulti), RISK = V.sbRiskPct ?? cfg.sbRisk, realSub = {};
   let rot = 0;                    // v3.0 SB-szabályok (Zsófi, 2026-11-29)
   let sbDead = false;
@@ -248,7 +249,7 @@ export function simulateSB(bars, cfg) {
       const key = p.name + "|" + Math.round((p.neck ?? p.target) / (0.5 * A[i])); if (seen.has(key)) continue; seen.add(key); PE.push({ T: H[i].t + 3600000, d: 1, tgt: p.target - 0.1 * A[i], a: A[i], c: H[i].c, why: "1h (régi) " + p.name }); } } }
     for (const o of PE) { const L = PEi.get(o.T) || []; L.push(o); PEi.set(o.T, L); } }
   function peStep(i, b) { const T = b.t + 300000, L = PEi.get(T); if (!L || halted || V.noSB || sbDead) return;
-    for (const o of L) { const dir = o.d; let sub = null; for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < 2) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } }
+    for (const o of L) { const dir = o.d; let sub = null; for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < SLN) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } }
       if (!sub) continue; const e = b.c, legs = [{ p: e, why: `minta-belépő (${o.why})`, units: U0 }];
       for (let q = 1; q < 4; q++) { const prev = legs[q - 1].p, st = stepD(prev, 4); legs.push({ p: prev - dir * st, why: `DCA${q}`, units: LU[q] }); }
       const worst = legs[3].p - dir * stepD(legs[3].p, 4), wl = legs.reduce((y, l) => y + l.units * dir * (l.p - worst), 0), eq2 = sizeEq(sub, T);
@@ -258,6 +259,7 @@ export function simulateSB(bars, cfg) {
       const t = { id: ++id, acc: "SB", sub, rk: true, pe: true, dir, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: "Minta-belépő",
         wkey: "pe" + T + dir, fvg: null, target: null, L: null, atr: o.a, fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true, why: o.why };
       setTp(t, tp, `minta célja (${o.why})`, b); trades.push(t); fill(t, 0, b, TAKER_); } }
+  const BNC = V.bounce ?? cfg.bounce, bAct = [];
   const idoSt = { month: -1, start: 0, pnl: 0, halt: false, run: 0, pause: 0, n: 0, list: [] };
   const allEq = t => [...new Set([...(cfg.sbAccs || []), IACC])].reduce((x, a) => x + base(a, t) + (realSub[a] || 0), 0);
   const ptPending = (t, d) => PT.filter(o => o.d === d && o.T <= t && o.endT > t && !o.cont);
@@ -687,11 +689,12 @@ export function simulateSB(bars, cfg) {
           const q = Math.min(f.qty, t.open - first); if (!(q > 0)) break;
           closePart(t, q, px, b, `tehercsökkentés: a DCA-láb (${f3(f.p)}) leadva ${Math.round(tp * 100)} %-kal fölötte`, MAKER); t.trimDone++; t.trimN = (t.trimN || 0) + 1;
           // V.trimRe (pl. 0.06): a leadott láb újra kihelyezve mélyebben – a töltési ára alatt ennyivel (Zsófi: „még egyszer meg lehet dcázni mélyen”)
-          const RE = V.trimRe ?? cfg.trimRe; if (RE != null && t.state === "aktív") (t.reLegs = t.reLegs || []).push({ p: f.p * (1 - d * RE), q }); }
+          const RE = V.trimRe ?? cfg.trimRe; if (RE != null && t.state === "aktív") (t.reLegs = t.reLegs || []).push({ p: f.p * (1 - d * RE), q: q * (V.trimReX ?? cfg.trimReX ?? 1) }); }
         if (t.state !== "aktív") continue;
       }
       if (t.reLegs && t.reLegs.length && t.state === "aktív" && t.lastFill !== b.t) for (let j = t.reLegs.length - 1; j >= 0; j--) { const r = t.reLegs[j];
-        if (d > 0 ? b.l <= r.p - tk : b.h >= r.p + tk) { const fee = r.q * r.p * MAKER; realSub[t.sub] = (realSub[t.sub] || 0) - fee; const na = (t.avg * t.open + r.q * r.p) / (t.open + r.q); t.qty += r.q; t.open += r.q; t.avg = na; t.cost = na * t.qty; t.fees += fee;   // a NYITOTT rész átlaga (a részzárások után) t.lastFill = b.t;
+        if (d > 0 ? b.l <= r.p - tk : b.h >= r.p + tk) { { const eqA = sizeEq(t.sub, b.t), used = trades.filter(x => !x.ext && x.sub === t.sub && x.state === "aktív").reduce((y, x) => y + x.open * r.p, 0); r.q = Math.max(0, Math.min(r.q, (10 * eqA - used) / r.p)); }
+          const fee = r.q * r.p * MAKER; realSub[t.sub] = (realSub[t.sub] || 0) - fee; const na = (t.avg * t.open + r.q * r.p) / (t.open + r.q); t.qty += r.q; t.open += r.q; t.avg = na; t.cost = na * t.qty; t.fees += fee;   // a NYITOTT rész átlaga (a részzárások után) t.lastFill = b.t;
           t.fills.push({ t: b.t, p: r.p, qty: r.q, why: "újra-DCA", fee }); real -= fee; events.push({ t: b.t, acc: "SB", sub: t.sub, pnl: -fee, trade: t.id, why: "újra-DCA díj" }); t.trimDone = Math.max(0, t.trimDone - 1); t.reN = (t.reN || 0) + 1;
           wlog(t, `${side(d)} újra-DCA mélyen ${f3(r.p)} (${f3(r.q)} db)`); t.reLegs.splice(j, 1); filled = true; } }
       const MAXAGE = V.maxAge ?? cfg.maxAge, AGEX = V.ageExit ?? cfg.ageExit;
@@ -737,6 +740,7 @@ export function simulateSB(bars, cfg) {
     if (RK && S4) rkStep(i, b, lines);
     if (V.patRev && S4) ptStep(i, b, lines);
     if (IDO && S4) idoStep(i, b);
+    if (BNC && IDO && S4) bounceStep(i, b);
     if (V.patEnt && S4) peStep(i, b);
     if (needLog && (b.t + 300000) % 3600000 === 0) for (const a of [...cfg.sbAccs, cfg.safeAcc]) { const x = statAt(a, b.c, b.t); if (x.need > 1) { const g = needLog[a] = needLog[a] || { h: 0, max: 0, crash: 0, margin: 0, both: 0 }; g.h++; g.max = Math.max(g.max, x.need); const c1 = x.crash - 0.9 * x.eq > 1, c2 = x.full / 10 - x.eq > 1; if (c1 && c2) g.both++; else if (c1) g.crash++; else g.margin++; } }
 
@@ -808,8 +812,9 @@ export function simulateSB(bars, cfg) {
       }
       let sub = null, safe = false, L2 = L, legs2 = legs;
       if (S4) {
+        if (V.dirOnly && dir !== V.dirOnly) continue;
         if (cfg.safeAcc && cfg.bigAt && cfg.bigAt(b.t, dir) && liveSub(cfg.safeAcc, dir) < 1) { sub = cfg.safeAcc; safe = true; }
-        else for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < 2) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } }
+        else for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < SLN) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } }
         if (!sub) { if (!act.fullLog) { act.fullLog = true; act.log.push(`${side(dir)}: minden SB-rács számla foglalt – nincs új kör`); } continue; }
         let uFull;
         if (safe) { legs2 = obLegs(b.t, dir, e); unit = uFull = safeUnit(legs2, sub); if (V.safeCrash) unit = Math.floor(Math.min(unit, crashCapUnit(sub, dir, legs2, e, base(sub, b.t) + (realSub[sub] || 0))) * 10) / 10; L2 = null; }
@@ -836,6 +841,34 @@ export function simulateSB(bars, cfg) {
     if (!t.be && d * ((d > 0 ? b.h : b.l) - t.avg) >= t.r) { t.be = true; t.stop = t.avg * (1 + d * 0.002); wlog(t, `pozitív stop → ${f3(t.stop)}`); }
     if (b.t - t.from >= 72 * 3600000) idoClose(t, b.c, b, "időstop (72 óra)", TAKER_);
   }
+  // kísérlet (V.bounce = f, pl. 0.618; Zsófi, 2026-12-02; mérés: teszt/bounce.mjs): „sell the first bounce” és inverze. Nagy mozgás
+  // (≥ 12 % / 24 h vagy ≥ 15 % / 48 h, a 48 órás csúcstól / aljtól) után 72 órán belül, ha az ár visszajön a mozgás f-szereséig
+  // (L + f·(H − L)), a mozgással szemben – short a pattanáson / long a visszaesésen – DCA-s kör nyílik (a szokásos méretezés,
+  // 6 %-os létra, zuhanásőr), cél: az alj / csúcs újratesztje (a vonal előtt). Egy mozgásra egy kör.
+  function bounceStep(i, b) {
+    const T = b.t + 300000, k = IHi.get(T);
+    if (k != null && k >= 48) for (const m of [1, -1]) {        // m = 1: nagy esés után short; m = −1: nagy emelkedés után long
+      const x = IH[k]; let ext = m > 0 ? -Infinity : Infinity, ext24 = ext, lo = m > 0 ? Infinity : -Infinity;
+      for (let q = k - 47; q <= k; q++) { const y = IH[q]; ext = m > 0 ? Math.max(ext, y.h) : Math.min(ext, y.l); if (q > k - 24) ext24 = m > 0 ? Math.max(ext24, y.h) : Math.min(ext24, y.l); lo = m > 0 ? Math.min(lo, y.l) : Math.max(lo, y.h); }
+      const mv = e => m * (e - x.c) / e;
+      if ((mv(ext24) >= 0.12 || mv(ext) >= 0.15) && !bAct.some(o => o.m === m && T - o.T < 48 * 3600000)) bAct.push({ m, T, H: ext, L: lo, done: false });
+    }
+    for (const o of bAct) { if (o.done || b.t >= o.T + 72 * 3600000) { o.done = true; continue; }
+      if (o.T > b.t) continue;
+      const lvl = o.L + BNC * (o.H - o.L), m = o.m;
+      if (m > 0 ? b.h >= lvl : b.l <= lvl) { o.done = true; const dir = -m;
+        let sub = null; for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < SLN) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } }
+        if (!sub || halted || V.noSB || sbDead) continue;
+        const e = lvl, legs = [{ p: e, why: `${m > 0 ? "sell the first bounce" : "buy the first dip"} (${BNC})`, units: U0 }];
+        for (let q = 1; q < 4; q++) { const prev = legs[q - 1].p, st = stepD(prev, 4); legs.push({ p: prev - dir * st, why: `DCA${q}`, units: LU[q] }); }
+        const worst = legs[3].p - dir * stepD(legs[3].p, 4), wl = legs.reduce((y, l) => y + l.units * dir * (l.p - worst), 0), eq2 = sizeEq(sub, b.t);
+        const cap = 10 * eq2 / legs.reduce((y, l) => y + l.units * l.p, 0), uFull = Math.min((RISK ?? 0.25) * eq2 / wl, cap), unit = Math.floor(Math.min(uFull, crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10;
+        if (!(unit > 0) || unit < MINF * uFull) continue;
+        const t = { id: ++id, acc: "SB", sub, rk: true, bnc: true, dir, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: m > 0 ? "Sell the first bounce" : "Buy the first dip",
+          wkey: "bnc" + o.T + m, fvg: null, target: null, L: null, atr: atr[i], fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true };
+        setTp(t, o.L * (1 + m * 0.001), `${m > 0 ? "az alj" : "a csúcs"} újratesztje`, b); trades.push(t); fill(t, 0, b, MAKER); }
+    }
+  }
   function idoStep(i, b) {
     const T = b.t + 300000, k = IHi.get(T); if (k == null || k < 48) return;
     const mo = new Date(T).getUTCFullYear() * 12 + new Date(T).getUTCMonth();
@@ -845,7 +878,7 @@ export function simulateSB(bars, cfg) {
     const x = IH[k]; let h24 = 0, h48 = 0; for (let q = k - 47; q <= k; q++) { h48 = Math.max(h48, IH[q].h); if (q > k - 24) h24 = Math.max(h24, IH[q].h); }
     if (!((h24 - x.c) / h24 >= 0.12 || (h48 - x.c) / h48 >= 0.15)) return;
     if (IDOM === "dca") {      // a jel DCA-s körként (RSI-KDJ-szerű méretezés, v4.53 létra + zuhanásőr) az SB-rács számlákon
-      const dir = 1; let sub = null; for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < 2) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } }
+      const dir = 1; let sub = null; for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < SLN + (V.bigSlot ? 1 : 0)) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } }
       if (!sub) return; const e = b.c, legs = [{ p: e, why: "gyors esés long (piaci)", units: U0 }];
       for (let q = 1; q < 4; q++) { const prev = legs[q - 1].p, st = stepD(prev, 4); legs.push({ p: prev - dir * st, why: `DCA${q}`, units: LU[q] }); }
       const worst = legs[3].p - dir * stepD(legs[3].p, 4), wl = legs.reduce((y, l) => y + l.units * dir * (l.p - worst), 0), eq2 = sizeEq(sub, T);
@@ -867,7 +900,7 @@ export function simulateSB(bars, cfg) {
   function ptStep(i, b, lines) {
     if (halted || V.noSB || sbDead) return;
     for (const o of PT) { if (!o.rev || o.used || o.hitT !== b.t) continue; o.used = true;
-      const dir = -o.d; let sub = null; for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < 2) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } }
+      const dir = -o.d; let sub = null; for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < SLN) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } }
       if (!sub) continue;
       const e = o.tgt, legs = [{ p: e, why: `mintacél-forduló belépő (${o.why})`, units: U0 }];
       // V.patRevStop (pl. 0.02): DCA nélkül, kemény stop 1 ATR-rel túl, kockázat a számla tőkéjének ennyi része – ahogy mérve volt
@@ -896,7 +929,8 @@ export function simulateSB(bars, cfg) {
       if (cfg.arrowDir && cfg.arrowDir(T) === -dir) continue;
       const wy = cfg.wyAt ? cfg.wyAt(T) : null, wt = wy && wy.type || "";
       if (dir < 0 ? /akkumul/i.test(wt) : /disztrib/i.test(wt)) continue;
-      let sub = null; for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < 2) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } }
+      if (V.dirOnly && dir !== V.dirOnly) return;
+      let sub = null; for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < SLN) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } }
       if (!sub) continue;
       const e = b15[k].c, pool = [...(cfg.ob1dAt ? cfg.ob1dAt(T, dir) : []), ...(cfg.userLines ? cfg.userLines(T).map(x => x.p) : [])], legs = [{ p: e, why: "entry (piaci, a 15m záráskor)", units: U0 }];
       for (let q = 1; q < 4; q++) { const prev = legs[q - 1].p, st = stepD(prev, 4), g = pool.filter(p => dir * (prev - p) >= st).sort((x, y) => dir * (y - x))[0];

@@ -1,0 +1,22 @@
+
+=== SELL THE FIRST BOUNCE (nagy esés után short) ===
+A f=0.236 stop=0.786               n  55 | nyerő  69 % | átl -0.02 R (kontroll +0.06) | 1. félév 38: +0.03  2. félév 17: -0.13
+A f=0.236 stop=a csúcs fölött      n  55 | nyerő  71 % | átl +0.04 R (kontroll -0.02) | 1. félév 38: +0.05  2. félév 17: +0.01
+A f=0.382 stop=0.786               n  52 | nyerő  58 % | átl +0.07 R (kontroll +0.01) | 1. félév 38: +0.10  2. félév 14: -0.03
+A f=0.382 stop=a csúcs fölött      n  52 | nyerő  69 % | átl +0.13 R (kontroll -0.04) | 1. félév 38: +0.13  2. félév 14: +0.11
+A f=0.5 stop=0.786                 n  40 | nyerő  40 % | átl -0.04 R (kontroll -0.03) | 1. félév 28: -0.01  2. félév 12: -0.11
+A f=0.5 stop=a csúcs fölött        n  40 | nyerő  55 % | átl +0.08 R (kontroll -0.03) | 1. félév 28: +0.06  2. félév 12: +0.12
+A f=0.618 stop=0.786               n  32 | nyerő  28 % | átl +0.25 R (kontroll -0.13) | 1. félév 23: +0.16  2. félév 9: +0.48
+A f=0.618 stop=a csúcs fölött      n  32 | nyerő  50 % | átl +0.25 R (kontroll -0.07) | 1. félév 23: +0.18  2. félév 9: +0.44
+B elutasító gyertya                n  52 | nyerő  48 % | átl +0.25 R (kontroll -0.03) | 1. félév 37: +0.31  2. félév 15: +0.10
+
+=== BUY THE FIRST DIP (nagy emelkedés után long) ===
+A f=0.236 stop=0.786               n  80 | nyerő  71 % | átl +0.01 R (kontroll -0.01) | 1. félév 55: -0.04  2. félév 25: +0.13
+A f=0.236 stop=a csúcs fölött      n  80 | nyerő  75 % | átl +0.00 R (kontroll +0.04) | 1. félév 55: -0.05  2. félév 25: +0.13
+A f=0.382 stop=0.786               n  72 | nyerő  51 % | átl -0.01 R (kontroll +0.04) | 1. félév 51: -0.08  2. félév 21: +0.14
+A f=0.382 stop=a csúcs fölött      n  72 | nyerő  60 % | átl +0.00 R (kontroll +0.04) | 1. félév 51: -0.07  2. félév 21: +0.17
+A f=0.5 stop=0.786                 n  58 | nyerő  40 % | átl +0.07 R (kontroll +0.16) | 1. félév 42: -0.03  2. félév 16: +0.34
+A f=0.5 stop=a csúcs fölött        n  58 | nyerő  48 % | átl +0.03 R (kontroll -0.02) | 1. félév 42: -0.08  2. félév 16: +0.32
+A f=0.618 stop=0.786               n  49 | nyerő  35 % | átl +0.48 R (kontroll -0.04) | 1. félév 38: +0.33  2. félév 11: +1.02
+A f=0.618 stop=a csúcs fölött      n  49 | nyerő  49 % | átl +0.16 R (kontroll -0.04) | 1. félév 38: +0.08  2. félév 11: +0.45
+B elutasító gyertya                n  70 | nyerő  37 % | átl -0.21 R (kontroll +0.01) | 1. félév 50: -0.29  2. félév 20: -0.01
