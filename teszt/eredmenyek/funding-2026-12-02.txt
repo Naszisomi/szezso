@@ -1,0 +1,33 @@
+órák: 17114  alap: ≥10 % esés 24h-n belül 7.0%, ≥15 % 72h-n belül 10.6%, ≥10 % emelkedés 24h 8.7%
+funding éves %: medián 11.0, 90. percentilis 36.5, 99. 159.7, min -1634.8
+                jel                 sáv    félév  órák küszöb_éves esés10_24h  alap szorzó esés15_72h_szorzó emelk10_24h_szorzó
+  funding 24h átlag          felső 10 %     mind  1711    36–259 %      18.6%  7.0%  2.67×             1.89×              2.27×
+  funding 24h átlag          felső 10 % 1. félév  1655    36–259 %      19.2% 11.1%  1.73×             1.21×              1.75×
+  funding 24h átlag          felső 10 % 2. félév    56    36–259 %       3.6%  3.1%  1.16×             0.00×              0.00×
+  funding 24h átlag           felső 5 %     mind   856    53–259 %      22.4%  7.0%  3.21×             2.28×              3.37×
+  funding 24h átlag           felső 5 % 1. félév   840    53–259 %      22.9% 11.1%  2.06×             1.44×              2.56×
+  funding 24h átlag           felső 5 % 2. félév    16    53–259 %       0.0%  3.1%  0.00×             0.00×              0.00×
+  funding 24h átlag alsó 10 % (negatív)     mind  1711     -93–4 %       4.4%  7.0%  0.63×             0.33×              0.87×
+  funding 24h átlag alsó 10 % (negatív) 1. félév   457     -93–4 %      10.3% 11.1%  0.93×             0.40×              0.81×
+  funding 24h átlag alsó 10 % (negatív) 2. félév  1254     -93–4 %       2.2%  3.1%  0.73×             0.51×              1.18×
+  funding 72h átlag          felső 10 %     mind  1708    37–194 %      16.5%  7.0%  2.36×             1.84×              2.56×
+  funding 72h átlag          felső 10 % 1. félév  1686    37–194 %      16.7% 11.1%  1.51×             1.15×              1.94×
+  funding 72h átlag          felső 10 % 2. félév    22    37–194 %       0.0%  3.1%  0.00×             0.00×              0.00×
+  funding 72h átlag           felső 5 %     mind   854    48–194 %      23.2%  7.0%  3.32×             2.31×              3.63×
+  funding 72h átlag           felső 5 % 1. félév   854    48–194 %      23.2% 11.1%  2.09×             1.43×              2.71×
+  funding 72h átlag           felső 5 % 2. félév     0    48–194 %        NaN  3.1%    NaN               NaN                NaN
+  funding 72h átlag alsó 10 % (negatív)     mind  1710     -32–6 %       3.2%  7.0%  0.45×             0.37×              0.75×
+  funding 72h átlag alsó 10 % (negatív) 1. félév   535     -32–6 %       8.6% 11.1%  0.78×             0.73×              0.40×
+  funding 72h átlag alsó 10 % (negatív) 2. félév  1175     -32–6 %       0.7%  3.1%  0.22×             0.00×              1.24×
+funding 7 nap átlag          felső 10 %     mind  1705    34–123 %      19.0%  7.0%  2.72×             2.33×              2.39×
+funding 7 nap átlag          felső 10 % 1. félév  1705    34–123 %      19.0% 11.1%  1.71×             1.44×              1.78×
+funding 7 nap átlag          felső 10 % 2. félév     0    34–123 %        NaN  3.1%    NaN               NaN                NaN
+funding 7 nap átlag           felső 5 %     mind   852    48–123 %      29.2%  7.0%  4.19×             3.33×              3.06×
+funding 7 nap átlag           felső 5 % 1. félév   852    48–123 %      29.2% 11.1%  2.64×             2.06×              2.28×
+funding 7 nap átlag           felső 5 % 2. félév     0    48–123 %        NaN  3.1%    NaN               NaN                NaN
+funding 7 nap átlag alsó 10 % (negatív)     mind  1706     -12–6 %       2.1%  7.0%  0.29×             0.13×              0.75×
+funding 7 nap átlag alsó 10 % (negatív) 1. félév   439     -12–6 %       6.2% 11.1%  0.55×             0.32×              0.14×
+funding 7 nap átlag alsó 10 % (negatív) 2. félév  1267     -12–6 %       0.6%  3.1%  0.21×             0.00×              1.41×
+10.10. előtt: funding 24h átlag = 11.0 % éves (percentilis: 54.)
+10.10. előtt: funding 72h átlag = 15.1 % éves (percentilis: 66.)
+10.10. előtt: funding 7 nap átlag = 25.1 % éves (percentilis: 80.)
