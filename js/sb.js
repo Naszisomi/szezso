@@ -45,7 +45,7 @@ const WNAME = ["London 09–10", "TNY 14:30–15:30", "NY AM 16–17", "NY PM 20
 const OPENS = [["TWO", 18 * 60, true], ["TDO", 0], ["TAO", 20 * 60 + 30], ["TLO", 2 * 60 + 30], ["TNY", 8 * 60 + 30], ["NYAM", 9 * 60 + 30], ["TPM", 14 * 60 + 30]];
 
 export function simulateSB(bars, cfg) {
-  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["rkKX", "rkRev", "rkRevTp", "gapDca", "gapDir"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
+  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["rkKX", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
   // kísérlet (V.dcaPct, pl. 0.05): a DCA-lábak távolsága az előző láb árának %-a a fix 3 $ / 4 $ helyett (árszinthez igazodik)
   const DP = V.dcaPct ?? cfg.dcaPct;   // v4.53: alapból 6 % (Zsófi jóváhagyásával, 2026-12-02)
   const stepD = (prev, usd) => DP ? prev * DP : usd;
@@ -327,7 +327,7 @@ export function simulateSB(bars, cfg) {
       if (!rev || halted || V.noSB || sbDead) continue; d1Pend.splice(q, 1);
       const nd = -o.d, tp = o.ext + nd * (V.d1Ret ?? 0.382) * Math.abs(o.ext - o.ent);
       const t = openRk(nd, b, b.c, null, V.d1X ?? 1, `1D mintacél-forduló ${nd < 0 ? "short" : "long"}`, o.why, x.atr, TAKER_, curLines);
-      if (t) t.d1 = true; if (t && nd * (tp - b.c) > 0) setTp(t, tp, `a mozgás ${V.d1Ret ?? 0.382}-es visszahúzása`, b); }
+      if (t) { t.d1 = true; t.d1tgt = o.tgt; } if (t && nd * (tp - b.c) > 0) setTp(t, tp, `a mozgás ${V.d1Ret ?? 0.382}-es visszahúzása`, b); }
   }
   function xStep(i, b) { const L = XEV.get(b.t + 300000); if (!L || halted || V.noSB || sbDead) return;
     for (const o of L) { const t = openRk(o.d, b, b.c, null, 1, o.k === "cup" ? `Csésze ${/perem/.test(o.why) ? "perem" : "fül"} ${o.d > 0 ? "long" : "short"}` : "Rés-érintés DCA", o.why, o.a, TAKER_, curLines);
@@ -796,6 +796,8 @@ export function simulateSB(bars, cfg) {
       const hit = p => d > 0 ? b.h >= p + tk : b.l <= p - tk;
       if (t.rk) { t.xLo = Math.min(t.xLo ?? Infinity, b.l); t.xHi = Math.max(t.xHi ?? -Infinity, b.h); if (t.mfeF !== t.lastFill) { t.mfe = 0; t.mfeF = t.lastFill; } t.mfe = Math.max(t.mfe || 0, d * ((d > 0 ? b.h : b.l) - t.avg)); }
       if (t.be2 != null && t.be2F !== t.lastFill) t.be2 = null;               // DCA után a pozitív stop az új átlagárhoz újra kell
+      // V.d1Inv (arány, pl. 0.15): az 1D mintacél-forduló érvénytelenítése – ha az ár ennyivel túlmegy a célon, a kör zár (biztosítás)
+      if (t.d1 && V.d1Inv && t.d1tgt) { const lim = t.d1tgt * (1 - d * V.d1Inv); if (d < 0 ? b.h >= lim : b.l <= lim) { closePart(t, t.open, lim + (d < 0 ? 2 : -2) * tk, b, `érvénytelenítés: az ár ${Math.round(V.d1Inv * 100)} %-kal túlment az 1D célon`, TAKER_); continue; } }
       if (t.ptp && !t.ptpDone && hit(t.ptp.p)) { closePart(t, t.open * t.ptp.share, t.ptp.p, b, t.ptp.why || "részleges TP a likviditásnál", MAKER); t.ptpDone = true; t.be2 = posStop(t.avg, d); t.be2T = b.t; t.be2F = t.lastFill; if (t.state !== "aktív") continue; }
       else if (t.be2 != null && b.t > t.be2T && (d > 0 ? b.l <= t.be2 - tk : b.h >= t.be2 + tk)) { closePart(t, t.open, t.be2 - d * 2 * tk, b, "pozitív stop (rész-TP után)", TAKER_); continue; }
       // kísérlet (V.bnc = min. nyereség az átlagártól, pl. 0.01; Zsófi, 2026-12-03 – „mint egy dallamra táncolni”): a KDJ-csoport köre
