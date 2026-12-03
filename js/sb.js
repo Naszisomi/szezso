@@ -266,6 +266,41 @@ export function simulateSB(bars, cfg) {
       for (const e of ev) { const g = e.g, a = AA[g.i]; if (e.k !== "wick" || !(a > 0) || (g.top - g.bot) < V.gapR * a || B[e.i].t - B[g.i].t > 60 * 86400000) continue;
         xev(B[e.i].t + ms, { k: "res", d: g.bull ? 1 : -1, lvl: g.bull ? g.top : g.bot, a, why: `${tf} ${g.bull ? "zöld" : "piros"} rés (${((g.top - g.bot) / a).toFixed(1)} ATR) első érintése` }); } }
   }
+  // kísérlet (V.cupGap = min. csésze-mélység arányban, pl. 0.12; Zsófi, 2026-12-03): csésze + jobb oldali gapzárás → fülképzés short.
+  // 1h: egy régi (≥ 3 napos), érintetlen piros rés (a Rések réteg szerint) első érintése, ha a rés keletkezése óta az ár legalább
+  // V.cupGap-pel a bal perem (a rés körüli 24 óra csúcsa) alá ment (a csésze alja a szakasz középső 20–80 %-ában), és a rés a csésze
+  // felső negyedében van. Utána 6 órán belül az első 15m fordulógyertyára (kanóc / elnyelés) short; cél a fül alja: perem − V.cupF
+  // (alapból 0,382) × mélység. Tükrözve (fordított csésze + zöld rés alul) long. V.cupGuard: az EMA20-őr / Wyckoff-szűrő is.
+  // V.cupH = "full" | "split": a fülcélnál a csésze irányába fül-kör; TP1 = fül alja + (jobb perem − alj), TP2 = fül alja + (bal perem − alj);
+  // "full": teljes zárás a TP1-en; "split": 50 % a TP1-en, a maradék pozitív stoppal a TP2-ig
+  const CGW = new Map(), cgPend = [];
+  if (V.cupGap) { const B = agg(3600000), AA = atrG(B), ev = []; computeGaps(B, 3600, AA, { ...GAP_DEFAULTS, max: 1e9 }, ev);
+    for (const e of ev) { if (e.k !== "wick") continue; const g = e.g, i0 = g.i, i1 = e.i; if (i1 - i0 < 72) continue;
+      const d = g.bull ? 1 : -1;      // piros rés fölöttünk (bull=false) → short (d = -1); zöld rés alattunk → long
+      if (V.cupDir && d !== V.cupDir) continue;
+      let H0 = -Infinity, L = Infinity, iL = i0; for (let q = Math.max(0, i0 - 24); q <= Math.min(i1, i0 + 24); q++) H0 = d < 0 ? Math.max(H0, B[q].h) : Math.min(H0 === -Infinity ? Infinity : H0, B[q].l);
+      for (let q = i0; q <= i1; q++) { const v = d < 0 ? B[q].l : B[q].h; if (d < 0 ? v < L : (L === Infinity || v > L)) { L = v; iL = q; } }
+      const depth = Math.abs(H0 - L), pos = (iL - i0) / (i1 - i0), lvl = d < 0 ? g.bot : g.top;
+      if (!(depth / Math.abs(H0) >= V.cupGap) || pos < 0.2 || pos > 0.8 || Math.abs(H0 - lvl) > 0.25 * depth) continue;
+      const T = B[i1].t + 3600000, L2 = CGW.get(T) || []; L2.push({ d, H0, L, depth, until: T + 6 * 3600000, why: `csésze ${f3(H0)} → ${f3(L)} → rés ${f3(lvl)} (${new Date(B[i0].t).toISOString().slice(5, 10)}) zárva` }); CGW.set(T, L2); } }
+  function cgStep(i, b) { const T = b.t + 300000, nw = CGW.get(T); if (nw) cgPend.push(...nw.map(o => ({ ...o, ext: o.d < 0 ? -Infinity : Infinity })));
+    for (const o of cgPend) o.ext = o.d < 0 ? Math.max(o.ext, b.h) : Math.min(o.ext, b.l);
+    if (T % 900000 !== 0) return; const k = i15.get(T - 900000); if (k == null || k < 1) return; const x = b15[k], p = b15[k - 1];
+    for (let q = cgPend.length - 1; q >= 0; q--) { const o = cgPend[q]; if (T > o.until) { cgPend.splice(q, 1); continue; }
+      const rng = x.h - x.l; if (!(rng > 0)) continue; const top = Math.max(x.o, x.c), bot = Math.min(x.o, x.c);
+      const rev = o.d < 0 ? ((x.h - top) / rng >= 0.5 && x.c < (x.h + x.l) / 2) || (x.c < x.o && p.c > p.o && x.c <= p.o && x.o >= p.c)
+                          : ((bot - x.l) / rng >= 0.5 && x.c > (x.h + x.l) / 2) || (x.c > x.o && p.c < p.o && x.c >= p.o && x.o <= p.c);
+      if (!rev || halted || V.noSB || sbDead) continue;
+      if (V.cupGuard) { if (o.d < 0 && cfg.dailyAt) { const z = cfg.dailyAt(T); if (z && z.c > z.e20) { cgPend.splice(q, 1); continue; } } const wy = cfg.wyAt ? cfg.wyAt(T) : null, wt = wy && wy.type || ""; if (o.d < 0 ? /akkumul/i.test(wt) : /disztrib/i.test(wt)) { cgPend.splice(q, 1); continue; } }
+      cgPend.splice(q, 1); const rim = o.ext, dep = Math.abs(rim - o.L), tgt = rim + o.d * (V.cupF ?? 0.382) * dep;
+      const t = openRk(o.d, b, b.c, null, 1, `Csésze gapzárás ${o.d < 0 ? "short" : "long"}`, o.why, atr[i], TAKER_, curLines); if (!t) continue;
+      if (o.d * (tgt - b.c) > 0) setTp(t, tgt, `a fül alja (perem ${f3(rim)} − ${V.cupF ?? 0.382} × mélység)`, b);
+      t.cupS = { H0: o.H0, L: o.L, rim }; }
+  }
+  function cupHandle(t, b, hb) { if (!V.cupH) return; const nd = -t.dir, c = t.cupS, tp1 = hb + nd * Math.abs(c.rim - c.L), tp2 = hb + nd * Math.abs(c.H0 - c.L);
+    const r = openRk(nd, b, b.c, null, 1, `Csésze fül ${nd > 0 ? "long" : "short"}`, `a fül alja ${f3(hb)}: TP1 ${f3(tp1)}, TP2 ${f3(tp2)}`, t.atr, TAKER_, curLines); if (!r) return;
+    if (V.cupH === "split") { r.ptp = { p: tp1, share: 0.5, why: "csésze TP1 (50 %)" }; setTp(r, tp2, "csésze TP2 (a bal perem mélysége)", b); }
+    else setTp(r, tp1, "csésze TP1 (a jobb oldal mélysége)", b); r.tpB2 = tp2; }
   function xStep(i, b) { const L = XEV.get(b.t + 300000); if (!L || halted || V.noSB || sbDead) return;
     for (const o of L) { const t = openRk(o.d, b, b.c, null, 1, o.k === "cup" ? `Csésze ${/perem/.test(o.why) ? "perem" : "fül"} ${o.d > 0 ? "long" : "short"}` : "Rés-érintés DCA", o.why, o.a, TAKER_, curLines);
       if (t && o.k === "cup" && o.d * (o.tgt - b.c) >= 0.5 * o.a) setTp(t, o.tgt, `mintacél (${o.why})`, b); } }
@@ -732,11 +767,9 @@ export function simulateSB(bars, cfg) {
       if (t.lastFill === b.t) continue;
       const hit = p => d > 0 ? b.h >= p + tk : b.l <= p - tk;
       if (t.rk) { t.xLo = Math.min(t.xLo ?? Infinity, b.l); t.xHi = Math.max(t.xHi ?? -Infinity, b.h); if (t.mfeF !== t.lastFill) { t.mfe = 0; t.mfeF = t.lastFill; } t.mfe = Math.max(t.mfe || 0, d * ((d > 0 ? b.h : b.l) - t.avg)); }
-      if (t.ptp) {
-        if (t.ptpDone && t.be2F !== undefined && t.be2F !== t.lastFill) t.be2 = null;
-        if (!t.ptpDone && hit(t.ptp.p)) { closePart(t, t.open * t.ptp.share, t.ptp.p, b, "részleges TP a likviditásnál", MAKER); t.ptpDone = true; t.be2 = posStop(t.avg, d); t.be2T = b.t; t.be2F = t.lastFill; if (t.state !== "aktív") continue; }
-        else if (t.be2 != null && b.t > t.be2T && (d > 0 ? b.l <= t.be2 - tk : b.h >= t.be2 + tk)) { closePart(t, t.open, t.be2 - d * 2 * tk, b, "pozitív stop (részleges TP után)", TAKER_); continue; }
-      }
+      if (t.be2 != null && t.be2F !== t.lastFill) t.be2 = null;               // DCA után a pozitív stop az új átlagárhoz újra kell
+      if (t.ptp && !t.ptpDone && hit(t.ptp.p)) { closePart(t, t.open * t.ptp.share, t.ptp.p, b, t.ptp.why || "részleges TP a likviditásnál", MAKER); t.ptpDone = true; t.be2 = posStop(t.avg, d); t.be2T = b.t; t.be2F = t.lastFill; if (t.state !== "aktív") continue; }
+      else if (t.be2 != null && b.t > t.be2T && (d > 0 ? b.l <= t.be2 - tk : b.h >= t.be2 + tk)) { closePart(t, t.open, t.be2 - d * 2 * tk, b, "pozitív stop (rész-TP után)", TAKER_); continue; }
       // kísérlet (V.bnc = min. nyereség az átlagártól, pl. 0.01; Zsófi, 2026-12-03 – „mint egy dallamra táncolni”): a KDJ-csoport köre
       // a felpattanás tetején zár, ha a lezárt 15m gyertya fordulót mutat (hosszú kanóc a mi irányunkban + a test a gyertya túlsó felében,
       // vagy elnyelő gyertya), és – V.bncJ – a 15m J túlvett (long: > V.bncJ, short: < 100 − V.bncJ); V.bnc5: az 5m gyertya is fordul
@@ -779,6 +812,12 @@ export function simulateSB(bars, cfg) {
         wlog(t, `${side(d)} a maradék pozitív stoppal (${f3(t.stop)}) fut a TP2-ig (${f3(t.tp2.p)})`);
       }
       if (t.state === "aktív" && d * (t.tp2.p - t.avg) > 0 && hit(t.tp2.p)) {
+        const tpP = t.tp2.p; if (t.cupS && !t.hOpened) { t.hOpened = true; cupHandle(t, b, tpP); }
+        // kísérlet (V.rkSplit = arány, pl. 0.5): a KDJ-csoport köre a TP-n csak részben zár, a maradék pozitív stoppal fut a 2. célig
+        // (a t.tpB2, ha van – pl. a csésze TP2-je –, különben a TP + (TP − átlagár) × V.rkSplitX)
+        if (V.rkSplit && rkScope(t) && !t.splitDone && !t.ptp) { closePart(t, t.open * V.rkSplit, tpP, b, `rész-TP (${Math.round(V.rkSplit * 100)} %)`, MAKER); t.splitDone = true;
+          if (t.state === "aktív") { const ext = t.tpB2 ?? tpP + (tpP - t.avg) * (V.rkSplitX ?? 1); setTp(t, ext, "rész-TP után: a maradék a 2. célig, pozitív stoppal", b); t.noTp1 = true; t.be2 = posStop(t.avg, d); t.be2T = b.t; t.be2F = t.lastFill; }
+          continue; }
         closePart(t, t.open, t.tp2.p, b, t.tp1Hit ? "TP2" : "TP", MAKER);
         t.tpHit = t.tp1 ? [0, 1] : [0];
         if (V.rkRev && V.rkRevTp && rkScope(t) && kdjOpp(d, b.t + 300000)) revOpen(t, b, V.rkRev, "Reverse (KDJ-forduló)", "TP-nél, KDJ ellenjelre");
@@ -802,8 +841,10 @@ export function simulateSB(bars, cfg) {
     extStep(i, b, lines);
     if (RK && S4) rkStep(i, b, lines);
     if ((V.cup || V.gapR) && S4) xStep(i, b);
+    if (V.cupGap && S4) cgStep(i, b);
     if (V.patRev && S4) ptStep(i, b, lines);
     if (IDO && S4) idoStep(i, b);
+    if (IDO && S4 && V.idoUp) idoUpStep(i, b);
     if (BNC && IDO && S4) bounceStep(i, b);
     if (V.patEnt && S4) peStep(i, b);
     if (needLog && (b.t + 300000) % 3600000 === 0) for (const a of [...cfg.sbAccs, cfg.safeAcc]) { const x = statAt(a, b.c, b.t); if (x.need > 1) { const g = needLog[a] = needLog[a] || { h: 0, max: 0, crash: 0, margin: 0, both: 0 }; g.h++; g.max = Math.max(g.max, x.need); const c1 = x.crash - 0.9 * x.eq > 1, c2 = x.full / 10 - x.eq > 1; if (c1 && c2) g.both++; else if (c1) g.crash++; else g.margin++; } }
@@ -934,6 +975,26 @@ export function simulateSB(bars, cfg) {
         setTp(t, o.L * (1 + m * 0.001), `${m > 0 ? "az alj" : "a csúcs"} újratesztje`, b); trades.push(t); fill(t, 0, b, MAKER); }
     }
   }
+  // kísérlet (V.idoUp; Zsófi, 2026-12-03 – „minden technikának van inverze”): gyors emelkedés short, a gyors esés long tükörképe:
+  // 1h záráskor, ha 24 órán belül ≥ 12 % vagy 48 órán belül ≥ 15 % volt az emelkedés az aljtól → DCA-s short piaci áron, cél −3 %;
+  // egyszerre legfeljebb 2, 4 óránként legfeljebb 1. V.idoUpGuard: nincs short, ha a napi zárás az EMA20 fölött van
+  function idoUpStep(i, b) {
+    const T = b.t + 300000, k = IHi.get(T); if (k == null || k < 48 || halted || V.noSB || sbDead) return;
+    const op = trades.filter(t => t.idoU && t.state === "aktív"); if (op.length >= 2 || op.some(t => T - t.from < 4 * 3600000)) return;
+    const x = IH[k]; let l24 = Infinity, l48 = Infinity; for (let q = k - 47; q <= k; q++) { l48 = Math.min(l48, IH[q].l); if (q > k - 24) l24 = Math.min(l24, IH[q].l); }
+    if (!((x.c - l24) / l24 >= 0.12 || (x.c - l48) / l48 >= 0.15)) return;
+    if (V.idoUpGuard && cfg.dailyAt) { const z = cfg.dailyAt(T); if (z && z.c > z.e20) return; }
+    const dir = -1; let sub = null; for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < SLN) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } }
+    if (!sub) return; const e = b.c, legs = [{ p: e, why: "gyors emelkedés short (piaci)", units: U0 }];
+    for (let q = 1; q < 4; q++) { const prev = legs[q - 1].p, st = stepD(prev, 4); legs.push({ p: prev - dir * st, why: `DCA${q}`, units: LU[q] }); }
+    const worst = legs[3].p - dir * stepD(legs[3].p, 4), wl = legs.reduce((y, l) => y + l.units * dir * (l.p - worst), 0), eq2 = sizeEq(sub, T);
+    const cap = 10 * eq2 / legs.reduce((y, l) => y + l.units * l.p, 0), uFull = Math.min((RISK ?? 0.25) * eq2 / wl * (V.idoUpX ?? 1), cap), unit = Math.floor(Math.min(uFull, crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10;
+    if (!(unit > 0) || unit < MINF * uFull) return;
+    const t = { id: ++id, acc: "SB", sub, rk: true, idoU: true, dir, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: "Gyors emelkedés short (DCA)",
+      wkey: "idou" + T, fvg: null, target: null, L: null, atr: x.atr, fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true };
+    setTp(t, e * (1 - IDOTP), `gyors emelkedés: −${Math.round(IDOTP * 100)} %`, b); trades.push(t); fill(t, 0, b, TAKER_);
+    logs.push({ key: t.wkey, idx: -2, t: b.t, fvg: null, placed: {}, miss: {}, log: [`Gyors emelkedés short → ${sub}: belépő ${f3(e)}, cél ${f3(t.tp.p)}`] });
+  }
   function idoStep(i, b) {
     const T = b.t + 300000, k = IHi.get(T); if (k == null || k < 48) return;
     const mo = new Date(T).getUTCFullYear() * 12 + new Date(T).getUTCMonth();
@@ -1010,7 +1071,7 @@ export function simulateSB(bars, cfg) {
   // reverse nyitása + (V.revPart) részleges TP a likviditásnál: a szülő kör szélső pontja (long után az alja) – a maradék pozitív stoppal fut
   function revOpen(t, b, frac, window, why) { const nd = -t.dir, T = b.t + 300000;
     // V.revGuard: a reverse is ugyanazokon a biztonsági szűrőkön megy át, mint a rendes RSI-KDJ belépő (EMA20-őr shortnál, Wyckoff-fázis)
-    if (V.revGuard) { if (nd < 0 && cfg.dailyAt) { const z = cfg.dailyAt(T); if (z && z.c > z.e20) return null; }
+    if (V.revGuard) { if (cfg.dailyAt && (nd < 0 || V.revGuard === "sym")) { const z = cfg.dailyAt(T); if (z && (nd < 0 ? z.c > z.e20 : z.c < z.e20)) return null; }   // "sym": a long is tiltva, ha a napi zárás az EMA20 alatt van
       const wy = cfg.wyAt ? cfg.wyAt(T) : null, wt = wy && wy.type || ""; if (nd < 0 ? /akkumul/i.test(wt) : /disztrib/i.test(wt)) return null; }
     const r = openRk(nd, b, b.c, t.sub, frac, window, why, t.atr, TAKER_, curLines); if (!r) return null;
     const liq = t.dir > 0 ? t.xLo : t.xHi; if (V.revPart && liq != null && t.dir * (b.c - liq) >= 0.005 * b.c) { r.ptp = { p: liq - nd * 2 * tick, share: V.revPart }; wlog(r, `${side(nd)} részleges TP a likviditásnál: ${f3(r.ptp.p)} (${Math.round(V.revPart * 100)} %)`); }
