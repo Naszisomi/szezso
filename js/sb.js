@@ -842,7 +842,13 @@ export function simulateSB(bars, cfg) {
           if (kq == null || !(d > 0 ? r15[kq] < 30 || J15[kq] < 0 : r15[kq] > 70 || J15[kq] > 100)) break;
           t.legs[t.filled].p = b.c; t.legs[t.filled].why += " → jelre, piaci"; fill(t, t.filled, b, TAKER_); filled = true;
         }
-      } else if (!t.gWait) while (!t.tp1Hit && t.filled < 4 && (d > 0 ? b.l <= t.legs[t.filled].p - tk : b.h >= t.legs[t.filled].p + tk)) { if (CD) crashCapLeg(t, t.filled); gpAdjust(t, t.filled, t.legs[t.filled].p, b); fill(t, t.filled, b); filled = true; }
+      } else if (!t.gWait) while (!t.tp1Hit && t.filled < 4 && (d > 0 ? b.l <= t.legs[t.filled].p - tk : b.h >= t.legs[t.filled].p + tk)) {
+        // kísérlet (V.sbL4, Zsófi 2026-12-03 – tükör-mélypont): az SB-rács 4. lába nem limitre tölt a felrántás/zuhanás közepén,
+        //  hanem kivár, amíg egy 5m gyertya a mi irányunkba zár – akkor piaci áron (a lassulás jele)
+        if (V.sbL4 && t.filled === 3 && !t.rk && !t.safe && !t.ext) {
+          if (!(d * (b.c - b.o) > 0 && d * (t.legs[3].p - b.c) > 0)) { if (!t.l4w) { t.l4w = true; wlog(t, `${side(d)} 4. láb kivárva: a mozgás még nem lassult`); } break; }
+          t.legs[3].p = b.c; t.legs[3].why += " → lassulásra, piaci"; fill(t, 3, b, TAKER_); filled = true; break; }
+        if (CD) crashCapLeg(t, t.filled); gpAdjust(t, t.filled, t.legs[t.filled].p, b); fill(t, t.filled, b); filled = true; }
       if (t.state !== "aktív") continue;
       if (HG && d > 0 && t.hgT && !t.trig) { const P20 = t.avg - HDROP + 0.1; if (b.l <= P20) { hedgeTrigger(t, P20, b); continue; } }
       if (t.sub && (V.subLiq ?? cfg.subLiq) && subLiqCheck(t.sub, b)) continue;
