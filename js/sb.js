@@ -301,6 +301,34 @@ export function simulateSB(bars, cfg) {
     const r = openRk(nd, b, b.c, null, 1, `Csésze fül ${nd > 0 ? "long" : "short"}`, `a fül alja ${f3(hb)}: TP1 ${f3(tp1)}, TP2 ${f3(tp2)}`, t.atr, TAKER_, curLines); if (!r) return;
     if (V.cupH === "split") { r.ptp = { p: tp1, share: 0.5, why: "csésze TP1 (50 %)" }; setTp(r, tp2, "csésze TP2 (a bal perem mélysége)", b); }
     else setTp(r, tp1, "csésze TP1 (a jobb oldal mélysége)", b); r.tpB2 = tp2; }
+  // kísérlet (V.d1Tgt; Zsófi, 2026-12-03): a nagy 1D alakzatok (háromszög, ék, csatorna, megafon, fej-váll, csésze, dupla alj/tető)
+  // kitörésének mért célja (a minta bal oldala / magassága) a mozgás teteje / alja: amikor az ár először eléri, 48 órán belül az első
+  // 1h fordulógyertyára (kanóc / elnyelés) ellenirányú DCA-s kör; cél: a kitöréstől a célig tartó mozgás V.d1Ret (alapból 0,382) része
+  // vissza. Az egymáshoz 3 %-on belüli célok egy jelnek számítanak (7 napig).
+  const D1W = [], d1Pend = []; let d1Last = null;
+  if (V.d1Tgt) { const B = agg(86400000); if (B.length > 60) for (const x of patterns2(B, 86400, Infinity).sig) {
+      if (/CRT|Turtle/.test(x.name) || !/(háromszög|ék|csatorna|megafon|fej-váll|csésze|dupla|tripla)/.test(x.name) || !(x.target > 0)) continue;
+      const T0 = x.t + 86400000, ent = x.entry; if (x.dir * (x.target - ent) <= 0) continue;
+      // V.d1Min (nap): csak a nagy alakzatok – a minta legalább ennyi napos (a vonalai alapján), és a mért táv ≥ V.d1H (arány, alapból 0,25)
+      if (V.d1Min) { const t0 = Math.min(x.t, ...(x.lines || []).flatMap(l => [l[0], l[2]])); if ((x.t - t0) / 86400000 < V.d1Min || Math.abs(x.target - ent) / ent < (V.d1H ?? 0.25)) continue; }
+      D1W.push({ T0, d: x.dir, tgt: x.target, ent, why: `1D ${x.name} (${new Date(x.t).toISOString().slice(0, 10)}) célja ${f3(x.target)}` }); } }
+  function d1Step(i, b) { const T = b.t + 300000;
+    for (let q = D1W.length - 1; q >= 0; q--) { const o = D1W[q]; if (T < o.T0) continue; if (T - o.T0 > 120 * 86400000) { D1W.splice(q, 1); continue; }
+      if (o.d > 0 ? b.h >= o.tgt : b.l <= o.tgt) { D1W.splice(q, 1);
+        if (d1Last && Math.abs(d1Last.tgt / o.tgt - 1) < 0.03 && T - d1Last.T < 7 * 86400000) continue;
+        d1Last = { tgt: o.tgt, T }; d1Pend.push({ ...o, until: T + 48 * 3600000, ext: o.d > 0 ? b.h : b.l }); } }
+    for (const o of d1Pend) o.ext = o.d > 0 ? Math.max(o.ext, b.h) : Math.min(o.ext, b.l);
+    if (T % 3600000 !== 0 || !d1Pend.length) return;
+    const j = IHi.get(T); if (j == null || j < 1) return; const x = IH[j], p = IH[j - 1];
+    for (let q = d1Pend.length - 1; q >= 0; q--) { const o = d1Pend[q]; if (T > o.until) { d1Pend.splice(q, 1); continue; }
+      const rng = x.h - x.l; if (!(rng > 0)) continue; const top = Math.max(x.o, x.c), bot = Math.min(x.o, x.c);
+      const rev = o.d > 0 ? ((x.h - top) / rng >= 0.5 && x.c < (x.h + x.l) / 2) || (x.c < x.o && p.c > p.o && x.c <= p.o && x.o >= p.c)
+                          : ((bot - x.l) / rng >= 0.5 && x.c > (x.h + x.l) / 2) || (x.c > x.o && p.c < p.o && x.c >= p.o && x.o <= p.c);
+      if (!rev || halted || V.noSB || sbDead) continue; d1Pend.splice(q, 1);
+      const nd = -o.d, tp = o.ext + nd * (V.d1Ret ?? 0.382) * Math.abs(o.ext - o.ent);
+      const t = openRk(nd, b, b.c, null, V.d1X ?? 1, `1D mintacél-forduló ${nd < 0 ? "short" : "long"}`, o.why, x.atr, TAKER_, curLines);
+      if (t) t.d1 = true; if (t && nd * (tp - b.c) > 0) setTp(t, tp, `a mozgás ${V.d1Ret ?? 0.382}-es visszahúzása`, b); }
+  }
   function xStep(i, b) { const L = XEV.get(b.t + 300000); if (!L || halted || V.noSB || sbDead) return;
     for (const o of L) { const t = openRk(o.d, b, b.c, null, 1, o.k === "cup" ? `Csésze ${/perem/.test(o.why) ? "perem" : "fül"} ${o.d > 0 ? "long" : "short"}` : "Rés-érintés DCA", o.why, o.a, TAKER_, curLines);
       if (t && o.k === "cup" && o.d * (o.tgt - b.c) >= 0.5 * o.a) setTp(t, o.tgt, `mintacél (${o.why})`, b); } }
@@ -798,7 +826,7 @@ export function simulateSB(bars, cfg) {
           const sub = t.sub; closePart(t, t.open, b.c, b, "dinamikus TP: KDJ ellenjel nyereségben", TAKER_);
           if (V.rkRev) revOpen(t, b, V.rkRev, "Reverse (KDJ-forduló)", "a zárással egyszerre, KDJ ellenjelre"); continue; }
       }
-      if (BE != null) {
+      if (BE != null && !(t.d1 && V.d1Hold)) {
         if (t.be != null && b.t > t.beT && (d > 0 ? b.l <= t.be - tk : b.h >= t.be + tk)) { closePart(t, t.open, t.be - d * 2 * tk, b, "pozitív stop", TAKER_); continue; }
         if (t.be == null && d * ((d > 0 ? b.h : b.l) - t.avg) >= Math.max(BE * atr[i], FL(0.3, t.avg))) { t.be = posStop(t.avg, d); t.beT = b.t; wlog(t, `${side(d)} pozitív stop → ${f3(t.be)}`); }
       }
@@ -842,6 +870,7 @@ export function simulateSB(bars, cfg) {
     if (RK && S4) rkStep(i, b, lines);
     if ((V.cup || V.gapR) && S4) xStep(i, b);
     if (V.cupGap && S4) cgStep(i, b);
+    if (V.d1Tgt && IDO && S4) d1Step(i, b);
     if (V.patRev && S4) ptStep(i, b, lines);
     if (IDO && S4) idoStep(i, b);
     if (IDO && S4 && V.idoUp) idoUpStep(i, b);
@@ -1077,7 +1106,7 @@ export function simulateSB(bars, cfg) {
     const liq = t.dir > 0 ? t.xLo : t.xHi; if (V.revPart && liq != null && t.dir * (b.c - liq) >= 0.005 * b.c) { r.ptp = { p: liq - nd * 2 * tick, share: V.revPart }; wlog(r, `${side(nd)} részleges TP a likviditásnál: ${f3(r.ptp.p)} (${Math.round(V.revPart * 100)} %)`); }
     return r; }
   function kdjOpp(d, T) { const k = i15.get(Math.floor(T / 900000) * 900000 - 900000); if (k == null) return false; return d > 0 ? r15[k] > 70 && J15[k] > 85 : r15[k] < 30 && J15[k] < 15; }
-  function rkScope(t) { return t.rk && (!V.rkOnlyKdj || t.window === "RSI-KDJ + alakzat" || t.window === "Reverse (KDJ-forduló)"); }
+  function rkScope(t) { return t.rk && !(t.d1 && V.d1Hold) && (!V.rkOnlyKdj || t.window === "RSI-KDJ + alakzat" || t.window === "Reverse (KDJ-forduló)"); }
   function rkStep(i, b, lines) {
     if ((b.t + 300000) % 900000 !== 0 || halted || V.noSB || sbDead) return;
     const T = b.t + 300000, k = i15.get(T - 900000); if (k == null || k < 30) return;
