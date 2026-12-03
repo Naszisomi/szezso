@@ -18,7 +18,7 @@ const usd = (x, sign = true) => !isFinite(x) ? "–" : `${sign && x >= 0 ? "+" :
 const cls = x => x >= 0 ? "up" : "dn";
 const OPEN = ["aktív", "részben", "védett"];
 let acc = "Összes", sub = "pos", mode = "all", view = "naplo";
-const KIND_OF = { ossz: "ossz", h18: "h18", h24: "h24" }, KIND_TXT = { ossz: "180 nap + élő", h18: "18 hónap + élő", h24: "2 év + élő" };
+const KIND_OF = { ossz: "ossz", h18: "h18", h24: "h24" }, KIND_TXT = { ossz: "180 nap + élő", h18: "18 hónap + élő", h24: "2 év + élő", h18B: "18 hónap + élő (B)", h24B: "2 év + élő (B)", osszB: "180 nap + élő (B)" };
 
 let PL = null, RR = null, fundHooked = false;
 export function renderPaper(el, plans, key, rerender) {
@@ -86,6 +86,15 @@ export function renderPaper(el, plans, key, rerender) {
     o.push(`<p class="muted">Mély könyv (${w && w.full ? "teljes könyv, 5000 szint" : "400 szint"}, nyilvános${F.fullErr ? `; teljes könyv hiba: ${esc(F.fullErr)}` : ""}${F.oiErr ? `; OI hiba: ${esc(F.oiErr)}` : ""}): ${w ? `${wid.includes("XPERP") ? "X-Perp" : "perp"} – legnagyobb vételi falak ${w.B.slice(0, 3).map(([p, q]) => `${p.toFixed(2)} (${q})`).join(", ")}; eladási ${w.A.slice(0, 3).map(([p, q]) => `${p.toFixed(2)} (${q})`).join(", ")}; mélység ±1 % ${w.dB[0]} / ${w.dA[0]}, ±10 % ${w.dB[2]} / ${w.dA[2]} HYPE. Percenként mentve, a nyitott kamattal (OI) együtt.` : F.deepErr ? `<span style="color:#B71C1C">hiba – ${esc(String(F.deepErr))}</span>` : "vár adatra"}</p>`); }
   if (sim && sim.sb && sim.sb.fltNow) { const x = sim.sb.fltNow, c = v => v > 0 ? "pos" : v < 0 ? "neg" : "";
     o.push(`<p class="muted">Irányjelek (az utolsó lezárt 1h): relatív erő a BTC-hez <b class="${c(x.rs)}">${isFinite(x.rs) ? (x.rs > 0 ? "+" : "") + x.rs.toFixed(1) + "σ" : "–"}</b> · visszapattanás <b class="${c(x.vb)}">${x.vb > 0 ? "erős V (bikás)" : x.vb < 0 ? "gyenge / V-tető (medvés)" : "semleges"}</b> · többidősíkú együttállás (1h / 4h / 1D) <b class="${c(x.mtf)}">${x.mtf > 0 ? "+" : ""}${x.mtf} / ±6</b></p>`); }
+  // A / B párhuzamosan (Zsófi, 2026-12-03): A = élesben (az új jelek fél mérettel), B = ugyanaz teljes mérettel
+  { const sumOf = x => { if (!x || !x.sb) return null; const ev = x.sb.events || [], tr = x.sb.trades || []; const r = ev.reduce((a, e) => a + e.pnl, 0), u = tr.reduce((a, t) => a + (t.state === "aktív" ? (t.unreal || 0) : 0), 0);
+      return { r, u, n: tr.filter(t => t.state === "aktív" && t.open > 0).length, c: tr.filter(t => t.state === "lezárva" && t.fills.length).length }; };
+    let sB = null;
+    if (OS) { sB = plans.simOssz(key, KIND + "B"); if (!sB && !plans.abBusy) { plans.abBusy = true; plans.prepOssz(key, KIND + "B").then(() => { plans.abBusy = false; rerender(); }).catch(() => { plans.abBusy = false; }); } }
+    else sB = plans.simB(key);
+    const a = sumOf(sim), b = sumOf(sB), row = (nm, x) => x ? `<td>${nm}</td><td class="${x.r >= 0 ? "pos" : "neg"}">${usd(x.r)}</td><td class="${x.u >= 0 ? "pos" : "neg"}">${usd(x.u)}</td><td>${usd(x.r + x.u)}</td><td>${x.c}</td><td>${x.n}</td>` : `<td>${nm}</td><td colspan="5" class="muted">számolás… (${OS ? "2–4 perc" : "pár másodperc"})</td>`;
+    o.push(`<div class="card" style="padding:6px 10px;margin:6px 0"><b>A / B párhuzamosan</b> <span class="muted">(${OS ? KIND_TXT[KIND] : "Élő"}; A = élesben, az új jelek fél mérettel · B = ugyanaz teljes mérettel)</span>` +
+      `<table style="margin-top:4px"><tr><th></th><th>Realizált</th><th>Nyitott</th><th>Összesen</th><th>Lezárt kör</th><th>Nyitott kör</th></tr><tr>${row("A", a)}</tr><tr>${row("B", b)}</tr></table></div>`); }
   try { o.push(veszHtml()); } catch (e) { o.push(`<p class="muted">Vészjelző hiba: ${esc(String(e.message || e))}</p>`); }
   o.push(viewTabs(OS ? view : "naplo"));
   o.push(`<p class="muted">Szabályverzió: v${RULES.v.toFixed(2)} (${RULES.date}). ${!OS ? `Élő: a mostani szabályokkal a kezdettől (${sim.days[0] ? fmtT.format(sim.days[0].T) : "–"}) teljesen újraszámolva, minden frissítéssel bővül.` : OS ? `${KIND_TXT[KIND]}: ${fmtT.format(sim.ossz.from)} – ${fmtT.format(sim.ossz.until)} a valódi gyertyákon (${KIND === "h24" ? "2025.05.30-ig Bitget spot, 2025.11.04-ig Binance futures, 2026.05.20-ig OKX spot, utána OKX X-Perp; a régi szakasz volumene becsült skálán" : KIND === "h18" ? "2025.11.04-ig Binance futures, 2026.05.20-ig OKX spot, utána OKX X-Perp" : "OKX X-Perp"}; a napi tervek úgy, ahogy a tablet elkészítette volna őket), utána az élő adat, a mostani szabályokkal végigjátszva, számlánkénti likvidációval. A számlák a beállított kezdőegyenlegről indulnak.${sim.ossz.synth ? ` Megjegyzés: ${esc(sim.ossz.synth)}.` : ""}` : ""}</p>`);
