@@ -47,7 +47,7 @@ const WNAME = ["London 09–10", "TNY 14:30–15:30", "NY AM 16–17", "NY PM 20
 const OPENS = [["TWO", 18 * 60, true], ["TDO", 0], ["TAO", 20 * 60 + 30], ["TLO", 2 * 60 + 30], ["TNY", 8 * 60 + 30], ["NYAM", 9 * 60 + 30], ["TPM", 14 * 60 + 30]];
 
 export function simulateSB(bars, cfg) {
-  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["rkKX", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
+  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["rkKX", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
   // kísérlet (V.dcaPct, pl. 0.05): a DCA-lábak távolsága az előző láb árának %-a a fix 3 $ / 4 $ helyett (árszinthez igazodik)
   const DP = V.dcaPct ?? cfg.dcaPct;   // v4.53: alapból 6 % (Zsófi jóváhagyásával, 2026-12-02)
   const stepD = (prev, usd) => DP ? prev * DP : usd;
@@ -353,17 +353,19 @@ export function simulateSB(bars, cfg) {
   // medve → short; V.vobGuard: shortnál az EMA20-őr). V.vobDca: az érvényes blokkok POC-jai DCA-jelöltek is (a DCA-láb oda kerülhet).
   const VOBS = [], vobPend = [];
   if (V.vob || V.vobDca) { const D = agg(86400000).map(x => ({ ...x, done: true }));
-    for (const [W, nm] of [[7 * 86400000, "1W"], [86400000, "1D"]]) { if (nm === "1D" && (V.vob || "w") === "w" && V.vobDca !== "wd") continue; for (const o of volumaticOB(D, W)) VOBS.push({ ...o, tf: nm, used: false }); } }
+    for (const [W, nm] of [[7 * 86400000, "1W"], [86400000, "1D"]]) { if (nm === "1D" && (V.vob || "w") === "w" && V.vobDca !== "wd") continue; for (const o of volumaticOB(D, W)) VOBS.push({ ...o, tf: nm, used: false }); }
+    // V.vob = "wc": csak az az 1D blokk számít, amelyik egy akkor érvényes, azonos irányú 1W blokkal átfed (a heti blokk megerősíti)
+    if (V.vob === "wc") { const Wk = VOBS.filter(o => o.tf === "1W"); for (const o of VOBS) if (o.tf === "1D") o.skip = !Wk.some(w => w.bull === o.bull && w.known <= o.known && (w.dead == null || w.dead > o.known) && w.bot <= o.top && w.top >= o.bot); } }
   const vobAlive = (T, d) => VOBS.filter(o => o.known <= T && (o.dead == null || o.dead > T) && (d == null || o.bull === (d > 0)));
   function vobStep(i, b) { const T = b.t + 300000;
-    if (V.vob) for (const o of VOBS) { if (o.used || o.known > T || (o.dead != null && o.dead <= T)) continue; if (o.bull ? b.l <= o.poc : b.h >= o.poc) { o.used = true; vobPend.push({ o, until: T + 86400000 }); } }
+    if (V.vob) for (const o of VOBS) { if (o.used || o.skip || o.known > T || (o.dead != null && o.dead <= T)) continue; if (o.bull ? b.l <= o.poc : b.h >= o.poc) { o.used = true; vobPend.push({ o, until: T + 86400000 }); } }
     if (T % 900000 !== 0 || !vobPend.length) return; const k = i15.get(T - 900000); if (k == null || k < 1) return; const x = b15[k], p = b15[k - 1];
     for (let q = vobPend.length - 1; q >= 0; q--) { const { o, until } = vobPend[q]; if (T > until) { vobPend.splice(q, 1); continue; } const d = o.bull ? 1 : -1;
       const rng = x.h - x.l; if (!(rng > 0)) continue; const top = Math.max(x.o, x.c), bot = Math.min(x.o, x.c);
       const rev = d > 0 ? ((bot - x.l) / rng >= 0.5 && x.c > (x.h + x.l) / 2) || (x.c > x.o && p.c < p.o && x.c >= p.o && x.o <= p.c) : ((x.h - top) / rng >= 0.5 && x.c < (x.h + x.l) / 2) || (x.c < x.o && p.c > p.o && x.c <= p.o && x.o >= p.c);
       if (!rev || halted || V.noSB || sbDead) continue; vobPend.splice(q, 1);
       if (d < 0 && V.vobGuard && cfg.dailyAt) { const z = cfg.dailyAt(T); if (z && z.c > z.e20) continue; }
-      openRk(d, b, b.c, null, 1, `Volumatic OB ${o.tf} ${d > 0 ? "long" : "short"}`, `${o.tf} ${o.bull ? "bika" : "medve"} blokk ${f3(o.bot)}–${f3(o.top)}, POC ${f3(o.poc)} érintve, fordulógyertya`, atr[i], TAKER_, curLines); }
+      openRk(d, b, b.c, null, V.vobX ?? 1, `Volumatic OB ${o.tf} ${d > 0 ? "long" : "short"}`, `${o.tf} ${o.bull ? "bika" : "medve"} blokk ${f3(o.bot)}–${f3(o.top)}, POC ${f3(o.poc)} érintve, fordulógyertya`, atr[i], TAKER_, curLines); }
   }
   function xStep(i, b) { const L = XEV.get(b.t + 300000); if (!L || halted || V.noSB || sbDead) return;
     for (const o of L) { const t = openRk(o.d, b, b.c, null, 1, o.k === "cup" ? `Csésze ${/perem/.test(o.why) ? "perem" : "fül"} ${o.d > 0 ? "long" : "short"}` : "Rés-érintés DCA", o.why, o.a, TAKER_, curLines);
