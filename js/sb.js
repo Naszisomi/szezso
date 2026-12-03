@@ -285,7 +285,23 @@ export function simulateSB(bars, cfg) {
       const depth = Math.abs(H0 - L), pos = (iL - i0) / (i1 - i0), lvl = d < 0 ? g.bot : g.top;
       if (!(depth / Math.abs(H0) >= V.cupGap) || pos < 0.2 || pos > 0.8 || Math.abs(H0 - lvl) > 0.25 * depth) continue;
       const T = B[i1].t + 3600000, L2 = CGW.get(T) || []; L2.push({ d, H0, L, depth, until: T + 6 * 3600000, why: `csésze ${f3(H0)} → ${f3(L)} → rés ${f3(lvl)} (${new Date(B[i0].t).toISOString().slice(5, 10)}) zárva` }); CGW.set(T, L2); } }
+  // kísérlet (Zsófi, 2026-12-03 – a csésze három lehetséges forgatókönyve): a csésze-jel után 14 napig figyeli
+  //  V.cupAE: Ádám & Éva – az ár visszajön a csésze aljához (0,25 × mélységen belül): long, TP1 a perem (nyakvonal), TP2 a perem + mélység
+  //  V.cupBO: zászló / háromszög kitörés – 1h zárás a perem (a gapzárás csúcsa) fölött: long, cél a perem + a jobb oldal emelkedése
+  const cgScen = [];
+  function cgScenStep(i, b) { const T = b.t + 300000;
+    for (let q = cgScen.length - 1; q >= 0; q--) { const o = cgScen[q]; if (T > o.until) { cgScen.splice(q, 1); continue; } const ext0 = o.ext; o.ext = o.d < 0 ? Math.max(o.ext, b.h) : Math.min(o.ext, b.l);
+      if (halted || V.noSB || sbDead) continue; const nd = -o.d, rim = o.d < 0 ? Math.max(o.ext, o.H0) : Math.min(o.ext, o.H0), dep = Math.abs(rim - o.L);
+      if (V.cupAE && !o.ae && (nd > 0 ? b.l <= o.L + 0.25 * dep : b.h >= o.L - 0.25 * dep)) { o.ae = true;
+        const t = openRk(nd, b, b.c, null, 1, `Csésze → Ádám & Éva ${nd > 0 ? "long" : "short"}`, `a csésze alja ${f3(o.L)} újra (${o.why})`, atr[i], TAKER_, curLines);
+        if (t) { const tp1 = rim - nd * 0.1 * (atr[i] || 0); if (nd * (tp1 - b.c) > 0) setTp(t, tp1, "Ádám & Éva: a perem (nyakvonal)", b); t.tpB2 = rim + nd * dep; } }
+      if (V.cupBO && !o.bo && T % 3600000 === 0 && (nd > 0 ? b.c > Math.max(ext0, o.H0) : b.c < Math.min(ext0, o.H0)) && o.pulled) { o.bo = true;
+        const t = openRk(nd, b, b.c, null, 1, `Csésze → kitörés ${nd > 0 ? "long" : "short"}`, `a perem ${f3(rim)} kitörése (${o.why})`, atr[i], TAKER_, curLines);
+        if (t) setTp(t, rim + nd * dep, "kitörés: perem + mélység", b); }
+      if (!o.pulled && Math.abs(b.c - rim) >= 0.15 * dep) o.pulled = true; }
+  }
   function cgStep(i, b) { const T = b.t + 300000, nw = CGW.get(T); if (nw) cgPend.push(...nw.map(o => ({ ...o, ext: o.d < 0 ? -Infinity : Infinity })));
+    if (nw && (V.cupAE || V.cupBO)) for (const o of nw) cgScen.push({ ...o, ext: o.d < 0 ? -Infinity : Infinity, until: b.t + 14 * 86400000 });
     for (const o of cgPend) o.ext = o.d < 0 ? Math.max(o.ext, b.h) : Math.min(o.ext, b.l);
     if (T % 900000 !== 0) return; const k = i15.get(T - 900000); if (k == null || k < 1) return; const x = b15[k], p = b15[k - 1];
     for (let q = cgPend.length - 1; q >= 0; q--) { const o = cgPend[q]; if (T > o.until) { cgPend.splice(q, 1); continue; }
@@ -874,6 +890,7 @@ export function simulateSB(bars, cfg) {
     if (RK && S4) rkStep(i, b, lines);
     if ((V.cup || V.gapR) && S4) xStep(i, b);
     if (V.cupGap && S4) cgStep(i, b);
+    if (V.cupGap && S4 && (V.cupAE || V.cupBO)) cgScenStep(i, b);
     if (V.d1Tgt && IDO && S4) d1Step(i, b);
     if (V.patRev && S4) ptStep(i, b, lines);
     if (IDO && S4) idoStep(i, b);
