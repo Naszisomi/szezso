@@ -95,7 +95,7 @@ function detect(o, h, l, c, A) {
           if (RIM && Hr[3] < n) out.push({ minta: "csésze füllel – perem (a fül indul)", i: Hr[3], entry: c[Hr[3]], stop: rim + 0.5 * depth, cel: Hr[2] - 0.382 * depth, w: wcup, belepo: "perem", flip: true, lines });
           let filledF = null;
           for (const f of [0.382, 0.5, 0.618]) { const lim = Hr[2] - f * depth + 0.1 * a, stp = Hr[2] - nxt[f] * depth - 0.25 * a, j = limitFill(Hr[3] - 1, end, lim);
-            if (j != null) { out.push({ minta: `csésze füllel – fül alja ${f}`, i: j, entry: lim, stop: stp, cel: lim + depth, w: wcup, belepo: "fül alja (Fib)", fib: f, lines }); filledF = f; break; } }
+            if (j != null) { out.push({ minta: `csésze füllel – fül alja ${f}`, i: j, entry: lim, stop: stp, cel: lim + depth, cel2: lim + (H0[2] - Lc[2]), w: wcup, belepo: "fül alja (Fib)", fib: f, lines }); filledF = f; break; } }
           let broke = false;
           for (let j = Hr[3]; j < Math.min(n, end + 1); j++) {
             let hl = Infinity; for (let q = Hr[1]; q <= j; q++) hl = Math.min(hl, l[q]);
@@ -104,7 +104,9 @@ function detect(o, h, l, c, A) {
           }
           // alakul: a fül még nem ért le / nem tört ki, és az idő még benne van
           if (!broke && end >= n - 1 && filledF == null) forming.push({ kind: "csésze", i0: H0[1], i1: Hr[1], depth, Hr: Hr[2], lines,
-            zones: [0.382, 0.5, 0.618].map(f => ({ f, p: Hr[2] - f * depth + 0.1 * a, tp: Hr[2] - f * depth + 0.1 * a + depth })) });
+            zones: [0.382, 0.5, 0.618].map(f => ({ f, p: Hr[2] - f * depth + 0.1 * a, tp: Hr[2] - f * depth + 0.1 * a + depth, tp2: Hr[2] - f * depth + 0.1 * a + (H0[2] - Lc[2]) })),
+            // a csésze másik két lehetséges forgatókönyve (Zsófi): Ádám & Éva – az alj újratesztje, cél a perem + mélység; zászló / háromszög – kitörés a perem fölött, cél a perem + mélység
+            alt: { ae: Lc[2], aeTp: rim + depth, bo: rim, boTp: rim + depth } });
         }
       }
     }
@@ -218,7 +220,7 @@ export function patterns2(bars, barSec, keepBars = 150, opts = {}) { RIM = !!opt
       const name = sgn > 0 ? x.minta : mirrorName(x.minta), a = A[x.i], dd = x.flip ? -sgn : sgn, tgt = sgn * x.cel - dd * 0.1 * a;   // TP a vonal előtt
       // Zsófi: a fordított csésze (short) fülénél csak a 0,382 – óvatosan
       if (sgn < 0 && x.fib && x.fib > 0.382) continue;
-      sig.push({ name, dir: dd, t: B[x.i].t, i: x.i, entry: sgn * x.entry, stop: sgn * x.stop, target: tgt, belepo: x.belepo, stat: statText(name, tf, x.belepo),
+      sig.push({ name, dir: dd, t: B[x.i].t, i: x.i, entry: sgn * x.entry, stop: sgn * x.stop, target: tgt, target2: x.cel2 != null ? sgn * x.cel2 - dd * 0.1 * a : null, belepo: x.belepo, stat: statText(name, tf, x.belepo),
         lines: (x.lines || []).map(([i1, p1, i2, p2]) => [B[Math.max(0, i1)].t, sgn * p1, B[Math.min(n - 1, i2)].t, sgn * p2]) });
     }
     for (const f of r.forming) {
@@ -227,8 +229,9 @@ export function patterns2(bars, barSec, keepBars = 150, opts = {}) { RIM = !!opt
         if (sgn < 0) continue;
         forming.push({ kind: "vonal", name, lean: leanText(name, tf), lines: [[B[f.i0].t, f.su * f.i0 + f.bu, B[j].t, f.su * j + f.bu], [B[f.i0].t, f.sl * f.i0 + f.bl, B[j].t, f.sl * j + f.bl]], hmax: f.hmax }); }
       else if (f.kind === "csésze") { const name = sgn > 0 ? "csésze füllel (a fül alakul)" : "fordított csésze (a fül alakul)";
-        const zones = f.zones.filter(z => sgn > 0 || z.f === 0.382).map(z => ({ f: z.f, p: sgn * z.p, tp: sgn * z.tp - sgn * 0.1 * A[n - 1] }));
-        forming.push({ kind: "csésze", name, dir: sgn, zones, lines: f.lines.map(([i1, p1, i2, p2]) => [B[i1].t, sgn * p1, B[i2].t, sgn * p2]),
+        const zones = f.zones.filter(z => sgn > 0 || z.f === 0.382).map(z => ({ f: z.f, p: sgn * z.p, tp: sgn * z.tp - sgn * 0.1 * A[n - 1], tp2: sgn * z.tp2 - sgn * 0.1 * A[n - 1] }));
+        const alt = f.alt ? { ae: sgn * f.alt.ae, aeTp: sgn * f.alt.aeTp, bo: sgn * f.alt.bo, boTp: sgn * f.alt.boTp } : null;
+        forming.push({ kind: "csésze", name, dir: sgn, zones, alt, lines: f.lines.map(([i1, p1, i2, p2]) => [B[i1].t, sgn * p1, B[i2].t, sgn * p2]),
           stat: statText(sgn > 0 ? "csésze füllel – fül alja 0.382" : "fordított csésze – fül teteje 0.382", tf, "fül alja (Fib)") }); }
     }
   }
@@ -250,6 +253,7 @@ export function patterns2Layer(bars, barSec, res, keep = 6) {
     const col = s.dir > 0 ? "#089981" : "#F23645";
     for (const [t1, p1, t2, p2] of s.lines) items.push({ type: "line", t1, p1, t2, p2, color: col, width: 1.5, style: "solid" });
     items.push({ type: "line", t1: s.t, p1: s.target, t2: lastT, p2: s.target, color: col, width: 1, style: "dashed" });
+    if (s.target2 != null) { items.push({ type: "line", t1: s.t, p1: s.target2, t2: lastT, p2: s.target2, color: col, width: 1, style: "dotted" }); items.push({ type: "label", t: lastT, p: s.target2, text: `TP2 ${f2(s.target2)}`, color: col, size: 10, align: "left", vAlign: "middle" }); }
     items.push({ type: "line", t1: s.t, p1: s.stop, t2: lastT, p2: s.stop, color: "#787B86", width: 1, style: "dotted" });
     items.push({ type: "label", t: s.t, p: s.dir > 0 ? Math.min(s.entry, s.stop) : Math.max(s.entry, s.stop), text: `${s.name} · ${s.belepo} ${f2(s.entry)} → cél ${f2(s.target)}, stop ${f2(s.stop)} · ${s.stat}`,
       color: col, size: 10, align: "center", vAlign: s.dir > 0 ? "below" : "above" });
@@ -261,7 +265,11 @@ export function patterns2Layer(bars, barSec, res, keep = 6) {
       for (const [t1, p1, t2, p2] of f.lines) items.push({ type: "line", t1, p1, t2, p2, color: col, width: 1.5, style: "dashed" });
       const t0 = f.lines[1][2];
       for (const z of f.zones) { items.push({ type: "line", t1: t0, p1: z.p, t2: lastT, p2: z.p, color: col, width: 1, style: "dotted" });
-        items.push({ type: "label", t: lastT, p: z.p, text: `fül ${z.f} → ${f.dir > 0 ? "long" : "short"} ${f2(z.p)}, TP ${f2(z.tp)}`, color: col, size: 10, align: "left", vAlign: "middle" }); }
+        items.push({ type: "label", t: lastT, p: z.p, text: `fül ${z.f} → ${f.dir > 0 ? "long" : "short"} ${f2(z.p)}, TP1 ${f2(z.tp)}${z.tp2 != null ? `, TP2 ${f2(z.tp2)}` : ""}`, color: col, size: 10, align: "left", vAlign: "middle" }); }
+      if (f.alt) { const sd = f.dir > 0 ? "long" : "short";
+        items.push({ type: "line", t1: t0, p1: f.alt.ae, t2: lastT, p2: f.alt.ae, color: "#2962FF", width: 1, style: "dotted" });
+        items.push({ type: "label", t: lastT, p: f.alt.ae, text: `ha Ádám & Éva: ${sd} az aljnál ${f2(f.alt.ae)}, cél ${f2(f.alt.aeTp)}`, color: "#2962FF", size: 10, align: "left", vAlign: "middle" });
+        items.push({ type: "label", t: lastT, p: f.alt.bo, text: `ha zászló / háromszög: ${sd} a perem ${f2(f.alt.bo)} kitörésén, cél ${f2(f.alt.boTp)}`, color: "#2962FF", size: 10, align: "left", vAlign: f.dir > 0 ? "above" : "below" }); }
       items.push({ type: "label", t: t0, p: f.lines[1][3], text: `${f.name} · ${f.stat}${f.dir < 0 ? " · short: csak 0,382-ig vagy a gapzárásig" : ""}`, color: col, size: 10, align: "center", vAlign: f.dir > 0 ? "above" : "below" }); }
   }
   if (res.hb) { const b = B[B.length - 1];

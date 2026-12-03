@@ -370,7 +370,8 @@ export function buildDrawBar(box, controllers) {
     for (const key of ["HYPE", "BTC", "BNB"]) for (const d of loadDrawings(key)) {
       any = true;
       const row = document.createElement("div"), on = s.sel && s.sel.id === d.id;
-      row.innerHTML = `<span style="color:${d.color}">■</span> ${key} · ${NAME[d.type] || d.type} · ${d.type === "brush" ? d.pts.length + " pont" : d.pts.map(q => fmt(q.p)).join(" → ")}`;
+      const at = d.at ?? (/^d\d{12,}$/.test(d.id) ? +d.id.slice(1) : null), ts = x => new Date(x).toLocaleString("hu-HU", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+      row.innerHTML = `<span style="color:${d.color}">■</span> ${key} · ${NAME[d.type] || d.type} · ${d.type === "brush" ? d.pts.length + " pont" : d.pts.map(q => fmt(q.p)).join(" → ")}${at ? ` · rajzolva ${ts(at)}` : ""}${d.fin ? ` · lezárva ${ts(d.fin)}` : ""}`;
       row.className = on ? "on" : "";
       row.onclick = () => { s.sel = { key, id: d.id }; s.changed(); };
       const del = document.createElement("button"); del.textContent = "🗑";

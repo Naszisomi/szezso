@@ -126,10 +126,10 @@ export function renderPaper(el, plans, key, rerender) {
 
   if (sub === "pos") {
     const OFX = globalThis.szezsoFlow ? ofContext(globalThis.szezsoFlow.insts.map(x => x.instId).filter(x => x.startsWith("HYPE"))) : null;
-    o.push(table(["Számla", "Irány", "Menny.", "Átlagár", "Utolsó ár", "Nem real. PnL", "%", "Érték", "Margin", "Szerep", "SL+", "Order flow (kilépés)"], open.map(t => {
+    o.push(table(["Számla", "Irány", "Menny.", "Átlagár", "Utolsó ár", "Nem real. PnL", "%", "Érték", "Margin", "Szerep", "SL+", "Order flow (kilépés)", "Miért nyílt"], open.map(t => {
       const u = t.dir * (last - t.avg) * t.open;
       return [(t.sub ? t.sub + " · " : t.acc + " ") + (t.window || ""), side(t), t.open.toFixed(1), f(t.avg), f(last), `<span class="${cls(u)}">${usd(u)}</span>`, `${(u / mg(t) * 100).toFixed(2)}%`,
-        usd(t.avg * t.open, false), usd(mg(t), false) + (t.iso ? " (izo)" : ""), t.acc === "SB" || isRsi(t) ? (t.tps && t.tps.length > 1 ? t.tps.map((x, i) => `TP${i + 1} ${f(x.p)}${t.tpHit.includes(i) ? " ✓" : ""}`).join(" · ") : t.tp ? "TP " + f(t.tp.p) : "–") : roleTxt(t), t.stop != null ? f(t.stop) : "–", t.tp ? ofHint(OFX, "tp", t.dir, t.tp.p) : "–"];
+        usd(t.avg * t.open, false), usd(mg(t), false) + (t.iso ? " (izo)" : ""), t.acc === "SB" || isRsi(t) ? (t.tps && t.tps.length > 1 ? t.tps.map((x, i) => `TP${i + 1} ${f(x.p)}${t.tpHit.includes(i) ? " ✓" : ""}`).join(" · ") : t.tp ? "TP " + f(t.tp.p) : "–") : roleTxt(t), t.stop != null ? f(t.stop) : "–", t.tp ? ofHint(OFX, "tp", t.dir, t.tp.p) : "–", esc(t.why || t.window || "–")];
     }), "Nincs nyitott pozíció."));
   } else if (sub === "ord") {
     const rows = [], OFX = globalThis.szezsoFlow ? ofContext(globalThis.szezsoFlow.insts.map(x => x.instId).filter(x => x.startsWith("HYPE"))) : null;
@@ -141,9 +141,9 @@ export function renderPaper(el, plans, key, rerender) {
     o.push(table(["Számla", "Oldal", "Típus", "Menny.", "Ár", "Mi", "Elhelyezve", "Order flow most (még nem mért)"], rows, "Nincs élő megbízás."));
   } else if (sub === "hist") {
     const done = trades.filter(t => t.state === "lezárva" && t.fills.length).sort((a, b) => b.closeT - a.closeT);
-    o.push(table(["Számla", "Irány", "Nyitás", "Zárás", "Menny.", "Átlagár", "Zárások", "Díj", "Nettó"], done.map(t => {
+    o.push(table(["Számla", "Irány", "Nyitás", "Zárás", "Menny.", "Átlagár", "Miért nyílt", "Zárások", "Díj", "Nettó"], done.map(t => {
       const net = t.realized - t.fees;
-      return [(t.sub ? t.sub + " · " : t.acc + " ") + (t.window || ""), side(t), fmtT.format(t.fills[0].t), fmtT.format(t.closeT), t.qty.toFixed(1), f(t.avg),
+      return [(t.sub ? t.sub + " · " : t.acc + " ") + (t.window || ""), side(t), fmtT.format(t.fills[0].t), fmtT.format(t.closeT), t.qty.toFixed(1), f(t.avg), esc(t.why || "–"),
         t.exits.map(e => `${esc(e.why)} ${f(e.p)} × ${e.qty.toFixed(1)}`).join("<br>"), usd(-t.fees), `<span class="${cls(net)}">${usd(net)}</span>`];
     }), "Még nincs lezárt kereskedés."));
   } else if (sub === "bal") {
