@@ -1094,6 +1094,9 @@ export function simulateSB(bars, cfg) {
     }
     for (const o of bAct) { if (o.done || b.t >= o.T + 72 * 3600000) { o.done = true; continue; }
       if (o.T > b.t) continue;
+      // V.bncTrack (Zsófi, 2026-12-03 – „így tettem fel a fibet”): a fib alja / teteje a mozgás tényleges szélső pontja – amíg az ár
+      // tovább megy, a szint vele vándorol (nem a jel pillanatában rögzített alj)
+      if (V.bncTrack && !o.hit) { const nl = o.m > 0 ? Math.min(o.L, b.l) : Math.max(o.L, b.h); if (nl !== o.L) { o.L = nl; o.T2 = b.t; } }
       const lvl = o.L + BNC * (o.H - o.L), m = o.m;
       if (m > 0 ? b.h >= lvl : b.l <= lvl) { o.done = true; const dir = -m;
         let sub = null; for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < SLN) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } }

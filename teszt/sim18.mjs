@@ -10,14 +10,15 @@ const DATA = process.env.DATA || 'data/h18-hype.json';   // DATA=data/h24-hype.j
 const H = JSON.parse(fs.readFileSync(path.join(ROOT, DATA), 'utf8'));
 const st = {}; globalThis.localStorage = { getItem: k => st[k] ?? null, setItem: (k, v) => st[k] = String(v), removeItem: k => delete st[k], key: i => Object.keys(st)[i], get length() { return Object.keys(st).length; } };
 globalThis.document = { addEventListener() {} };
-globalThis.fetch = async u => ({ ok: true, json: async () => JSON.parse(fs.readFileSync(path.join(ROOT, /h18-hype|h24-hype/.test(u) ? DATA : u), 'utf8')) });
+const BTCF = process.env.BTCF || 'data/h24-btc.json';   // BTCF=data/stressz/btc-mirror.json: a tükrözött piachoz a BTC is tükrözve (a BTC-alapú jelek így ott is fordítva jeleznek)
+globalThis.fetch = async u => ({ ok: true, json: async () => JSON.parse(fs.readFileSync(path.join(ROOT, /h18-hype|h24-hype/.test(u) ? DATA : /h24-btc/.test(u) ? BTCF : u), 'utf8')) });
 const dec = a => a.map(x => ({ t: x[0], o: x[1], h: x[2], l: x[3], c: x[4], v: x[5], done: true }));
 const b5 = dec(H.b5), agg = (a, ms) => { const m = new Map(); for (const b of a) { const k = b.t - b.t % ms, g = m.get(k); if (!g) m.set(k, { ...b, t: k }); else { g.h = Math.max(g.h, b.h); g.l = Math.min(g.l, b.l); g.c = b.c; g.v += b.v; } } return [...m.values()]; };
 const cut = b5.at(-1).t - 4 * 86400000, f = a => a.filter(b => b.t >= cut);
 const days = Object.fromEntries(Object.entries(H.days).sort((a, b) => a[1].T - b[1].T).slice(-3));
 st["szezso.plans.HYPE"] = JSON.stringify({ days }); const NOW = b5.at(-1).t + 300000; Date.now = () => NOW;
 if (process.env.FUND) globalThis.szezsoFund = JSON.parse(fs.readFileSync(process.env.FUND, 'utf8'));
-{ const Bt = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/h24-btc.json'), 'utf8')); globalThis.szezsoBtc1h = Bt.b1h.map(x => ({ t: x[0], c: x[4] })); }
+{ const Bt = JSON.parse(fs.readFileSync(path.join(ROOT, BTCF), 'utf8')); globalThis.szezsoBtc1h = Bt.b1h.map(x => ({ t: x[0], c: x[4] })); }
 if (process.env.CME) globalThis.szezsoCme = JSON.parse(fs.readFileSync(process.env.CME, 'utf8'));   // a BTC CME-rései (teszt/cme: a BTC 1h gyertyákból)
 const { PlanManager, REAL_V } = await import(path.join(ROOT, 'js/plans.js'));
 Object.assign(REAL_V, JSON.parse(process.env.VJ || '{}'));
