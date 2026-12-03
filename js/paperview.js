@@ -24,6 +24,9 @@ let PL = null, RR = null, fundHooked = false;
 export function renderPaper(el, plans, key, rerender) {
   PL = plans; RR = rerender;
   if (!fundHooked && typeof document !== "undefined") { fundHooked = true; document.addEventListener("szezso:fund", () => { if (RR) RR(); }); }
+  if (!globalThis.__abHooked && typeof document !== "undefined") { globalThis.__abHooked = true;
+    document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-ab]"); if (b) { setPref("paper.abView", b.dataset.ab); if (RR) RR(); } });
+    document.addEventListener("change", e => { const i = e.target.closest && e.target.closest("[data-livestart]"); if (i && i.value) { const t = new Date(i.value).getTime(); if (isFinite(t)) { setPref("paper.liveStart", t); if (PL) { PL.sims.clear(); PL.simBc = null; } if (RR) RR(); } } }); }
   const live = plans.sim(key), bal = plans.balances(), f = x => (+x).toFixed(3);
   if (!live) { el.innerHTML = `<p class="muted">Adatok betöltése…</p>`; return; }
   // összimuláció: az 55 napos visszamérés + az élő adat (külön számolva, a mostani szabályokkal)
@@ -39,6 +42,12 @@ export function renderPaper(el, plans, key, rerender) {
       return;
     }
   }
+  // A / B: a teljes kijelzés a B változat szerint is megnézhető (Zsófi, 2026-12-03 – „a b legyen lebontva”)
+  const AB = getPref("paper.abView", "A"), simA = sim;
+  if (AB === "B") { const sb2 = OS ? plans.simOssz(key, KIND + "B") : plans.simB(key);
+    if (sb2) sim = sb2;
+    else if (OS) { el.innerHTML = `<h2>Papírkereskedés – HYPE (B változat)</h2>${viewTabs(view)}<p class="muted">A B változat számolása (${KIND_TXT[KIND]})… 2–4 perc. <button data-ab="A">Vissza az A-ra</button></p>`; bindViews(el, rerender);
+      if (!plans.abBusy) { plans.abBusy = true; plans.prepOssz(key, KIND + "B").then(() => { plans.abBusy = false; rerender(); }).catch(() => { plans.abBusy = false; }); } return; } }
   const V4 = RULES.v >= 4;
   if (V4 && !["all", "sb", "rk", "safe"].includes(mode)) mode = "all";
   const ext = !V4 && mode === "ext", sb = !V4 && (mode === "sb" || ext), all = mode === "all", sbs = sim.sb || { trades: [], events: [] };
@@ -92,9 +101,12 @@ export function renderPaper(el, plans, key, rerender) {
     let sB = null;
     if (OS) { sB = plans.simOssz(key, KIND + "B"); if (!sB && !plans.abBusy) { plans.abBusy = true; plans.prepOssz(key, KIND + "B").then(() => { plans.abBusy = false; rerender(); }).catch(() => { plans.abBusy = false; }); } }
     else sB = plans.simB(key);
-    const a = sumOf(sim), b = sumOf(sB), row = (nm, x) => x ? `<td>${nm}</td><td class="${x.r >= 0 ? "pos" : "neg"}">${usd(x.r)}</td><td class="${x.u >= 0 ? "pos" : "neg"}">${usd(x.u)}</td><td>${usd(x.r + x.u)}</td><td>${x.c}</td><td>${x.n}</td>` : `<td>${nm}</td><td colspan="5" class="muted">számolás… (${OS ? "2–4 perc" : "pár másodperc"})</td>`;
+    const a = sumOf(simA), b = sumOf(sB), row = (nm, x) => x ? `<td>${nm}</td><td class="${x.r >= 0 ? "pos" : "neg"}">${usd(x.r)}</td><td class="${x.u >= 0 ? "pos" : "neg"}">${usd(x.u)}</td><td>${usd(x.r + x.u)}</td><td>${x.c}</td><td>${x.n}</td>` : `<td>${nm}</td><td colspan="5" class="muted">számolás… (${OS ? "2–4 perc" : "pár másodperc"})</td>`;
     o.push(`<div class="card" style="padding:6px 10px;margin:6px 0"><b>A / B párhuzamosan</b> <span class="muted">(${OS ? KIND_TXT[KIND] : "Élő"}; A = élesben, az új jelek fél mérettel · B = ugyanaz teljes mérettel)</span>` +
-      `<table style="margin-top:4px"><tr><th></th><th>Realizált</th><th>Nyitott</th><th>Összesen</th><th>Lezárt kör</th><th>Nyitott kör</th></tr><tr>${row("A", a)}</tr><tr>${row("B", b)}</tr></table></div>`); }
+      `<table style="margin-top:4px"><tr><th></th><th>Realizált</th><th>Nyitott</th><th>Összesen</th><th>Lezárt kör</th><th>Nyitott kör</th></tr><tr>${row("A", a)}</tr><tr>${row("B", b)}</tr></table>` +
+      `<div class="seg" style="margin-top:4px">Részletesen: <button data-ab="A" class="${AB === "B" ? "" : "on"}">A (élesben)</button><button data-ab="B" class="${AB === "B" ? "on" : ""}">B (kísérlet)</button>` +
+      (!OS ? ` · <span class="muted">Élő kezdete:</span> <input type="datetime-local" data-livestart value="${(() => { const t = new Date(+getPref("paper.liveStart", 1796304600000)), z = n => String(n).padStart(2, "0"); return `${t.getFullYear()}-${z(t.getMonth() + 1)}-${z(t.getDate())}T${z(t.getHours())}:${z(t.getMinutes())}`; })()}">` : "") + `</div></div>`);
+    if (AB === "B") o.push(`<p style="background:#E3F2FD;padding:6px 10px;border-radius:6px"><b>B változat (kísérlet)</b> – az alábbi számok, pozíciók és kereskedések a B szerint (az új jelek teljes mérettel); élesben az A fut.</p>`); }
   try { o.push(veszHtml()); } catch (e) { o.push(`<p class="muted">Vészjelző hiba: ${esc(String(e.message || e))}</p>`); }
   o.push(viewTabs(OS ? view : "naplo"));
   o.push(`<p class="muted">Szabályverzió: v${RULES.v.toFixed(2)} (${RULES.date}). ${!OS ? `Élő: a mostani szabályokkal a kezdettől (${sim.days[0] ? fmtT.format(sim.days[0].T) : "–"}) teljesen újraszámolva, minden frissítéssel bővül.` : OS ? `${KIND_TXT[KIND]}: ${fmtT.format(sim.ossz.from)} – ${fmtT.format(sim.ossz.until)} a valódi gyertyákon (${KIND === "h24" ? "2025.05.30-ig Bitget spot, 2025.11.04-ig Binance futures, 2026.05.20-ig OKX spot, utána OKX X-Perp; a régi szakasz volumene becsült skálán" : KIND === "h18" ? "2025.11.04-ig Binance futures, 2026.05.20-ig OKX spot, utána OKX X-Perp" : "OKX X-Perp"}; a napi tervek úgy, ahogy a tablet elkészítette volna őket), utána az élő adat, a mostani szabályokkal végigjátszva, számlánkénti likvidációval. A számlák a beállított kezdőegyenlegről indulnak.${sim.ossz.synth ? ` Megjegyzés: ${esc(sim.ossz.synth)}.` : ""}` : ""}</p>`);

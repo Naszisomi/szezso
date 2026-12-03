@@ -47,7 +47,7 @@ const WNAME = ["London 09–10", "TNY 14:30–15:30", "NY AM 16–17", "NY PM 20
 const OPENS = [["TWO", 18 * 60, true], ["TDO", 0], ["TAO", 20 * 60 + 30], ["TLO", 2 * 60 + 30], ["TNY", 8 * 60 + 30], ["NYAM", 9 * 60 + 30], ["TPM", 14 * 60 + 30]];
 
 export function simulateSB(bars, cfg) {
-  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["rkKX", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
+  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["rkKX", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
   // kísérlet (V.dcaPct, pl. 0.05): a DCA-lábak távolsága az előző láb árának %-a a fix 3 $ / 4 $ helyett (árszinthez igazodik)
   const DP = V.dcaPct ?? cfg.dcaPct;   // v4.53: alapból 6 % (Zsófi jóváhagyásával, 2026-12-02)
   const stepD = (prev, usd) => DP ? prev * DP : usd;
@@ -1058,6 +1058,7 @@ export function simulateSB(bars, cfg) {
       let sub = null, safe = false, L2 = L, legs2 = legs;
       if (S4) {
         if (V.dirOnly && dir !== V.dirOnly) continue;
+        if (cfg.startT && b.t < cfg.startT) continue;   // élő Papír: a tényleges kezdés előtt nincs új kör
         if (V.noGrid4) continue;   // kísérlet: csak az RSI-KDJ-típusú körök (gyors esés, RSI-KDJ, pattanás) – SB-rács nélkül
         if (cfg.safeAcc && cfg.bigAt && cfg.bigAt(b.t, dir) && liveSub(cfg.safeAcc, dir) < 1) { sub = cfg.safeAcc; safe = true; }
         else for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < SLN) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } }
@@ -1092,6 +1093,7 @@ export function simulateSB(bars, cfg) {
   // (L + f·(H − L)), a mozgással szemben – short a pattanáson / long a visszaesésen – DCA-s kör nyílik (a szokásos méretezés,
   // 6 %-os létra, zuhanásőr), cél: az alj / csúcs újratesztje (a vonal előtt). Egy mozgásra egy kör.
   function bounceStep(i, b) {
+    if (cfg.startT && b.t < cfg.startT) return;
     const T = b.t + 300000, k = IHi.get(T);
     if (k != null && k >= 48) for (const m of [1, -1]) {        // m = 1: nagy esés után short; m = −1: nagy emelkedés után long
       const x = IH[k]; let ext = m > 0 ? -Infinity : Infinity, ext24 = ext, lo = m > 0 ? Infinity : -Infinity;
@@ -1139,6 +1141,7 @@ export function simulateSB(bars, cfg) {
     logs.push({ key: t.wkey, idx: -2, t: b.t, fvg: null, placed: {}, miss: {}, log: [`Gyors emelkedés short → ${sub}: belépő ${f3(e)}, cél ${f3(t.tp.p)}`] });
   }
   function idoStep(i, b) {
+    if (cfg.startT && b.t < cfg.startT) return;
     const T = b.t + 300000, k = IHi.get(T); if (k == null || k < 48) return;
     const mo = new Date(T).getUTCFullYear() * 12 + new Date(T).getUTCMonth();
     if (mo !== idoSt.month) { idoSt.month = mo; idoSt.start = allEq(T); idoSt.pnl = 0; idoSt.halt = false; }
@@ -1195,7 +1198,7 @@ export function simulateSB(bars, cfg) {
   }
   // kísérlet (Zsófi, 2026-12-03): általános DCA-s kör nyitása (reverse / gapzárás) – ugyanaz a lábkiosztás és méretezés, mint az RSI-KDJ-nél
   function openRk(dir, b, e, sub, frac, window, why, atrv, fee, lines) {
-    if (halted || V.noSB || sbDead) return null;
+    if (halted || V.noSB || sbDead || (cfg.startT && b.t < cfg.startT)) return null;
     { const v = fltVeto(dir, b.t + 300000); if (v) { (globalThis.__veto = globalThis.__veto || []).length < 5000 && globalThis.__veto.push({ t: b.t, dir, window, v }); return null; } frac *= fltSize(dir, b.t + 300000); }
     if (!sub) { for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < SLN) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } } }
     else if (liveSub(sub, dir) >= SLN) return null;
@@ -1240,7 +1243,7 @@ export function simulateSB(bars, cfg) {
   function kdjOpp(d, T) { const k = i15.get(Math.floor(T / 900000) * 900000 - 900000); if (k == null) return false; return d > 0 ? r15[k] > 70 && J15[k] > 85 : r15[k] < 30 && J15[k] < 15; }
   function rkScope(t) { return t.rk && !(t.d1 && V.d1Hold) && !(t.cupS && V.cupHold) && (!V.rkOnlyKdj || t.window === "RSI-KDJ + alakzat" || t.window === "Reverse (KDJ-forduló)"); }
   function rkStep(i, b, lines) {
-    if ((b.t + 300000) % 900000 !== 0 || halted || V.noSB || sbDead) return;
+    if ((b.t + 300000) % 900000 !== 0 || halted || V.noSB || sbDead || (cfg.startT && b.t < cfg.startT)) return;
     const T = b.t + 300000, k = i15.get(T - 900000); if (k == null || k < 30) return;
     for (const dir of [1, -1]) {
       if (!(dir > 0 ? r15[k] < 30 && J15[k] < 15 : r15[k] > 70 && J15[k] > 85)) continue;
