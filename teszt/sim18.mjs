@@ -17,6 +17,7 @@ const cut = b5.at(-1).t - 4 * 86400000, f = a => a.filter(b => b.t >= cut);
 const days = Object.fromEntries(Object.entries(H.days).sort((a, b) => a[1].T - b[1].T).slice(-3));
 st["szezso.plans.HYPE"] = JSON.stringify({ days }); const NOW = b5.at(-1).t + 300000; Date.now = () => NOW;
 if (process.env.FUND) globalThis.szezsoFund = JSON.parse(fs.readFileSync(process.env.FUND, 'utf8'));
+if (process.env.CME) globalThis.szezsoCme = JSON.parse(fs.readFileSync(process.env.CME, 'utf8'));   // a BTC CME-rései (teszt/cme: a BTC 1h gyertyákból)
 const { PlanManager, REAL_V } = await import(path.join(ROOT, 'js/plans.js'));
 Object.assign(REAL_V, JSON.parse(process.env.VJ || '{}'));
 const pm = Object.create(PlanManager.prototype);

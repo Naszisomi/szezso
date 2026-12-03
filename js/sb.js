@@ -47,7 +47,7 @@ const WNAME = ["London 09–10", "TNY 14:30–15:30", "NY AM 16–17", "NY PM 20
 const OPENS = [["TWO", 18 * 60, true], ["TDO", 0], ["TAO", 20 * 60 + 30], ["TLO", 2 * 60 + 30], ["TNY", 8 * 60 + 30], ["NYAM", 9 * 60 + 30], ["TPM", 14 * 60 + 30]];
 
 export function simulateSB(bars, cfg) {
-  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["rkKX", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
+  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["rkKX", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
   // kísérlet (V.dcaPct, pl. 0.05): a DCA-lábak távolsága az előző láb árának %-a a fix 3 $ / 4 $ helyett (árszinthez igazodik)
   const DP = V.dcaPct ?? cfg.dcaPct;   // v4.53: alapból 6 % (Zsófi jóváhagyásával, 2026-12-02)
   const stepD = (prev, usd) => DP ? prev * DP : usd;
@@ -367,6 +367,15 @@ export function simulateSB(bars, cfg) {
       if (d < 0 && V.vobGuard && cfg.dailyAt) { const z = cfg.dailyAt(T); if (z && z.c > z.e20) continue; }
       openRk(d, b, b.c, null, V.vobX ?? 1, `Volumatic OB ${o.tf} ${d > 0 ? "long" : "short"}`, `${o.tf} ${o.bull ? "bika" : "medve"} blokk ${f3(o.bot)}–${f3(o.top)}, POC ${f3(o.poc)} érintve, fordulógyertya`, atr[i], TAKER_, curLines); }
   }
+  // kísérlet (V.cme; Zsófi, 2026-12-03 – a CME gap mint jel): a BTC CME-ülésszünet utáni rése (a szünet előtti záróár és az
+  // újranyitás közti eltérés ≥ V.cmeMin, alapból 0,3 %) – a CME rések többsége gyorsan kitöltődik, ezért az újranyitás utáni első
+  // 5 percben a HYPE-on DCA-s kör a kitöltés irányába (a BTC felfelé nyitott → short, lefelé → long); V.cmeW: csak a hétvégi rések.
+  // V.cmeExit: amikor a BTC kitölti a rést, a HYPE-kör zár (piaci áron), ha nyereségben van; "all": mindenképp.
+  const CMEL = V.cme ? (globalThis.szezsoCme || cfg.cmeList || []).filter(g => Math.abs(g.o / g.lvl - 1) >= (V.cmeMin ?? 0.003) && (!V.cmeW || g.wk)) : [], CMEi = new Map(CMEL.map(g => [g.tRes + 300000, g]));
+  function cmeStep(i, b) { const T = b.t + 300000, g = CMEi.get(T); if (!g || halted || V.noSB || sbDead) return; const d = g.o > g.lvl ? -1 : 1;
+    if (d < 0 && V.cmeGuard && cfg.dailyAt) { const z = cfg.dailyAt(T); if (z && z.c > z.e20) return; }
+    const t = openRk(d, b, b.c, null, V.cmeX ?? 1, `CME gap ${d > 0 ? "long" : "short"}`, `BTC CME-rés ${Math.round(g.lvl)} (nyitás ${Math.round(g.o)}, ${g.wk ? "hétvégi" : "napi"}) – kitöltés felé`, atr[i], TAKER_, curLines);
+    if (t) t.cmeFill = g.fill; }
   function xStep(i, b) { const L = XEV.get(b.t + 300000); if (!L || halted || V.noSB || sbDead) return;
     for (const o of L) { const t = openRk(o.d, b, b.c, null, 1, o.k === "cup" ? `Csésze ${/perem/.test(o.why) ? "perem" : "fül"} ${o.d > 0 ? "long" : "short"}` : "Rés-érintés DCA", o.why, o.a, TAKER_, curLines);
       if (t && o.k === "cup" && o.d * (o.tgt - b.c) >= 0.5 * o.a) setTp(t, o.tgt, `mintacél (${o.why})`, b); } }
@@ -836,6 +845,7 @@ export function simulateSB(bars, cfg) {
       if (t.be2 != null && t.be2F !== t.lastFill) t.be2 = null;               // DCA után a pozitív stop az új átlagárhoz újra kell
       // V.d1Inv (arány, pl. 0.15): az 1D mintacél-forduló érvénytelenítése – ha az ár ennyivel túlmegy a célon, a kör zár (biztosítás)
       if (t.d1 && V.d1Inv && t.d1tgt) { const lim = t.d1tgt * (1 - d * V.d1Inv); if (d < 0 ? b.h >= lim : b.l <= lim) { closePart(t, t.open, lim + (d < 0 ? 2 : -2) * tk, b, `érvénytelenítés: az ár ${Math.round(V.d1Inv * 100)} %-kal túlment az 1D célon`, TAKER_); continue; } }
+      if (t.cmeFill && V.cmeExit && b.t + 300000 >= t.cmeFill && t.state === "aktív" && (V.cmeExit === "all" || d * (b.c - t.avg) >= t.avg * (MAKER + TAKER_) * 2)) { t.cmeFill = null; closePart(t, t.open, b.c, b, "a BTC kitöltötte a CME-rést", TAKER_); continue; }
       if (t.ptp && !t.ptpDone && hit(t.ptp.p)) { closePart(t, t.open * t.ptp.share, t.ptp.p, b, t.ptp.why || "részleges TP a likviditásnál", MAKER); t.ptpDone = true; t.be2 = posStop(t.avg, d); t.be2T = b.t; t.be2F = t.lastFill; if (t.state !== "aktív") continue; }
       else if (t.be2 != null && b.t > t.be2T && (d > 0 ? b.l <= t.be2 - tk : b.h >= t.be2 + tk)) { closePart(t, t.open, t.be2 - d * 2 * tk, b, "pozitív stop (rész-TP után)", TAKER_); continue; }
       // kísérlet (V.bnc = min. nyereség az átlagártól, pl. 0.01; Zsófi, 2026-12-03 – „mint egy dallamra táncolni”): a KDJ-csoport köre
@@ -911,6 +921,7 @@ export function simulateSB(bars, cfg) {
     if ((V.cup || V.gapR) && S4) xStep(i, b);
     if (V.cupGap && S4) cgStep(i, b);
     if (V.vob && S4) vobStep(i, b);
+    if (V.cme && S4) cmeStep(i, b);
     if (V.cupGap && S4 && (V.cupAE || V.cupBO)) cgScenStep(i, b);
     if (V.d1Tgt && IDO && S4) d1Step(i, b);
     if (V.patRev && S4) ptStep(i, b, lines);
