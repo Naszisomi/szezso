@@ -47,7 +47,7 @@ const WNAME = ["London 09–10", "TNY 14:30–15:30", "NY AM 16–17", "NY PM 20
 const OPENS = [["TWO", 18 * 60, true], ["TDO", 0], ["TAO", 20 * 60 + 30], ["TLO", 2 * 60 + 30], ["TNY", 8 * 60 + 30], ["NYAM", 9 * 60 + 30], ["TPM", 14 * 60 + 30]];
 
 export function simulateSB(bars, cfg) {
-  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["rkKX", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
+  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["rkKX", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace", "sigVbDir"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
   // kísérlet (V.dcaPct, pl. 0.05): a DCA-lábak távolsága az előző láb árának %-a a fix 3 $ / 4 $ helyett (árszinthez igazodik)
   const DP = V.dcaPct ?? cfg.dcaPct;   // v4.53: alapból 6 % (Zsófi jóváhagyásával, 2026-12-02)
   const stepD = (prev, usd) => DP ? prev * DP : usd;
@@ -424,7 +424,7 @@ export function simulateSB(bars, cfg) {
     if (V.sigRs && bm && isFinite(F.rsZ[k]) && k >= 24) { const bA = bm.get(F.H[k - 24].t), bB = bm.get(F.H[k].t); if (bA && bB) { const br = bB / bA - 1, th = V.sigBtc ?? 0.03;
       if (br <= -th && F.rsZ[k] >= 2) go(1, "rs1", `a BTC 24 óra ${(br * 100).toFixed(1)} %, a HYPE relatív ereje +${F.rsZ[k].toFixed(1)}σ – elszakad felfelé`, "Relatív erő long");
       if (br >= th && F.rsZ[k] <= -2) go(-1, "rs-1", `a BTC 24 óra +${(br * 100).toFixed(1)} %, a HYPE relatív ereje ${F.rsZ[k].toFixed(1)}σ – lemarad`, "Relatív gyengeség short"); } }
-    if (V.sigVb && F.vb[k] && F.vb[k - 1] !== F.vb[k]) { const d = F.vb[k]; go(d, "vb" + d, d > 0 ? "erős V-visszapattanás az esés után (gyors, nagy volumenű)" : "gyenge visszapattanás / erős V-tető", d > 0 ? "V-visszapattanás long" : "Gyenge visszapattanás short"); }
+    if (V.sigVb && F.vb[k] && F.vb[k - 1] !== F.vb[k] && (!V.sigVbDir || F.vb[k] === V.sigVbDir)) { const d = F.vb[k]; go(d, "vb" + d, d > 0 ? "erős V-visszapattanás az esés után (gyors, nagy volumenű)" : "gyenge visszapattanás / erős V-tető", d > 0 ? "V-visszapattanás long" : "Gyenge visszapattanás short"); }
   }
   function xStep(i, b) { const L = XEV.get(b.t + 300000); if (!L || halted || V.noSB || sbDead) return;
     for (const o of L) { const t = openRk(o.d, b, b.c, null, 1, o.k === "cup" ? `Csésze ${/perem/.test(o.why) ? "perem" : "fül"} ${o.d > 0 ? "long" : "short"}` : "Rés-érintés DCA", o.why, o.a, TAKER_, curLines);
