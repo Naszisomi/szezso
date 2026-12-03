@@ -35,6 +35,7 @@ import { computeGaps, GAP_DEFAULTS, atr as atrG } from "./engine/gaps.js";
 import { allPatterns } from "./engine/patterns.js";
 import { mostTouched } from "./engine/struct2.js";
 import { volumeProfile } from "./engine/vp.js";
+import { liquidityPools } from "./engine/liqmap.js";
 import { revOk, revOk1, contOk } from "./engine/patcel.js";
 
 const V0 = {};
@@ -256,6 +257,7 @@ export function simulateSB(bars, cfg) {
   // a fül alján (Fib 0,382/0,5/0,618) a csésze irányába; V.gapR = min. méret ATR-ben – a Rések réteg (gyertyatest-szakadás) 1h/4h
   // réseinek első érintése: a rés felől ellenirányú DCA-kör (fölötte levő piros rés → short, alatta levő zöld rés → long)
   const agg = ms => { const m = []; for (const x of bars) { const k = x.t - x.t % ms, g = m[m.length - 1]; if (!g || g.t !== k) m.push({ t: k, o: x.o, h: x.h, l: x.l, c: x.c, v: x.v || 0, done: true }); else { g.h = Math.max(g.h, x.h); g.l = Math.min(g.l, x.l); g.c = x.c; g.v += x.v || 0; } } m.pop(); return m; };
+  let MAGH = null, MAGHi = null, MAGG = null;
   const XEV = new Map(); const xev = (T, o) => { const L = XEV.get(T) || []; L.push(o); XEV.set(T, L); };
   if (V.cup || V.gapR) for (const [tf, ms] of [["1h", 3600000], ["4h", 14400000]]) {
     const B = agg(ms); if (B.length < 60) continue; const AA = atrG(B);
@@ -828,7 +830,7 @@ export function simulateSB(bars, cfg) {
           const sub = t.sub; closePart(t, t.open, b.c, b, "dinamikus TP: KDJ ellenjel nyereségben", TAKER_);
           if (V.rkRev) revOpen(t, b, V.rkRev, "Reverse (KDJ-forduló)", "a zárással egyszerre, KDJ ellenjelre"); continue; }
       }
-      if (BE != null && !(t.d1 && V.d1Hold)) {
+      if (BE != null && !(t.d1 && V.d1Hold) && !(t.cupS && V.cupHold)) {
         if (t.be != null && b.t > t.beT && (d > 0 ? b.l <= t.be - tk : b.h >= t.be + tk)) { closePart(t, t.open, t.be - d * 2 * tk, b, "pozitív stop", TAKER_); continue; }
         if (t.be == null && d * ((d > 0 ? b.h : b.l) - t.avg) >= Math.max(BE * atr[i], FL(0.3, t.avg))) { t.be = posStop(t.avg, d); t.beT = b.t; wlog(t, `${side(d)} pozitív stop → ${f3(t.be)}`); }
       }
@@ -1099,16 +1101,33 @@ export function simulateSB(bars, cfg) {
     trades.push(t); logs.push({ key: t.wkey, idx: -2, t: b.t, fvg: null, placed: {}, miss: {}, log: [`${window} ${side(dir)} → ${sub} (${why}), belépő ${f3(e)}, TP ${f3(t.tp.p)}`] });
     fill(t, 0, b, fee ?? TAKER_); return t;
   }
+  // kísérlet (V.mag; Zsófi, 2026-12-03 – „a reversal kereskedések oda vissza szoktak menni”): a reverse kör célja az első „mágnes”
+  // a nyitás irányában, legalább 0,5 %-ra: V.mag tartalmazza, mely forrásokat nézzük – "R" nyitott 1h rések (≥ 0,2 ATR, a Rések réteg
+  // szerint), "K" kerek (lélektani) árak (V.magStep, alapból 5 $), "F" az utolsó 5 nap 4h swingjének fib szintjei (0,382–0,786),
+  // "V" 1h VPOC (100 gyertya), "L" kisöpöretlen EQH/EQL likviditás (1h). A TP 0,1 ATR-rel a szint előtt.
+  function magnets(T, d, e, a) { const src = V.mag || "", out = [];
+    if (!MAGH) { MAGH = agg(3600000); MAGHi = new Map(MAGH.map((x, k) => [x.t + 3600000, k])); if (src.includes("R")) { const AA = atrG(MAGH), ev = [], open = computeGaps(MAGH, 3600, AA, { ...GAP_DEFAULTS, max: 1e9 }, ev);
+        MAGG = []; for (const x of ev) if (x.k === "close") MAGG.push({ g: x.g, t1: MAGH[x.i].t }); for (const g of open) MAGG.push({ g, t1: Infinity }); MAGG = MAGG.filter(z => (z.g.top - z.g.bot) >= 0.2 * (AA[z.g.i] || 0)); } }
+    const k = MAGHi.get(T - T % 3600000); if (k == null || k < 120) return null;
+    if (src.includes("R")) for (const z of MAGG) { if (MAGH[z.g.i].t + 3600000 > T || z.t1 <= T) continue; out.push({ p: d > 0 ? z.g.bot : z.g.top, why: "rés" }); }
+    if (src.includes("K")) { const st = V.magStep || 5; out.push({ p: d > 0 ? Math.ceil(e / st) * st : Math.floor(e / st) * st, why: "kerek ár" }); out.push({ p: d > 0 ? Math.ceil(e / st) * st + st : Math.floor(e / st) * st - st, why: "kerek ár" }); }
+    if (src.includes("F")) { let hi = -Infinity, lo = Infinity; for (let q = k - 119; q <= k; q++) { hi = Math.max(hi, MAGH[q].h); lo = Math.min(lo, MAGH[q].l); }
+      for (const f of [0.382, 0.5, 0.618, 0.786]) out.push({ p: d < 0 ? hi - f * (hi - lo) : lo + f * (hi - lo), why: `fib ${f}` }); }
+    if (src.includes("V")) { const v = volumeProfile(MAGH.slice(k - 99, k + 1), tick); if (v && v.poc) out.push({ p: v.poc, why: "VPOC 1h" }); }
+    if (src.includes("L")) for (const g of liquidityPools(MAGH.slice(Math.max(0, k - 599), k + 1), 5, 600)) out.push({ p: g.p, why: g.hi ? "EQH" : "EQL" });
+    const ok = out.filter(x => d * (x.p - e) >= Math.max(0.005 * e, e * (MAKER + TAKER_) * 2 + 0.1 * a)).sort((x, y) => d * (x.p - y.p));
+    return ok[0] ? { p: ok[0].p - d * 0.1 * a, why: `mágnes: ${ok[0].why} ${f3(ok[0].p)}` } : null; }
   // reverse nyitása + (V.revPart) részleges TP a likviditásnál: a szülő kör szélső pontja (long után az alja) – a maradék pozitív stoppal fut
   function revOpen(t, b, frac, window, why) { const nd = -t.dir, T = b.t + 300000;
     // V.revGuard: a reverse is ugyanazokon a biztonsági szűrőkön megy át, mint a rendes RSI-KDJ belépő (EMA20-őr shortnál, Wyckoff-fázis)
     if (V.revGuard) { if (cfg.dailyAt && (nd < 0 || V.revGuard === "sym")) { const z = cfg.dailyAt(T); if (z && (nd < 0 ? z.c > z.e20 : z.c < z.e20)) return null; }   // "sym": a long is tiltva, ha a napi zárás az EMA20 alatt van
       const wy = cfg.wyAt ? cfg.wyAt(T) : null, wt = wy && wy.type || ""; if (nd < 0 ? /akkumul/i.test(wt) : /disztrib/i.test(wt)) return null; }
     const r = openRk(nd, b, b.c, t.sub, frac, window, why, t.atr, TAKER_, curLines); if (!r) return null;
+    if (V.mag) { const m = magnets(b.t + 300000, nd, b.c, t.atr || 0); if (m) { setTp(r, m.p, m.why, b); r.magTp = true; } }
     const liq = t.dir > 0 ? t.xLo : t.xHi; if (V.revPart && liq != null && t.dir * (b.c - liq) >= 0.005 * b.c) { r.ptp = { p: liq - nd * 2 * tick, share: V.revPart }; wlog(r, `${side(nd)} részleges TP a likviditásnál: ${f3(r.ptp.p)} (${Math.round(V.revPart * 100)} %)`); }
     return r; }
   function kdjOpp(d, T) { const k = i15.get(Math.floor(T / 900000) * 900000 - 900000); if (k == null) return false; return d > 0 ? r15[k] > 70 && J15[k] > 85 : r15[k] < 30 && J15[k] < 15; }
-  function rkScope(t) { return t.rk && !(t.d1 && V.d1Hold) && (!V.rkOnlyKdj || t.window === "RSI-KDJ + alakzat" || t.window === "Reverse (KDJ-forduló)"); }
+  function rkScope(t) { return t.rk && !(t.d1 && V.d1Hold) && !(t.cupS && V.cupHold) && (!V.rkOnlyKdj || t.window === "RSI-KDJ + alakzat" || t.window === "Reverse (KDJ-forduló)"); }
   function rkStep(i, b, lines) {
     if ((b.t + 300000) % 900000 !== 0 || halted || V.noSB || sbDead) return;
     const T = b.t + 300000, k = i15.get(T - 900000); if (k == null || k < 30) return;
