@@ -545,20 +545,23 @@ export function simulateSB(bars, cfg) {
   }
 
   const B4 = (cfg.bars4h || []).filter(x => x.done !== false), A4 = []; { let v = 0; for (let k = 0; k < B4.length; k++) { const x = B4[k], p = B4[k - 1] || x, tr = Math.max(x.h - x.l, Math.abs(x.h - p.c), Math.abs(x.l - p.c)); v = k < 14 ? (v * k + tr) / (k + 1) : (v * 13 + tr) / 14; A4.push(v); } }
-  let g4 = 2; const gaps4 = [];
+  let g4 = 2, curLines = []; const gaps4 = [];
   while (g4 < B4.length && B4[g4].t + 14400000 <= (bars[0] ? bars[0].t : 0)) g4++;
   for (let i = 2; i < bars.length; i++) {
     const b = bars[i], { m, wd } = nyMin(b.t); tNow = b.t; lastPx = b.c;
     if (FUND && (b.t + 300000) % 3600000 === 0) { const r = FUND[b.t + 300000 - 3600000] ?? FUND[b.t + 300000];
       if (r) for (const t of trades) if (!t.ext && t.state === "aktív" && t.open > 0) { const pay = t.dir * r * t.open * b.c; t.realized -= pay; if (t.sub) realSub[t.sub] = (realSub[t.sub] || 0) - pay; real -= pay; fundSum += pay; events.push({ t: b.t, acc: "SB", sub: t.sub, pnl: -pay, trade: t.id, why: "funding" }); } }
     if (GPD) { const k0 = b.t - b.t % 86400000; if (!gpToday || gpToday.t !== k0) gpToday = { t: k0, h: b.h, l: b.l }; else { gpToday.h = Math.max(gpToday.h, b.h); gpToday.l = Math.min(gpToday.l, b.l); } }
-    if (S4 && cfg.safeAcc && B4.length) {
+    if (S4 && (cfg.safeAcc || V.gapDca) && B4.length) {
       while (g4 < B4.length && B4[g4].t + 14400000 <= b.t) { const x = B4[g4], y = B4[g4 - 2];
-        if (x.l > y.h && x.l - y.h >= 0.5 * A4[g4]) gaps4.push({ d: 1, lvl: y.h, from: x.t + 14400000 }); else if (x.h < y.l && y.l - x.h >= 0.5 * A4[g4]) gaps4.push({ d: -1, lvl: y.l, from: x.t + 14400000 }); g4++; }
+        if (x.l > y.h && x.l - y.h >= 0.5 * A4[g4]) gaps4.push({ d: 1, lvl: y.h, from: x.t + 14400000, sz: (x.l - y.h) / A4[g4] }); else if (x.h < y.l && y.l - x.h >= 0.5 * A4[g4]) gaps4.push({ d: -1, lvl: y.l, from: x.t + 14400000, sz: (y.l - x.h) / A4[g4] }); g4++; }
       for (let q = gaps4.length - 1; q >= 0; q--) { const g = gaps4[q];
         if (b.t - g.from > 60 * 86400000) { gaps4.splice(q, 1); continue; }
         if (!(g.d > 0 ? b.l <= g.lvl + 0.02 : b.h >= g.lvl - 0.02)) continue;
         gaps4.splice(q, 1);
+        // kísérlet (V.gapDca = min. résméret ATR-ben, V.gapDir: -1 csak short / 0 mindkét irány): nagy 4h gap zárása → DCA-s kör a Fő/Al1 számlán
+        if (V.gapDca && g.sz >= V.gapDca && (!V.gapDir || g.d === V.gapDir)) openRk(g.d, b, g.lvl + g.d * 0.02, null, V.gapX || 1, "Gapzárás DCA", `4h gap (${g.sz.toFixed(1)} ATR) zárva ${f3(g.lvl)}`, atr[i], MAKER, curLines);
+        if (!cfg.safeAcc) continue;
         const st1 = cfg.stAt ? cfg.stAt(b.t) : 0, pd1 = cfg.pdAt ? cfg.pdAt(b.t) : 0;
         if (halted || V.noSB || st1 !== g.d || pd1 !== g.d || liveSub(cfg.safeAcc, g.d) >= 1) continue;
         const e = g.lvl + g.d * 0.02, legs = obLegs(b.t, g.d, e), unit = safeUnit(legs, cfg.safeAcc); if (unit <= 0) continue;
@@ -605,7 +608,7 @@ export function simulateSB(bars, cfg) {
     if (asia && !wasAsia) for (const t of live()) if (t.state === "vár") { t.state = "lejárt"; t.closeT = b.t; wlog(t, `${side(t.dir)} törölve: Ázsia kezdődik`); }
     wasAsia = asia;
 
-    const lines = cfg.cfLines ? cfg.cfLines(b.t) : [];
+    const lines = cfg.cfLines ? cfg.cfLines(b.t) : []; curLines = lines;
 
     // élő kereskedések: belépő/DCA-k, TP, lejárat
     for (const t of live()) {
@@ -708,6 +711,16 @@ export function simulateSB(bars, cfg) {
         const p = posStop(t.avg, d); setTp(t, p, `időkorlát (${MAXAGE} nap): nullszaldó + díj`, b); t.noTp1 = true; t.tp1 = null; t.ageBE = true; wlog(t, `${side(d)} időkorlát: TP → ${f3(p)}`); }
       if (t.lastFill === b.t) continue;
       const hit = p => d > 0 ? b.h >= p + tk : b.l <= p - tk;
+      if (rkScope(t) && (V.rkBE != null || V.rkKX != null)) {
+        if (filled) t.rkBe = null;
+        if (V.rkBE != null) {
+          if (t.rkBe != null && b.t > t.rkBeT && (d > 0 ? b.l <= t.rkBe - tk : b.h >= t.rkBe + tk)) { const sub = t.sub; closePart(t, t.open, t.rkBe - d * 2 * tk, b, "pozitív stop (KDJ-kör)", TAKER_); if (V.rkRev && V.rkRevBE && kdjOpp(-d, b.t + 300000)) openRk(-d, b, b.c, sub, V.rkRev, "Reverse (KDJ-forduló)", "pozitív stop után, KDJ fordulón", t.atr, TAKER_, curLines); continue; }
+          if (t.rkBe == null && d * ((d > 0 ? b.h : b.l) - t.avg) >= V.rkBE * t.avg) { t.rkBe = posStop(t.avg, d) + d * (V.rkBEk || 0) * V.rkBE * t.avg; t.rkBeT = b.t; wlog(t, `${side(d)} pozitív stop → ${f3(t.rkBe)}`); }
+        }
+        if (V.rkKX != null && (b.t + 300000) % 900000 === 0 && d * (b.c - t.avg) >= Math.max(V.rkKX * t.avg, t.avg * (MAKER + TAKER_) * 2) && kdjOpp(d, b.t + 300000)) {
+          const sub = t.sub; closePart(t, t.open, b.c, b, "dinamikus TP: KDJ ellenjel nyereségben", TAKER_);
+          if (V.rkRev) openRk(-d, b, b.c, sub, V.rkRev, "Reverse (KDJ-forduló)", "a zárással egyszerre, KDJ ellenjelre", t.atr, TAKER_, curLines); continue; }
+      }
       if (BE != null) {
         if (t.be != null && b.t > t.beT && (d > 0 ? b.l <= t.be - tk : b.h >= t.be + tk)) { closePart(t, t.open, t.be - d * 2 * tk, b, "pozitív stop", TAKER_); continue; }
         if (t.be == null && d * ((d > 0 ? b.h : b.l) - t.avg) >= Math.max(BE * atr[i], FL(0.3, t.avg))) { t.be = posStop(t.avg, d); t.beT = b.t; wlog(t, `${side(d)} pozitív stop → ${f3(t.be)}`); }
@@ -724,6 +737,7 @@ export function simulateSB(bars, cfg) {
       if (t.state === "aktív" && d * (t.tp2.p - t.avg) > 0 && hit(t.tp2.p)) {
         closePart(t, t.open, t.tp2.p, b, t.tp1Hit ? "TP2" : "TP", MAKER);
         t.tpHit = t.tp1 ? [0, 1] : [0];
+        if (V.rkRev && V.rkRevTp && rkScope(t) && kdjOpp(d, b.t + 300000)) openRk(-d, b, b.c, t.sub, V.rkRev, "Reverse (KDJ-forduló)", "TP-nél, KDJ ellenjelre", t.atr, TAKER_, curLines);
       }
     }
 
@@ -925,6 +939,26 @@ export function simulateSB(bars, cfg) {
       fill(t, 0, b, MAKER);
     }
   }
+  // kísérlet (Zsófi, 2026-12-03): általános DCA-s kör nyitása (reverse / gapzárás) – ugyanaz a lábkiosztás és méretezés, mint az RSI-KDJ-nél
+  function openRk(dir, b, e, sub, frac, window, why, atrv, fee, lines) {
+    if (halted || V.noSB || sbDead) return null;
+    if (!sub) { for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < SLN) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } } }
+    else if (liveSub(sub, dir) >= SLN) return null;
+    if (!sub) return null;
+    const T = b.t + 300000, pool = [...(cfg.ob1dAt ? cfg.ob1dAt(T, dir) : []), ...(cfg.userLines ? cfg.userLines(T).map(x => x.p) : [])], legs = [{ p: e, why: "entry", units: U0 }];
+    for (let q = 1; q < 4; q++) { const prev = legs[q - 1].p, st = stepD(prev, 4), g = pool.filter(p => dir * (prev - p) >= st).sort((x, y) => dir * (y - x))[0];
+      legs.push({ p: g ?? prev - dir * st, why: g != null ? `DCA${q} (1d order blokk / rajzolt vonal, ≥ 4 $)` : DP ? `DCA${q} (${Math.round(DP * 1000) / 10} %)` : `DCA${q} (4 $)`, units: LU[q] }); }
+    const worst = legs[3].p - dir * stepD(legs[3].p, 4), wl = legs.reduce((x, l) => x + l.units * dir * (l.p - worst), 0), eq2 = sizeEq(sub, T);
+    const cap = 10 * eq2 / legs.reduce((x, l) => x + l.units * l.p, 0), uFull = Math.min((RISK ?? 0.25) * eq2 / wl * frac, cap), unit = Math.floor(Math.min(uFull, crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10;
+    if (!(unit > 0)) return null;
+    const t = { id: ++id, acc: "SB", sub, rk: true, dir, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window,
+      wkey: "rx" + b.t + dir + window, fvg: null, target: null, L: null, atr: atrv, fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true, why };
+    const x0 = rkTp(dir, e, lines || [], T); setTp(t, x0.p, x0.why, b);
+    trades.push(t); logs.push({ key: t.wkey, idx: -2, t: b.t, fvg: null, placed: {}, miss: {}, log: [`${window} ${side(dir)} → ${sub} (${why}), belépő ${f3(e)}, TP ${f3(t.tp.p)}`] });
+    fill(t, 0, b, fee ?? TAKER_); return t;
+  }
+  function kdjOpp(d, T) { const k = i15.get(Math.floor(T / 900000) * 900000 - 900000); if (k == null) return false; return d > 0 ? r15[k] > 70 && J15[k] > 85 : r15[k] < 30 && J15[k] < 15; }
+  function rkScope(t) { return t.rk && (!V.rkOnlyKdj || t.window === "RSI-KDJ + alakzat" || t.window === "Reverse (KDJ-forduló)"); }
   function rkStep(i, b, lines) {
     if ((b.t + 300000) % 900000 !== 0 || halted || V.noSB || sbDead) return;
     const T = b.t + 300000, k = i15.get(T - 900000); if (k == null || k < 30) return;
