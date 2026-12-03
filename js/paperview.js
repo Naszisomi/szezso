@@ -18,7 +18,7 @@ const usd = (x, sign = true) => !isFinite(x) ? "–" : `${sign && x >= 0 ? "+" :
 const cls = x => x >= 0 ? "up" : "dn";
 const OPEN = ["aktív", "részben", "védett"];
 let acc = "Összes", sub = "pos", mode = "all", view = "naplo";
-const KIND_OF = { ossz: "ossz", h18: "h18", h24: "h24" }, KIND_TXT = { ossz: "180 nap + élő", h18: "18 hónap + élő", h24: "2 év + élő", h18B: "18 hónap + élő (B)", h24B: "2 év + élő (B)", osszB: "180 nap + élő (B)" };
+const KIND_OF = { ossz: "ossz", h18: "h18", h24: "h24" }, KIND_TXT = { elo: "Élő, a teljes előzménnyel", eloB: "Élő (B)", ossz: "180 nap + élő", h18: "18 hónap + élő", h24: "2 év + élő", h18B: "18 hónap + élő (B)", h24B: "2 év + élő (B)", osszB: "180 nap + élő (B)" };
 
 let PL = null, RR = null, fundHooked = false;
 export function renderPaper(el, plans, key, rerender) {
@@ -26,17 +26,17 @@ export function renderPaper(el, plans, key, rerender) {
   if (!fundHooked && typeof document !== "undefined") { fundHooked = true; document.addEventListener("szezso:fund", () => { if (RR) RR(); }); }
   if (!globalThis.__abHooked && typeof document !== "undefined") { globalThis.__abHooked = true;
     document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-ab]"); if (b) { setPref("paper.abView", b.dataset.ab); if (RR) RR(); } });
-    document.addEventListener("change", e => { const i = e.target.closest && e.target.closest("[data-livestart]"); if (i && i.value) { const t = new Date(i.value).getTime(); if (isFinite(t)) { setPref("paper.liveStart", t); if (PL) { PL.sims.clear(); PL.simBc = null; } if (RR) RR(); } } }); }
+    document.addEventListener("change", e => { const i = e.target.closest && e.target.closest("[data-livestart]"); if (i && i.value) { const t = new Date(i.value).getTime(); if (isFinite(t)) { setPref("paper.liveStart", t); if (PL) { PL.sims.clear(); PL.simBc = null; if (PL.osszSims) { delete PL.osszSims.elo; delete PL.osszSims.eloB; } } if (RR) RR(); } } }); }
   const live = plans.sim(key), bal = plans.balances(), f = x => (+x).toFixed(3);
   if (!live) { el.innerHTML = `<p class="muted">Adatok betöltése…</p>`; return; }
   // összimuláció: az 55 napos visszamérés + az élő adat (külön számolva, a mostani szabályokkal)
   if (!KIND_OF[view] && view !== "naplo") view = "naplo";
-  const OS = !!KIND_OF[view], KIND = KIND_OF[view];
+  const ELO = view === "naplo" && RULES.v >= 4.66, OS = !!KIND_OF[view] || ELO, KIND = ELO ? "elo" : KIND_OF[view];
   let sim = live;
   if (OS) {
     sim = plans.simOssz(key, KIND);
     if (!sim) {
-      el.innerHTML = `<h2>Papírkereskedés – HYPE</h2>${viewTabs(view)}<p class="muted">Számolás (${KIND_TXT[KIND]})… ${KIND === "h24" ? "2–4 perc" : KIND === "h18" ? "1–2 perc" : "fél perc"}.</p>`;
+      el.innerHTML = `<h2>Papírkereskedés – HYPE</h2>${viewTabs(view)}<p class="muted">Számolás (${KIND_TXT[KIND]})… ${KIND === "h24" ? "2–4 perc" : KIND === "h18" ? "1–2 perc" : KIND === "elo" ? "fél–1 perc" : "fél perc"}.</p>`;
       bindViews(el, rerender);
       plans.prepOssz(key, KIND).then(() => rerender()).catch(e => { el.insertAdjacentHTML("beforeend", `<p class="dn">Hiba: ${String(e.message || e)}</p>`); });
       return;
@@ -105,11 +105,11 @@ export function renderPaper(el, plans, key, rerender) {
     o.push(`<div class="card" style="padding:6px 10px;margin:6px 0"><b>A / B párhuzamosan</b> <span class="muted">(${OS ? KIND_TXT[KIND] : "Élő"}; A = élesben, az új jelek fél mérettel · B = ugyanaz teljes mérettel)</span>` +
       `<table style="margin-top:4px"><tr><th></th><th>Realizált</th><th>Nyitott</th><th>Összesen</th><th>Lezárt kör</th><th>Nyitott kör</th></tr><tr>${row("A", a)}</tr><tr>${row("B", b)}</tr></table>` +
       `<div class="seg" style="margin-top:4px">Részletesen: <button data-ab="A" class="${AB === "B" ? "" : "on"}">A (élesben)</button><button data-ab="B" class="${AB === "B" ? "on" : ""}">B (kísérlet)</button>` +
-      (!OS ? ` · <span class="muted">Élő kezdete:</span> <input type="datetime-local" data-livestart value="${(() => { const t = new Date(+getPref("paper.liveStart", 1796304600000)), z = n => String(n).padStart(2, "0"); return `${t.getFullYear()}-${z(t.getMonth() + 1)}-${z(t.getDate())}T${z(t.getHours())}:${z(t.getMinutes())}`; })()}">` : "") + `</div></div>`);
+      (KIND === "elo" || !OS ? ` · <span class="muted">Élő kezdete:</span> <input type="datetime-local" data-livestart value="${(() => { const t = new Date(+getPref("paper.liveStart", 1796304600000)), z = n => String(n).padStart(2, "0"); return `${t.getFullYear()}-${z(t.getMonth() + 1)}-${z(t.getDate())}T${z(t.getHours())}:${z(t.getMinutes())}`; })()}">` : "") + `</div></div>`);
     if (AB === "B") o.push(`<p style="background:#E3F2FD;padding:6px 10px;border-radius:6px"><b>B változat (kísérlet)</b> – az alábbi számok, pozíciók és kereskedések a B szerint (az új jelek teljes mérettel); élesben az A fut.</p>`); }
   try { o.push(veszHtml()); } catch (e) { o.push(`<p class="muted">Vészjelző hiba: ${esc(String(e.message || e))}</p>`); }
   o.push(viewTabs(OS ? view : "naplo"));
-  o.push(`<p class="muted">Szabályverzió: v${RULES.v.toFixed(2)} (${RULES.date}). ${!OS ? `Élő: a mostani szabályokkal a kezdettől (${sim.days[0] ? fmtT.format(sim.days[0].T) : "–"}) teljesen újraszámolva, minden frissítéssel bővül.` : OS ? `${KIND_TXT[KIND]}: ${fmtT.format(sim.ossz.from)} – ${fmtT.format(sim.ossz.until)} a valódi gyertyákon (${KIND === "h24" ? "2025.05.30-ig Bitget spot, 2025.11.04-ig Binance futures, 2026.05.20-ig OKX spot, utána OKX X-Perp; a régi szakasz volumene becsült skálán" : KIND === "h18" ? "2025.11.04-ig Binance futures, 2026.05.20-ig OKX spot, utána OKX X-Perp" : "OKX X-Perp"}; a napi tervek úgy, ahogy a tablet elkészítette volna őket), utána az élő adat, a mostani szabályokkal végigjátszva, számlánkénti likvidációval. A számlák a beállított kezdőegyenlegről indulnak.${sim.ossz.synth ? ` Megjegyzés: ${esc(sim.ossz.synth)}.` : ""}` : ""}</p>`);
+  o.push(`<p class="muted">Szabályverzió: v${RULES.v.toFixed(2)} (${RULES.date}). ${KIND === "elo" ? `Élő: a tényleges papír-kezdéstől (${fmtT.format(+getPref("paper.liveStart", 1796304600000))}) a mostani szabályokkal, a teljes előzménnyel (a jelzők a kezdés előtti 200 napból melegszenek be, új kör csak a kezdéstől); minden frissítéssel bővül.` : !OS ? `Élő: a mostani szabályokkal a kezdettől (${sim.days[0] ? fmtT.format(sim.days[0].T) : "–"}) teljesen újraszámolva, minden frissítéssel bővül.` : OS ? `${KIND_TXT[KIND]}: ${fmtT.format(sim.ossz.from)} – ${fmtT.format(sim.ossz.until)} a valódi gyertyákon (${KIND === "h24" ? "2025.05.30-ig Bitget spot, 2025.11.04-ig Binance futures, 2026.05.20-ig OKX spot, utána OKX X-Perp; a régi szakasz volumene becsült skálán" : KIND === "h18" ? "2025.11.04-ig Binance futures, 2026.05.20-ig OKX spot, utána OKX X-Perp" : "OKX X-Perp"}; a napi tervek úgy, ahogy a tablet elkészítette volna őket), utána az élő adat, a mostani szabályokkal végigjátszva, számlánkénti likvidációval. A számlák a beállított kezdőegyenlegről indulnak.${sim.ossz.synth ? ` Megjegyzés: ${esc(sim.ossz.synth)}.` : ""}` : ""}</p>`);
   if (sim.sb) o.push(`<p class="muted">Tőzsde: ${VENUES[venue()].name} · funding ebben az időszakban: ${sim.sb.fundSum ? `${sim.sb.fundSum > 0 ? "fizetett" : "kapott"} ${Math.abs(sim.sb.fundSum).toLocaleString("hu-HU", { maximumFractionDigits: 0 })} $` : (PL && PL.fundMaps && PL.fundMaps[venue()] ? "0 $" : "a ráták töltődnek…")} (a nyereségben már benne).</p>`);
   if (haltOn) o.push(`<p style="background:#FFEBEE;color:#B71C1C;padding:6px 10px;border-radius:6px"><b>VÉSZFÉK:</b> a fiók saját tőkéje 20 %-nál többet esett – új belépő nincs, csak a meglévők kezelése.</p>`);
   // a rács és a silver bullet külön: így a rácsos kereskedés statisztikája tiszta marad

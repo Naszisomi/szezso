@@ -453,8 +453,9 @@ export class PlanManager {
     if (key === "HYPE") { await this.loadFund(); if (RULES.v >= 4.62) await this.loadCme(); }
     if (this.insts[key].short !== "HYPE") return null;
     // v4.55: „2 év + élő” (kind "h24") a data/h24-hype.json-ból (2024.12.18-tól); a 180 nap és a 18 hónap a h18-ból
-    const kB = /B$/.test(kind), kb = kind.replace(/B$/, "");
-    const FILE = kb === "h24" ? "data/h24-hype.json" : "data/h18-hype.json";
+    const kB = /B$/.test(kind), kb = kind.replace(/B$/, ""), ELO = kb === "elo", LS = +getPref("paper.liveStart", 1796304600000);
+    // „elo” (v4.66): az Élő nézet ugyanazzal a hosszú előzménnyel számol, mint a 2 éves (a kezdés előtti 200 nap a jelzők bemelegítése, új kör csak a kezdéstől)
+    const FILE = kb === "h24" || ELO ? "data/h24-hype.json" : "data/h18-hype.json";
     this.osszBases = this.osszBases || {};
     if (!this.osszBases[FILE]) {
       const r = await fetch(FILE, { cache: "no-cache" });
@@ -472,9 +473,9 @@ export class PlanManager {
     if (c && c.lastLive === lastLive) return c.sim;
     const m = (a, b) => this.merge(a, b || []);
     // 180 nap: ugyanabból az adatból, csak az utolsó 180 nap tervei (a jelzők a teljes előzményből számolnak)
-    const from = kb === "h18" || kb === "h24" ? (B.from ?? Math.min(...Object.values(B.days).map(x => x.T))) : B.until - 180 * DAY, bd = Object.fromEntries(Object.entries(B.days).filter(([, x]) => x.T >= from));
+    const from = ELO ? LS - 200 * DAY : kb === "h18" || kb === "h24" ? (B.from ?? Math.min(...Object.values(B.days).map(x => x.T))) : B.until - 180 * DAY, bd = Object.fromEntries(Object.entries(B.days).filter(([, x]) => x.T >= from));
     const src = { d: { bars5: m(B.bars5, d.bars5), bars15: m(B.bars15, d.bars15), bars: m(B.bars, d.bars), bars4: m(B.bars4, d.bars4), daily: m(B.daily, d.daily) },
-      st: { days: { ...bd, ...st.days } }, v: kB ? { ...REAL_V, sigX: 1 } : REAL_V };
+      st: { days: { ...bd, ...st.days } }, v: kB ? { ...REAL_V, sigX: 1 } : REAL_V, startT: ELO ? LS : 0 };
     await new Promise(r => setTimeout(r, 30));                     // a „számolás…” felirat kirajzolódhasson
     const sim = this.runSim(key, src);
     if (sim) { sim.ossz = { from, until: B.until, synth: kb === "h18" || kb === "h24" ? B.synth : null, kind }; sim.balUsed = null; }
