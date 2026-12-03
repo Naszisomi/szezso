@@ -36,6 +36,7 @@ import { allPatterns } from "./engine/patterns.js";
 import { mostTouched } from "./engine/struct2.js";
 import { volumeProfile } from "./engine/vp.js";
 import { liquidityPools } from "./engine/liqmap.js";
+import { volumaticOB } from "./engine/vob.js";
 import { revOk, revOk1, contOk } from "./engine/patcel.js";
 
 const V0 = {};
@@ -346,6 +347,23 @@ export function simulateSB(bars, cfg) {
       const nd = -o.d, tp = o.ext + nd * (V.d1Ret ?? 0.382) * Math.abs(o.ext - o.ent);
       const t = openRk(nd, b, b.c, null, V.d1X ?? 1, `1D mintacél-forduló ${nd < 0 ? "short" : "long"}`, o.why, x.atr, TAKER_, curLines);
       if (t) { t.d1 = true; t.d1tgt = o.tgt; } if (t && nd * (tp - b.c) > 0) setTp(t, tp, `a mozgás ${V.d1Ret ?? 0.382}-es visszahúzása`, b); }
+  }
+  // kísérlet (V.vob = "w" | "wd"; Zsófi, 2026-12-03): a Volumatic order blokkok (1W, "wd": 1W + 1D) jelként – az érvényes blokk POC-jának
+  // első érintésekor 24 órán belül az első 15m fordulógyertyára (kanóc / elnyelés) a blokk irányába DCA-s kör (bika blokk → long,
+  // medve → short; V.vobGuard: shortnál az EMA20-őr). V.vobDca: az érvényes blokkok POC-jai DCA-jelöltek is (a DCA-láb oda kerülhet).
+  const VOBS = [], vobPend = [];
+  if (V.vob || V.vobDca) { const D = agg(86400000).map(x => ({ ...x, done: true }));
+    for (const [W, nm] of [[7 * 86400000, "1W"], [86400000, "1D"]]) { if (nm === "1D" && (V.vob || "w") === "w" && V.vobDca !== "wd") continue; for (const o of volumaticOB(D, W)) VOBS.push({ ...o, tf: nm, used: false }); } }
+  const vobAlive = (T, d) => VOBS.filter(o => o.known <= T && (o.dead == null || o.dead > T) && (d == null || o.bull === (d > 0)));
+  function vobStep(i, b) { const T = b.t + 300000;
+    if (V.vob) for (const o of VOBS) { if (o.used || o.known > T || (o.dead != null && o.dead <= T)) continue; if (o.bull ? b.l <= o.poc : b.h >= o.poc) { o.used = true; vobPend.push({ o, until: T + 86400000 }); } }
+    if (T % 900000 !== 0 || !vobPend.length) return; const k = i15.get(T - 900000); if (k == null || k < 1) return; const x = b15[k], p = b15[k - 1];
+    for (let q = vobPend.length - 1; q >= 0; q--) { const { o, until } = vobPend[q]; if (T > until) { vobPend.splice(q, 1); continue; } const d = o.bull ? 1 : -1;
+      const rng = x.h - x.l; if (!(rng > 0)) continue; const top = Math.max(x.o, x.c), bot = Math.min(x.o, x.c);
+      const rev = d > 0 ? ((bot - x.l) / rng >= 0.5 && x.c > (x.h + x.l) / 2) || (x.c > x.o && p.c < p.o && x.c >= p.o && x.o <= p.c) : ((x.h - top) / rng >= 0.5 && x.c < (x.h + x.l) / 2) || (x.c < x.o && p.c > p.o && x.c <= p.o && x.o >= p.c);
+      if (!rev || halted || V.noSB || sbDead) continue; vobPend.splice(q, 1);
+      if (d < 0 && V.vobGuard && cfg.dailyAt) { const z = cfg.dailyAt(T); if (z && z.c > z.e20) continue; }
+      openRk(d, b, b.c, null, 1, `Volumatic OB ${o.tf} ${d > 0 ? "long" : "short"}`, `${o.tf} ${o.bull ? "bika" : "medve"} blokk ${f3(o.bot)}–${f3(o.top)}, POC ${f3(o.poc)} érintve, fordulógyertya`, atr[i], TAKER_, curLines); }
   }
   function xStep(i, b) { const L = XEV.get(b.t + 300000); if (!L || halted || V.noSB || sbDead) return;
     for (const o of L) { const t = openRk(o.d, b, b.c, null, 1, o.k === "cup" ? `Csésze ${/perem/.test(o.why) ? "perem" : "fül"} ${o.d > 0 ? "long" : "short"}` : "Rés-érintés DCA", o.why, o.a, TAKER_, curLines);
@@ -890,6 +908,7 @@ export function simulateSB(bars, cfg) {
     if (RK && S4) rkStep(i, b, lines);
     if ((V.cup || V.gapR) && S4) xStep(i, b);
     if (V.cupGap && S4) cgStep(i, b);
+    if (V.vob && S4) vobStep(i, b);
     if (V.cupGap && S4 && (V.cupAE || V.cupBO)) cgScenStep(i, b);
     if (V.d1Tgt && IDO && S4) d1Step(i, b);
     if (V.patRev && S4) ptStep(i, b, lines);
@@ -1106,7 +1125,7 @@ export function simulateSB(bars, cfg) {
     if (!sub) { for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < SLN) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } } }
     else if (liveSub(sub, dir) >= SLN) return null;
     if (!sub) return null;
-    const T = b.t + 300000, pool = [...(cfg.ob1dAt ? cfg.ob1dAt(T, dir) : []), ...(cfg.userLines ? cfg.userLines(T).map(x => x.p) : [])], legs = [{ p: e, why: "entry", units: U0 }];
+    const T = b.t + 300000, pool = [...(cfg.ob1dAt ? cfg.ob1dAt(T, dir) : []), ...(cfg.userLines ? cfg.userLines(T).map(x => x.p) : []), ...(V.vobDca ? vobAlive(T, dir).map(o => o.poc) : [])], legs = [{ p: e, why: "entry", units: U0 }];
     for (let q = 1; q < 4; q++) { const prev = legs[q - 1].p, st = stepD(prev, 4), g = pool.filter(p => dir * (prev - p) >= st).sort((x, y) => dir * (y - x))[0];
       legs.push({ p: g ?? prev - dir * st, why: g != null ? `DCA${q} (1d order blokk / rajzolt vonal, ≥ 4 $)` : DP ? `DCA${q} (${Math.round(DP * 1000) / 10} %)` : `DCA${q} (4 $)`, units: LU[q] }); }
     const worst = legs[3].p - dir * stepD(legs[3].p, 4), wl = legs.reduce((x, l) => x + l.units * dir * (l.p - worst), 0), eq2 = sizeEq(sub, T);
@@ -1160,7 +1179,7 @@ export function simulateSB(bars, cfg) {
       if (V.dirOnly && dir !== V.dirOnly) return;
       let sub = null; for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < SLN) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } }
       if (!sub) continue;
-      const e = b15[k].c, pool = [...(cfg.ob1dAt ? cfg.ob1dAt(T, dir) : []), ...(cfg.userLines ? cfg.userLines(T).map(x => x.p) : [])], legs = [{ p: e, why: "entry (piaci, a 15m záráskor)", units: U0 }];
+      const e = b15[k].c, pool = [...(cfg.ob1dAt ? cfg.ob1dAt(T, dir) : []), ...(cfg.userLines ? cfg.userLines(T).map(x => x.p) : []), ...(V.vobDca ? vobAlive(T, dir).map(o => o.poc) : [])], legs = [{ p: e, why: "entry (piaci, a 15m záráskor)", units: U0 }];
       for (let q = 1; q < 4; q++) { const prev = legs[q - 1].p, st = stepD(prev, 4), g = pool.filter(p => dir * (prev - p) >= st).sort((x, y) => dir * (y - x))[0];
         legs.push({ p: g ?? prev - dir * st, why: g != null ? `DCA${q} (1d order blokk / rajzolt vonal, ≥ 4 $)` : DP ? `DCA${q} (${Math.round(DP * 1000) / 10} %)` : `DCA${q} (4 $)`, units: LU[q] }); }
       const worst = legs[3].p - dir * stepD(legs[3].p, 4), wl = legs.reduce((x, l) => x + l.units * dir * (l.p - worst), 0);

@@ -18,7 +18,7 @@ export function volumaticOB(daily, W) {
     const mk = (bull, top, bot) => { const src = [...b2.src, ...b1.src, ...b0.src], bin = Math.max(0.01, top * 0.001), prof = new Map(); let dl = 0, vol = 0;
       for (const x of src) { const tp = (x.h + x.l + x.c) / 3; if (tp < bot || tp > top) continue; const v = x.v || 0, key = Math.round(tp / bin); prof.set(key, (prof.get(key) || 0) + v); vol += v; dl += x.c >= x.o ? v : -v; }
       let pk = null, pv = -1; for (const [kk, v] of prof) if (v > pv) { pv = v; pk = kk; }
-      blocks.push({ bull, top, bot, poc: pk != null ? pk * bin : (top + bot) / 2, delta: vol ? dl / vol : 0, vol, from: b2.t, k, dead: null }); };
+      blocks.push({ bull, top, bot, poc: pk != null ? pk * bin : (top + bot) / 2, delta: vol ? dl / vol : 0, vol, from: b2.t, known: b0.t + W, k, dead: null }); };
     if (b2.h < b0.l && b2.h < b1.h && b2.l < b0.l && (b0.l - b2.h) / b0.l > 0.005) mk(true, b2.h, b2.h - b0.atr);
     if (b2.l > b0.h && b2.l > b1.l && b2.h > b0.h && (b2.l - b0.h) / b2.l > 0.005) mk(false, b2.l + b0.atr, b2.l);
   }
