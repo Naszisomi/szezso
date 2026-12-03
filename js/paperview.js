@@ -43,7 +43,7 @@ export function renderPaper(el, plans, key, rerender) {
     }
   }
   // A / B: a teljes kijelzés a B változat szerint is megnézhető (Zsófi, 2026-12-03 – „a b legyen lebontva”)
-  const AB = getPref("paper.abView", "A"), simA = sim;
+  const AB = getPref("paper.abView", "B"), simA = sim;
   if (AB === "B") { const sb2 = OS ? plans.simOssz(key, KIND + "B") : plans.simB(key);
     if (sb2) sim = sb2;
     else if (OS) { el.innerHTML = `<h2>Papírkereskedés – HYPE (B változat)</h2>${viewTabs(view)}<p class="muted">A B változat számolása (${KIND_TXT[KIND]})… 2–4 perc. <button data-ab="A">Vissza az A-ra</button></p>`; bindViews(el, rerender);
