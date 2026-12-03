@@ -56,7 +56,7 @@ export const WIN_V = { noGrid: 1, noSB: 1, noRSI: 1, extTrend: 20, extExR: 80, e
 export const REAL_V = { gridLiq: 1, sbLiq: 1, extLiq: 1 };
 export const WIN_BAL = { Fő: 0, Al1: 0, Al2: 0, Al3: 0, Al4: 0, SB: 102000 };
 export const RULES = { v: 4.58, date: "2026-12-03", reset: 27,
-  note: "végleges felosztás: 6 OKX-számla, 17 000 $ mindegyik – Fő, Al1–Al4 rács (cross + izo kör, 3 DCA), Al5 = SB (silver bullet + extrém izo); a napló ezzel újraszámolva",
+  note: "felosztás (v4.55-től): Fő és Al1 51 000–51 000 $ – SB-rács, RSI-KDJ-csoport, gapzárás és reverse körök; SB és Al2–Al4 0 $. A részleteket a változásnapló sorolja fel",
   changes: [
     { v: 1, note: "napló-indító: rács + SB (London/TNY/NY AM/NY PM), szűrők, C2, vészfék 20 %, tick-átütés, csúszás" },
     { v: 1.1, note: "javítás: TP1 a legközelebbi vastag egyezésvonalon (mai terv), pozitív SL 1 $ nyereségtől (nem swing)" },
