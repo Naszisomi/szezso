@@ -45,7 +45,7 @@ function chainCovers(ch, g) {
   return false;
 }
 
-export function computeGaps(bars, barSec, atrArr, cfg = GAP_DEFAULTS) {
+export function computeGaps(bars, barSec, atrArr, cfg = GAP_DEFAULTS, ev = null) {   // ev: opcionális eseménylista (első érintés / feloldás) – a szimulációhoz
   const gaps = [];
   let up = [], dn = [];
   for (let i = 1; i < bars.length; i++) {
@@ -59,8 +59,8 @@ export function computeGaps(bars, barSec, atrArr, cfg = GAP_DEFAULTS) {
     for (let k = gaps.length - 1; k >= 0; k--) {
       const g = gaps[k];
       if (g.closed || i <= g.i) continue;
-      if (chainCovers(g.bull ? up : dn, g)) { g.closed = true; g.end = i; gaps.splice(k, 1); continue; }
-      if (!g.wicked && (g.bull ? b.l <= g.top : b.h >= g.bot)) g.wicked = true;
+      if (chainCovers(g.bull ? up : dn, g)) { g.closed = true; g.end = i; gaps.splice(k, 1); if (ev) ev.push({ k: "close", i, g }); continue; }
+      if (!g.wicked && (g.bull ? b.l <= g.top : b.h >= g.bot)) { g.wicked = true; if (ev) ev.push({ k: "wick", i, g }); }
     }
     // 2) új rés (a Hyperliquid → OKX illesztésnél nem: ott a két piac árkülönbsége nem valódi rés)
     const p = bars[i - 1];

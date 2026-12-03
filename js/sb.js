@@ -31,6 +31,7 @@ import { unitFor } from "./grid.js";
 import { makeFilter, to15 } from "./filters.js";
 import { rsi, kdj } from "./engine/osc.js";
 import { patterns2 } from "./engine/patterns2.js";
+import { computeGaps, GAP_DEFAULTS, atr as atrG } from "./engine/gaps.js";
 import { allPatterns } from "./engine/patterns.js";
 import { mostTouched } from "./engine/struct2.js";
 import { volumeProfile } from "./engine/vp.js";
@@ -251,6 +252,23 @@ export function simulateSB(bars, cfg) {
     if (V.patEnt !== "uj") { const seen = new Set(); for (let i = 300; i < H.length; i++) { const r = allPatterns(H.slice(i - 299, i + 1)); for (const p of r.chart || []) { if (!OLD.includes(p.name) || p.dir !== 1 || p.target == null) continue;
       const key = p.name + "|" + Math.round((p.neck ?? p.target) / (0.5 * A[i])); if (seen.has(key)) continue; seen.add(key); PE.push({ T: H[i].t + 3600000, d: 1, tgt: p.target - 0.1 * A[i], a: A[i], c: H[i].c, why: "1h (régi) " + p.name }); } } }
     for (const o of PE) { const L = PEi.get(o.T) || []; L.push(o); PEi.set(o.T, L); } }
+  // kísérlet (Zsófi, 2026-12-03): V.cup = "rim" | "handle" | "both" – csésze-fül 1h/4h: a jobb peremen ellenirányú kör (a fül visszahúzása),
+  // a fül alján (Fib 0,382/0,5/0,618) a csésze irányába; V.gapR = min. méret ATR-ben – a Rések réteg (gyertyatest-szakadás) 1h/4h
+  // réseinek első érintése: a rés felől ellenirányú DCA-kör (fölötte levő piros rés → short, alatta levő zöld rés → long)
+  const agg = ms => { const m = []; for (const x of bars) { const k = x.t - x.t % ms, g = m[m.length - 1]; if (!g || g.t !== k) m.push({ t: k, o: x.o, h: x.h, l: x.l, c: x.c, v: x.v || 0, done: true }); else { g.h = Math.max(g.h, x.h); g.l = Math.min(g.l, x.l); g.c = x.c; g.v += x.v || 0; } } m.pop(); return m; };
+  const XEV = new Map(); const xev = (T, o) => { const L = XEV.get(T) || []; L.push(o); XEV.set(T, L); };
+  if (V.cup || V.gapR) for (const [tf, ms] of [["1h", 3600000], ["4h", 14400000]]) {
+    const B = agg(ms); if (B.length < 60) continue; const AA = atrG(B);
+    if (V.cup) for (const x of patterns2(B, ms / 1000, Infinity, { rim: V.cup !== "handle" }).sig) {
+      const rim = /perem/.test(x.name), hnd = /fül (alja|teteje)/.test(x.name); if (!/csésze/.test(x.name) || !(rim && V.cup !== "handle" || hnd && V.cup !== "rim")) continue;
+      xev(x.t + ms, { k: "cup", d: x.dir, tgt: x.target, a: AA[x.i] || 0, why: `${tf} ${x.name}` }); }
+    if (V.gapR) { const ev = []; computeGaps(B, ms / 1000, AA, { ...GAP_DEFAULTS, max: 1e9 }, ev);
+      for (const e of ev) { const g = e.g, a = AA[g.i]; if (e.k !== "wick" || !(a > 0) || (g.top - g.bot) < V.gapR * a || B[e.i].t - B[g.i].t > 60 * 86400000) continue;
+        xev(B[e.i].t + ms, { k: "res", d: g.bull ? 1 : -1, lvl: g.bull ? g.top : g.bot, a, why: `${tf} ${g.bull ? "zöld" : "piros"} rés (${((g.top - g.bot) / a).toFixed(1)} ATR) első érintése` }); } }
+  }
+  function xStep(i, b) { const L = XEV.get(b.t + 300000); if (!L || halted || V.noSB || sbDead) return;
+    for (const o of L) { const t = openRk(o.d, b, b.c, null, 1, o.k === "cup" ? `Csésze ${/perem/.test(o.why) ? "perem" : "fül"} ${o.d > 0 ? "long" : "short"}` : "Rés-érintés DCA", o.why, o.a, TAKER_, curLines);
+      if (t && o.k === "cup" && o.d * (o.tgt - b.c) >= 0.5 * o.a) setTp(t, o.tgt, `mintacél (${o.why})`, b); } }
   function peStep(i, b) { const T = b.t + 300000, L = PEi.get(T); if (!L || halted || V.noSB || sbDead) return;
     for (const o of L) { const dir = o.d; let sub = null; for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < SLN) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } }
       if (!sub) continue; const e = b.c, legs = [{ p: e, why: `minta-belépő (${o.why})`, units: U0 }];
@@ -554,11 +572,12 @@ export function simulateSB(bars, cfg) {
     if (GPD) { const k0 = b.t - b.t % 86400000; if (!gpToday || gpToday.t !== k0) gpToday = { t: k0, h: b.h, l: b.l }; else { gpToday.h = Math.max(gpToday.h, b.h); gpToday.l = Math.min(gpToday.l, b.l); } }
     if (S4 && (cfg.safeAcc || V.gapDca) && B4.length) {
       while (g4 < B4.length && B4[g4].t + 14400000 <= b.t) { const x = B4[g4], y = B4[g4 - 2];
+        if (globalThis.__dbg && (x.l > y.h || x.h < y.l)) globalThis.__dbg.push({ t: x.t, k: "gap4", up: x.l > y.h, size: +((x.l > y.h ? x.l - y.h : y.l - x.h) / A4[g4]).toFixed(2), lo: x.l > y.h ? y.h : x.h, hi: x.l > y.h ? x.l : y.l });
         if (x.l > y.h && x.l - y.h >= 0.5 * A4[g4]) gaps4.push({ d: 1, lvl: y.h, from: x.t + 14400000, sz: (x.l - y.h) / A4[g4] }); else if (x.h < y.l && y.l - x.h >= 0.5 * A4[g4]) gaps4.push({ d: -1, lvl: y.l, from: x.t + 14400000, sz: (y.l - x.h) / A4[g4] }); g4++; }
       for (let q = gaps4.length - 1; q >= 0; q--) { const g = gaps4[q];
         if (b.t - g.from > 60 * 86400000) { gaps4.splice(q, 1); continue; }
         if (!(g.d > 0 ? b.l <= g.lvl + 0.02 : b.h >= g.lvl - 0.02)) continue;
-        gaps4.splice(q, 1);
+        gaps4.splice(q, 1); if (globalThis.__dbg) globalThis.__dbg.push({ t: b.t, k: "gap", dir: g.d, lvl: g.lvl, sz: +g.sz.toFixed(2), from: g.from });
         // kísérlet (V.gapDca = min. résméret ATR-ben, V.gapDir: -1 csak short / 0 mindkét irány): nagy 4h gap zárása → DCA-s kör a Fő/Al1 számlán
         if (V.gapDca && g.sz >= V.gapDca && (!V.gapDir || g.d === V.gapDir)) openRk(g.d, b, g.lvl + g.d * 0.02, null, V.gapX || 1, "Gapzárás DCA", `4h gap (${g.sz.toFixed(1)} ATR) zárva ${f3(g.lvl)}`, atr[i], MAKER, curLines);
         if (!cfg.safeAcc) continue;
@@ -615,6 +634,7 @@ export function simulateSB(bars, cfg) {
       const d = t.dir;
       if (t.hg) continue;
       if (t.ido) { idoManage(t, b); continue; }
+      if (t.limExp && t.state === "vár" && b.t > t.limExp) { t.state = "lejárt"; t.closeT = b.t; continue; }
       if (t.pt && t.hs != null && t.state === "aktív" && t.lastFill !== b.t && (d > 0 ? b.l <= t.hs : b.h >= t.hs)) { closePart(t, t.open, t.hs - d * 2 * tk, b, "stop (1 ATR)", TAKER_); continue; }
       if (t.rec) {
         if (t.filled < 2 && b.l <= t.legs[1].p - tk) { fill(t, 1, b); recTp(t, b); }
@@ -711,15 +731,39 @@ export function simulateSB(bars, cfg) {
         const p = posStop(t.avg, d); setTp(t, p, `időkorlát (${MAXAGE} nap): nullszaldó + díj`, b); t.noTp1 = true; t.tp1 = null; t.ageBE = true; wlog(t, `${side(d)} időkorlát: TP → ${f3(p)}`); }
       if (t.lastFill === b.t) continue;
       const hit = p => d > 0 ? b.h >= p + tk : b.l <= p - tk;
+      if (t.rk) { t.xLo = Math.min(t.xLo ?? Infinity, b.l); t.xHi = Math.max(t.xHi ?? -Infinity, b.h); if (t.mfeF !== t.lastFill) { t.mfe = 0; t.mfeF = t.lastFill; } t.mfe = Math.max(t.mfe || 0, d * ((d > 0 ? b.h : b.l) - t.avg)); }
+      if (t.ptp) {
+        if (t.ptpDone && t.be2F !== undefined && t.be2F !== t.lastFill) t.be2 = null;
+        if (!t.ptpDone && hit(t.ptp.p)) { closePart(t, t.open * t.ptp.share, t.ptp.p, b, "részleges TP a likviditásnál", MAKER); t.ptpDone = true; t.be2 = posStop(t.avg, d); t.be2T = b.t; t.be2F = t.lastFill; if (t.state !== "aktív") continue; }
+        else if (t.be2 != null && b.t > t.be2T && (d > 0 ? b.l <= t.be2 - tk : b.h >= t.be2 + tk)) { closePart(t, t.open, t.be2 - d * 2 * tk, b, "pozitív stop (részleges TP után)", TAKER_); continue; }
+      }
+      // kísérlet (V.bnc = min. nyereség az átlagártól, pl. 0.01; Zsófi, 2026-12-03 – „mint egy dallamra táncolni”): a KDJ-csoport köre
+      // a felpattanás tetején zár, ha a lezárt 15m gyertya fordulót mutat (hosszú kanóc a mi irányunkban + a test a gyertya túlsó felében,
+      // vagy elnyelő gyertya), és – V.bncJ – a 15m J túlvett (long: > V.bncJ, short: < 100 − V.bncJ); V.bnc5: az 5m gyertya is fordul
+      // (az előző 5m alja / csúcsa alatt / fölött zár); V.bncVol: a fordulógyertya volumene ≥ a 20 gyertyás átlag × V.bncVol.
+      // V.bncRev: a zárással egyszerre ellenirányú kör (méret-arány); V.revPart: annak részleges TP-je a likviditásnál
+      if (V.bnc && rkScope(t) && t.state === "aktív" && (b.t + 300000) % 900000 === 0 && t.mfe >= V.bnc * t.avg) {
+        const k = i15.get(b.t + 300000 - 900000), x = k != null ? b15[k] : null, p = k ? b15[k - 1] : null;
+        if (x && p && x.h > x.l) { const rng = x.h - x.l, top = Math.max(x.o, x.c), bot = Math.min(x.o, x.c);
+          const wick = d > 0 ? (x.h - top) / rng >= 0.5 && x.c < (x.h + x.l) / 2 : (bot - x.l) / rng >= 0.5 && x.c > (x.h + x.l) / 2;
+          const eng = d > 0 ? x.c < x.o && p.c > p.o && x.c <= p.o && x.o >= p.c : x.c > x.o && p.c < p.o && x.c >= p.o && x.o <= p.c;
+          const jOk = !V.bncJ || (d > 0 ? J15[k] > V.bncJ : J15[k] < 100 - V.bncJ);
+          const p5 = bars[i - 1], f5 = !V.bnc5 || (d > 0 ? b.c < p5.l : b.c > p5.h);
+          let vOk = true; if (V.bncVol) { let sv = 0; for (let q = Math.max(0, k - 20); q < k; q++) sv += b15[q].v || 0; vOk = (x.v || 0) >= V.bncVol * sv / Math.max(1, Math.min(20, k)); }
+          if ((wick || eng) && jOk && f5 && vOk && d * (b.c - t.avg) >= t.avg * (MAKER + TAKER_) * 2) {
+            closePart(t, t.open, b.c, b, `felpattanás teteje: ${eng ? "elnyelő" : "kanócos"} 15m fordulógyertya`, TAKER_);
+            if (V.bncRev) revOpen(t, b, V.bncRev, "Reverse (felpattanás)", `fordulógyertya a felpattanás tetején${V.bncJ ? `, 15m J ${Math.round(J15[k])}` : ""}`);
+            continue; } }
+      }
       if (rkScope(t) && (V.rkBE != null || V.rkKX != null)) {
         if (filled) t.rkBe = null;
         if (V.rkBE != null) {
-          if (t.rkBe != null && b.t > t.rkBeT && (d > 0 ? b.l <= t.rkBe - tk : b.h >= t.rkBe + tk)) { const sub = t.sub; closePart(t, t.open, t.rkBe - d * 2 * tk, b, "pozitív stop (KDJ-kör)", TAKER_); if (V.rkRev && V.rkRevBE && kdjOpp(-d, b.t + 300000)) openRk(-d, b, b.c, sub, V.rkRev, "Reverse (KDJ-forduló)", "pozitív stop után, KDJ fordulón", t.atr, TAKER_, curLines); continue; }
+          if (t.rkBe != null && b.t > t.rkBeT && (d > 0 ? b.l <= t.rkBe - tk : b.h >= t.rkBe + tk)) { const sub = t.sub; closePart(t, t.open, t.rkBe - d * 2 * tk, b, "pozitív stop (KDJ-kör)", TAKER_); if (V.rkRev && V.rkRevBE && kdjOpp(-d, b.t + 300000)) revOpen(t, b, V.rkRev, "Reverse (KDJ-forduló)", "pozitív stop után, KDJ fordulón"); continue; }
           if (t.rkBe == null && d * ((d > 0 ? b.h : b.l) - t.avg) >= V.rkBE * t.avg) { t.rkBe = posStop(t.avg, d) + d * (V.rkBEk || 0) * V.rkBE * t.avg; t.rkBeT = b.t; wlog(t, `${side(d)} pozitív stop → ${f3(t.rkBe)}`); }
         }
         if (V.rkKX != null && (b.t + 300000) % 900000 === 0 && d * (b.c - t.avg) >= Math.max(V.rkKX * t.avg, t.avg * (MAKER + TAKER_) * 2) && kdjOpp(d, b.t + 300000)) {
           const sub = t.sub; closePart(t, t.open, b.c, b, "dinamikus TP: KDJ ellenjel nyereségben", TAKER_);
-          if (V.rkRev) openRk(-d, b, b.c, sub, V.rkRev, "Reverse (KDJ-forduló)", "a zárással egyszerre, KDJ ellenjelre", t.atr, TAKER_, curLines); continue; }
+          if (V.rkRev) revOpen(t, b, V.rkRev, "Reverse (KDJ-forduló)", "a zárással egyszerre, KDJ ellenjelre"); continue; }
       }
       if (BE != null) {
         if (t.be != null && b.t > t.beT && (d > 0 ? b.l <= t.be - tk : b.h >= t.be + tk)) { closePart(t, t.open, t.be - d * 2 * tk, b, "pozitív stop", TAKER_); continue; }
@@ -737,7 +781,7 @@ export function simulateSB(bars, cfg) {
       if (t.state === "aktív" && d * (t.tp2.p - t.avg) > 0 && hit(t.tp2.p)) {
         closePart(t, t.open, t.tp2.p, b, t.tp1Hit ? "TP2" : "TP", MAKER);
         t.tpHit = t.tp1 ? [0, 1] : [0];
-        if (V.rkRev && V.rkRevTp && rkScope(t) && kdjOpp(d, b.t + 300000)) openRk(-d, b, b.c, t.sub, V.rkRev, "Reverse (KDJ-forduló)", "TP-nél, KDJ ellenjelre", t.atr, TAKER_, curLines);
+        if (V.rkRev && V.rkRevTp && rkScope(t) && kdjOpp(d, b.t + 300000)) revOpen(t, b, V.rkRev, "Reverse (KDJ-forduló)", "TP-nél, KDJ ellenjelre");
       }
     }
 
@@ -757,6 +801,7 @@ export function simulateSB(bars, cfg) {
     if (V.winTp || V.extWinTp || V.rsiWinTp) { const a = curWinTp(1), z = curWinTp(-1); if (a || z) winTp.push([b.t, a ? a.p : null, z ? z.p : null]); }
     extStep(i, b, lines);
     if (RK && S4) rkStep(i, b, lines);
+    if ((V.cup || V.gapR) && S4) xStep(i, b);
     if (V.patRev && S4) ptStep(i, b, lines);
     if (IDO && S4) idoStep(i, b);
     if (BNC && IDO && S4) bounceStep(i, b);
@@ -899,14 +944,19 @@ export function simulateSB(bars, cfg) {
     if (!((h24 - x.c) / h24 >= 0.12 || (h48 - x.c) / h48 >= 0.15)) return;
     if (IDOM === "dca") {      // a jel DCA-s körként (RSI-KDJ-szerű méretezés, v4.53 létra + zuhanásőr) az SB-rács számlákon
       const dir = 1; let sub = null; for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < SLN + (V.bigSlot ? 1 : 0)) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } }
-      if (!sub) return; const e = b.c, legs = [{ p: e, why: "gyors esés long (piaci)", units: U0 }];
+      if (!sub) return; let e = b.c, lim = false;
+      // kísérlet (V.ido2Lim; Zsófi, 2026-12-03): ha 24 órán belül már volt gyors esés long, az újabb nem piaci áron, hanem limittel
+      // a likviditásra (a 48 órás alj fölé 0,1 %-kal) kerül, 24 óráig él
+      if (V.ido2Lim && trades.some(t => t.idoD && T - t.from < 86400000)) { if (trades.some(t => t.idoD && t.state === "vár")) return;
+        let lo = Infinity; for (let q = k - 47; q <= k; q++) lo = Math.min(lo, IH[q].l); if (lo < b.c * 0.997) { e = lo * 1.001; lim = true; } }
+      const legs = [{ p: e, why: lim ? "gyors esés long (limit a likviditáson)" : "gyors esés long (piaci)", units: U0 }];
       for (let q = 1; q < 4; q++) { const prev = legs[q - 1].p, st = stepD(prev, 4); legs.push({ p: prev - dir * st, why: `DCA${q}`, units: LU[q] }); }
       const worst = legs[3].p - dir * stepD(legs[3].p, 4), wl = legs.reduce((y, l) => y + l.units * dir * (l.p - worst), 0), eq2 = sizeEq(sub, T);
       const cap = 10 * eq2 / legs.reduce((y, l) => y + l.units * l.p, 0), uFull = Math.min((RISK ?? 0.25) * eq2 / wl, cap), unit = Math.floor(Math.min(uFull, crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10;
       if (!(unit > 0) || unit < MINF * uFull) return;
       const t = { id: ++id, acc: "SB", sub, rk: true, idoD: true, dir, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: "Gyors esés long (DCA)",
         wkey: "idod" + T, fvg: null, target: null, L: null, atr: x.atr, fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true };
-      setTp(t, e * (1 + IDOTP), `gyors esés: +${Math.round(IDOTP * 100)} %`, b); trades.push(t); fill(t, 0, b, TAKER_); idoSt.n++; return;
+      setTp(t, e * (1 + IDOTP), `gyors esés: +${Math.round(IDOTP * 100)} %`, b); trades.push(t); if (lim) t.limExp = b.t + 86400000; else fill(t, 0, b, TAKER_); idoSt.n++; return;
     }
     const a = x.atr, lo = Math.min(IH[k].l, IH[k - 1].l, IH[k - 2].l), stop = lo - 0.1 * a, e = b.c, r = e - stop;
     if (!(r > 0.05 * a) || r > 5 * a) return;
@@ -957,6 +1007,14 @@ export function simulateSB(bars, cfg) {
     trades.push(t); logs.push({ key: t.wkey, idx: -2, t: b.t, fvg: null, placed: {}, miss: {}, log: [`${window} ${side(dir)} → ${sub} (${why}), belépő ${f3(e)}, TP ${f3(t.tp.p)}`] });
     fill(t, 0, b, fee ?? TAKER_); return t;
   }
+  // reverse nyitása + (V.revPart) részleges TP a likviditásnál: a szülő kör szélső pontja (long után az alja) – a maradék pozitív stoppal fut
+  function revOpen(t, b, frac, window, why) { const nd = -t.dir, T = b.t + 300000;
+    // V.revGuard: a reverse is ugyanazokon a biztonsági szűrőkön megy át, mint a rendes RSI-KDJ belépő (EMA20-őr shortnál, Wyckoff-fázis)
+    if (V.revGuard) { if (nd < 0 && cfg.dailyAt) { const z = cfg.dailyAt(T); if (z && z.c > z.e20) return null; }
+      const wy = cfg.wyAt ? cfg.wyAt(T) : null, wt = wy && wy.type || ""; if (nd < 0 ? /akkumul/i.test(wt) : /disztrib/i.test(wt)) return null; }
+    const r = openRk(nd, b, b.c, t.sub, frac, window, why, t.atr, TAKER_, curLines); if (!r) return null;
+    const liq = t.dir > 0 ? t.xLo : t.xHi; if (V.revPart && liq != null && t.dir * (b.c - liq) >= 0.005 * b.c) { r.ptp = { p: liq - nd * 2 * tick, share: V.revPart }; wlog(r, `${side(nd)} részleges TP a likviditásnál: ${f3(r.ptp.p)} (${Math.round(V.revPart * 100)} %)`); }
+    return r; }
   function kdjOpp(d, T) { const k = i15.get(Math.floor(T / 900000) * 900000 - 900000); if (k == null) return false; return d > 0 ? r15[k] > 70 && J15[k] > 85 : r15[k] < 30 && J15[k] < 15; }
   function rkScope(t) { return t.rk && (!V.rkOnlyKdj || t.window === "RSI-KDJ + alakzat" || t.window === "Reverse (KDJ-forduló)"); }
   function rkStep(i, b, lines) {
@@ -964,11 +1022,13 @@ export function simulateSB(bars, cfg) {
     const T = b.t + 300000, k = i15.get(T - 900000); if (k == null || k < 30) return;
     for (const dir of [1, -1]) {
       if (!(dir > 0 ? r15[k] < 30 && J15[k] < 15 : r15[k] > 70 && J15[k] > 85)) continue;
-      const ch = cfg.chAt ? cfg.chAt(T) : []; if (!ch || !ch.includes(dir)) continue;
-      if (dir < 0 && cfg.dailyAt && (V.sbGuard ?? cfg.sbGuard)) { const z = cfg.dailyAt(T); if (z && z.c > z.e20) continue; }
-      if (cfg.arrowDir && cfg.arrowDir(T) === -dir) continue;
+      const DB = globalThis.__dbg ? (w => globalThis.__dbg.push({ t: T, k: "rk", dir, w, r: Math.round(r15[k]), j: Math.round(J15[k]), p: b15[k].c })) : () => {};
+      const ch = cfg.chAt ? cfg.chAt(T) : []; if (!ch || !ch.includes(dir)) { DB("nincs egyirányú 1h chartminta"); continue; }
+      if (dir < 0 && cfg.dailyAt && (V.sbGuard ?? cfg.sbGuard)) { const z = cfg.dailyAt(T); if (z && z.c > z.e20) { DB("EMA20-őr (napi zárás az EMA20 fölött)"); continue; } }
+      if (cfg.arrowDir && cfg.arrowDir(T) === -dir) { DB("rajzolt nyíl ellen"); continue; }
       const wy = cfg.wyAt ? cfg.wyAt(T) : null, wt = wy && wy.type || "";
-      if (dir < 0 ? /akkumul/i.test(wt) : /disztrib/i.test(wt)) continue;
+      if (dir < 0 ? /akkumul/i.test(wt) : /disztrib/i.test(wt)) { DB("Wyckoff: " + wt); continue; }
+      DB("jel rendben (szlot/méret dönt)");
       if (V.dirOnly && dir !== V.dirOnly) return;
       let sub = null; for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < SLN) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } }
       if (!sub) continue;

@@ -92,6 +92,7 @@ function detect(o, h, l, c, A) {
         if (depth >= 3 * a && wcup >= 12 && Math.abs(H0[2] - Hr[2]) <= Math.max(a, 0.15 * depth) && (Lc[1] - H0[1]) / wcup >= 0.2 && (Lc[1] - H0[1]) / wcup <= 0.8 && low / (wcup + 1) >= 0.2) {
           used.add(key);
           const nxt = { 0.382: 0.5, 0.5: 0.618, 0.618: 0.786 }, end = Hr[1] + Math.floor(0.5 * wcup) + 1, lines = [[H0[1], H0[2], Lc[1], Lc[2]], [Lc[1], Lc[2], Hr[1], Hr[2]]];
+          if (RIM && Hr[3] < n) out.push({ minta: "csésze füllel – perem (a fül indul)", i: Hr[3], entry: c[Hr[3]], stop: rim + 0.5 * depth, cel: Hr[2] - 0.382 * depth, w: wcup, belepo: "perem", flip: true, lines });
           let filledF = null;
           for (const f of [0.382, 0.5, 0.618]) { const lim = Hr[2] - f * depth + 0.1 * a, stp = Hr[2] - nxt[f] * depth - 0.25 * a, j = limitFill(Hr[3] - 1, end, lim);
             if (j != null) { out.push({ minta: `csésze füllel – fül alja ${f}`, i: j, entry: lim, stop: stp, cel: lim + depth, w: wcup, belepo: "fül alja (Fib)", fib: f, lines }); filledF = f; break; } }
@@ -204,7 +205,8 @@ function leanText(name, tf) {
   return nu + nd >= 10 ? ` · nálunk ${nd > nu * 1.2 ? "inkább lefelé" : nu > nd * 1.2 ? "inkább felfelé" : "kb. egyformán"} tört (${nu} fel / ${nd} le)` : "";
 }
 
-export function patterns2(bars, barSec, keepBars = 150) {
+let RIM = false;   // kísérlet (Zsófi, 2026-12-03): a csésze jobb pereme – a fül visszahúzása ellenirányú jel (alapból ki)
+export function patterns2(bars, barSec, keepBars = 150, opts = {}) { RIM = !!opts.rim;
   const B = bars.filter(b => b.done !== false); const n = B.length; if (n < 60) return { sig: [], forming: [], hb: null, tf: tfOf(barSec) };
   const tf = tfOf(barSec), O = B.map(b => b.o), H = B.map(b => b.h), L = B.map(b => b.l), C = B.map(b => b.c), A = wilder(H, L, C);
   const sig = [], forming = [];
@@ -213,10 +215,10 @@ export function patterns2(bars, barSec, keepBars = 150) {
     const r = detect(o, h, l, c, A);
     for (const x of r.out) {
       if (x.i < n - keepBars) continue;
-      const name = sgn > 0 ? x.minta : mirrorName(x.minta), a = A[x.i], tgt = sgn * x.cel - sgn * 0.1 * a;   // TP a vonal előtt
+      const name = sgn > 0 ? x.minta : mirrorName(x.minta), a = A[x.i], dd = x.flip ? -sgn : sgn, tgt = sgn * x.cel - dd * 0.1 * a;   // TP a vonal előtt
       // Zsófi: a fordított csésze (short) fülénél csak a 0,382 – óvatosan
       if (sgn < 0 && x.fib && x.fib > 0.382) continue;
-      sig.push({ name, dir: sgn, t: B[x.i].t, i: x.i, entry: sgn * x.entry, stop: sgn * x.stop, target: tgt, belepo: x.belepo, stat: statText(name, tf, x.belepo),
+      sig.push({ name, dir: dd, t: B[x.i].t, i: x.i, entry: sgn * x.entry, stop: sgn * x.stop, target: tgt, belepo: x.belepo, stat: statText(name, tf, x.belepo),
         lines: (x.lines || []).map(([i1, p1, i2, p2]) => [B[Math.max(0, i1)].t, sgn * p1, B[Math.min(n - 1, i2)].t, sgn * p2]) });
     }
     for (const f of r.forming) {
