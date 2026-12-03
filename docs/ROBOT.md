@@ -1,0 +1,48 @@
+# szezso robot – terv (2026-12-03, Zsófival egyeztetve)
+
+Cél: dec. 12-től éles kereskedés az OKX EU-n (102 000 $, Fő + alszámlák), a Papíron élesben futó **B** szabályokkal
+(v4.67+). Soma 6 000 USDC-s számlája ugyanezzel a programmal, a saját eszközén, lezárt változatban.
+
+## Biztonsági alapelvek (változatlanok)
+- API-kulcs **csak olvasás + kereskedés**, kivonás soha. Alszámlánként külön kulcs.
+- A kulcs csak az eszközön, PIN-nel titkosítva – soha a chatbe, a repóba vagy a felhőbe.
+- Mobilnet miatt nincs IP-kötés: az OKX az IP-hez nem kötött kereskedési kulcsot 14 nap **inaktivitás** után törli –
+  a folyamatos használat ezt megelőzi.
+
+## Részek
+1. **Végrehajtó** (Samsung tablet, Termux + Node, éjjel-nappal; ébren tartás, akkumulátor-optimalizálás és
+   „alvó alkalmazások” alól kivéve, töltőn, 85 %-os akkumulátorvédelem):
+   - adat: OKX HYPE X-Perp + BTC gyertyák, order book; helyi előzmény
+   - stratégia: ugyanaz a motor (js/sb.js), 5 percenként, a teljes előzménnyel
+   - egyeztető: kívánt megbízások ↔ OKX valós állapot; csak a különbség megy ki; saját clOrdId (nincs duplikálás)
+   - a körök a **tényleges kötésekből** mennek tovább (részteljesülés, el nem ért limit), a stratégia a jeleket és a szinteket adja
+2. **Kijelző**: a szezso app új „Robot” füle – állapot, életjel, kapcsolat, alszámlánként tőke/margin/pozíció/megbízás,
+   tevékenységnapló okkal, eltérés a Papírtól, vészjelző. A kettő a tableten belül, helyben kommunikál.
+
+## Gombok
+- Vészleállító: minden megbízás törlése, új nem nyílik (a pozíciók maradnak)
+- Minden lezárása: külön, dupla megerősítéssel, piaci áron
+- Szünet / Folytatás (PIN)
+- Üzemmód (csak Zsófi példányában, PIN): száraz futás → demó (OKX demo, x-simulated-trading: 1) → éles
+
+## Korlátok és szünet (Zsófi döntései)
+- Értesítés **csak az érintett eszközön** (Android-értesítés)
+- Figyelmeztetés, ha a saját tőke a csúcs **70 %-ára** esik, utána **minden további 1 %-nál**
+- Szünet, ha a tőke a csúcs **50 %-ára** esik: új kör nem nyílik, **kivéve** gyors esés long, V-visszapattanás long,
+  buy the first dip (ezek az esés alján kincset érhetnek; az összeomlás-korlát és a 10× plafon rájuk is érvényes).
+  Szünetben a meglévő körök teljes kezelése megy tovább (DCA, TP, pozitív stop); semmit nem zár magától.
+- Vészjelző piros: **csak figyelmeztet** (még nem mért); pár hét napló után döntünk
+- Elavult adat (> 2 perc) vagy nincs kapcsolat → nincs új megbízás; ismétlődő OKX-elutasítás → magától szünet + értesítés
+- Újraindításkor először az OKX állapotának beolvasása
+
+## Lezárt változat (Soma és mások – ingyen, hálából)
+- Csak tőke, alszámlák, saját kulcs állítható; a szabályok aláírva Zsófitól; manipulált fájlokkal nem indul
+- Vészleállító és szünet nekik is; a folytatáshoz kód kell
+- Kísérőlevél: nem befektetési tanács, veszteség lehetséges, saját döntés és felelősség, bármikor leállítható
+
+## Ütemterv
+- dec. 4–6.: végrehajtó + Robot fül
+- dec. 6–7.: telepítés a tabletre (Termux), száraz futás
+- dec. 8–11.: OKX demó-kereskedés
+- dec. 12.: éles (a kezdő kockázati szint még nyitott: teljes vagy az első 1–2 hétben fél)
+- közben: a közbelépés szabályainak írásba foglalása
