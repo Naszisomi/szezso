@@ -805,6 +805,13 @@ export function simulateSB(bars, cfg) {
       // a belépő nem teljesül, amíg a szűrő tiltja (volumendivergencia, RSI/KDJ nélkül)
       if (t.state === "vár" && halted) continue;                       // vészfék: új belépő nem teljesül
       if (t.state === "vár" && (d > 0 ? b.l <= t.legs[0].p - tk : b.h >= t.legs[0].p + tk)) {
+        // kísérlet (Zsófi, 2026-12-03 – „nem nyílhatna ilyen közel ennyi”): az SB-rács limitje a teljesülés pillanatában
+        //  V.sbSpace (arány, pl. 0.04): nem teljesül, ha már van azonos irányú nyitott kör (bármelyik számlán) ennél közelebb
+        //  V.sbVb: nem teljesül short erős V-visszapattanás alatt (és long erős V-tető alatt) – az utolsó 6 lezárt 1h gyertya alapján
+        if (!t.rk && !t.safe && !t.ext && (V.sbSpace || V.sbVb)) { let why = null;
+          if (V.sbSpace) { const near = trades.find(x => x !== t && !x.ext && x.dir === d && x.state === "aktív" && x.open > 0 && Math.abs(x.avg / t.legs[0].p - 1) < V.sbSpace); if (near) why = `túl közel egy azonos irányú nyitott körhöz (${near.window}, átlag ${f3(near.avg)})`; }
+          if (!why && V.sbVb) { const F = fltPrep(), T = b.t + 300000, k = F.idx.get(T - T % 3600000); if (k != null) for (let q = k; q > k - 6 && q >= 0; q--) if (F.vb[q] === -d) { why = d < 0 ? "erős V-visszapattanás közben – short most nem" : "erős V-tető közben – long most nem"; break; } }
+          if (why) { t.state = "lejárt"; t.closeT = b.t; wlog(t, `${side(d)} limit törölve: ${why}`); continue; } }
         const f = flt.check(b.t, d, lines);
         if (f) { if (!t.fLog) { t.fLog = true; wlog(t, `${side(d)} belépő kivárva: ${f.why}`); } continue; }
       }
