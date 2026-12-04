@@ -1057,7 +1057,11 @@ export function* simulateSBGen(bars, cfg) {
         // kísérlet (V.rkSplit = arány, pl. 0.5): a KDJ-csoport köre a TP-n csak részben zár, a maradék pozitív stoppal fut a 2. célig
         // (a t.tpB2, ha van – pl. a csésze TP2-je –, különben a TP + (TP − átlagár) × V.rkSplitX)
         if (V.rkSplit && rkScope(t) && !t.splitDone && !t.ptp) { closePart(t, t.open * V.rkSplit, tpP, b, `rész-TP (${Math.round(V.rkSplit * 100)} %)`, MAKER); t.splitDone = true;
-          if (t.state === "aktív") { const ext = t.tpB2 ?? tpP + (tpP - t.avg) * (V.rkSplitX ?? 1); setTp(t, ext, "rész-TP után: a maradék a 2. célig, pozitív stoppal", b); t.noTp1 = true; t.be2 = posStop(t.avg, d); t.be2T = b.t; t.be2F = t.lastFill; }
+          // V.szExt (Zsófi, 2026-12-04 – „mindig kell a legextrémebb táv”): a maradék célja a szerkezetolvasó céljai közül (az ár irányába,
+          //  a TP-n túl): "ext" = a legextrémebb, "near" = a legközelebbi, "cl" = ahol a legtöbb cél egybeesik; csak a 4h+ idősíkok céljai
+          let szT = null; if (V.szExt && szNow) { const xs = szNow.hyps.filter(h => h.dir === d && h.tf !== "1h").flatMap(h => [h.target, h.target2]).filter(x => x != null && d * (x - tpP) > 0);
+            if (xs.length) { if (V.szExt === "near") szT = d > 0 ? Math.min(...xs) : Math.max(...xs); else if (V.szExt === "cl") { let best = null; for (const x of xs) { const c = xs.filter(y => Math.abs(y - x) <= 0.01 * x); if (!best || c.length > best.n) best = { p: c.reduce((m, y) => m + y, 0) / c.length, n: c.length }; } szT = best.p; } else szT = d > 0 ? Math.max(...xs) : Math.min(...xs); } }
+          if (t.state === "aktív") { const ext = szT ?? t.tpB2 ?? tpP + (tpP - t.avg) * (V.rkSplitX ?? 1); setTp(t, ext, "rész-TP után: a maradék a 2. célig, pozitív stoppal", b); t.noTp1 = true; t.be2 = posStop(t.avg, d); t.be2T = b.t; t.be2F = t.lastFill; }
           continue; }
         closePart(t, t.open, t.tp2.p, b, t.tp1Hit ? "TP2" : "TP", MAKER);
         t.tpHit = t.tp1 ? [0, 1] : [0];

@@ -14,7 +14,10 @@ Zsófi kérése (2026-12-04): ugyanazt a szerkezetet egyszerre több mintaként 
    tripla alj, táguló formák (eső táguló ék, szélről), reakkumuláció/redisztribúció (rugó), két lépték (2 ATR és 5 ATR „nagy”),
    irreális célok ki (1h 20 %, 4h 40 %, 1D 80 %). Hiányzik még: a régi, már elhagyott minta retesztje (sárga ék), a jövőbe
    vetített forgatókönyvek (pl. söprés 55,7 alá → inverz fej-váll), a csésze jobb oldalának „épül” állapota.
-4. Beépítés a kereskedésbe (kapcsolóval): nyakvonal- és trendvonal-reteszt TP-ként és reverse-ként, kitörés belépő,
+4. Beépítés a kereskedésbe – v4.70: kitörés-belépő (4h+, összesítés egyetért, fél méret) élesben; V.szExt (a rész-TP utáni
+   maradék a legextrémebb célig) mérve: 2 év +9 %, 18 hónap +5 %, stressz +8 %, tükör −1 %, mélypontok ≥ 40 % (tükör 32 %) – jóváhagyásra vár.
+   Nem vált be: minden kitörésre belépni, vonal-szél / elhagyott alakzat retesztje belépőként, TP a vonal-reteszten.
+   Eredeti terv: (kapcsolóval): nyakvonal- és trendvonal-reteszt TP-ként és reverse-ként, kitörés belépő,
    a kör egy része a legextrémebb célig, prémium/diszkont + VOB egybeesés a minta hatótávjával.
 5. Mérés: 2 év (vakteszt: 1. év választ, 2. év ellenőriz), 18 hónap, tükör, stressz.
 
