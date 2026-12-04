@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#111111">
 <title>szezso robot</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
 <!-- A robot saját Robot-oldala (main.mjs szolgálja ki: https://…ts.net/). Ugyanaz a Robot fül, mint az appban, de a robot címéről,
      így a böngésző nem blokkolja. A hozzáférési kód csak ezen az eszközön marad (localStorage). -->
 <style>
@@ -26,6 +29,7 @@ if (!Array.isArray(r) || !r.length || r[0].url !== location.origin) {
 }
 const { renderRobot } = await import("/robotview.js");
 renderRobot(document.getElementById("app"));
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 </script>
 </body>
 </html>

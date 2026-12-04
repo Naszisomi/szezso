@@ -17,7 +17,11 @@ import { makeEngine, RULES } from "./engine.mjs";
 import { desiredState } from "./desired.mjs";
 import { plan, execute, readActual } from "./reconcile.mjs";
 
-const HERE = path.dirname(fileURLToPath(import.meta.url)), PANEL_F = path.join(HERE, "panel.html"), PANEL_JS = path.join(HERE, "..", "js", "robotview.js");
+const HERE = path.dirname(fileURLToPath(import.meta.url)), ICONS = path.join(HERE, "..", "icons");
+// a robot saját Robot-oldalának fájljai (kód nélkül is elérhetők, csak ezek a rögzített fájlok): oldal, Robot fül, telepíthetőség
+const PUBLIC = { "/": [path.join(HERE, "panel.html"), "text/html; charset=utf-8"], "/robotview.js": [path.join(HERE, "..", "js", "robotview.js"), "text/javascript; charset=utf-8"],
+  "/manifest.webmanifest": [path.join(HERE, "panel.webmanifest"), "application/manifest+json"], "/sw.js": [path.join(HERE, "panel-sw.js"), "text/javascript; charset=utf-8"],
+  "/icon-192.png": [path.join(ICONS, "icon-192.png"), "image/png"], "/icon-512.png": [path.join(ICONS, "icon-512.png"), "image/png"] };
 const CFG_F = path.join(DATA_DIR, "config.json"), STATE_F = path.join(DATA_DIR, "state.json"), LOG_F = path.join(DATA_DIR, "log.jsonl");
 const DEF = { mode: "dry", instId: "HYPE-USD_UM_XPERP-310523", start: Date.now(), accounts: { "Fő": 51000, "Al1": 51000 }, lever: 10,
   warnPct: 0.70, pausePct: 0.50, staleMs: 120000, port: 8787, deadman: 900, locked: false, token: null };
@@ -98,9 +102,8 @@ http.createServer((req, res) => {
   if (req.method === "OPTIONS") { res.end(); return; }
   // saját Robot-oldal (2026-12-04): https://…ts.net/ – ugyanarról a címről jön, mint az állapot, így a tablet Chrome-ja nem blokkolja
   //  (a github.io-s app → Tailscale-cím kérést a böngésző letiltja). Csak ez a két rögzített fájl megy kód nélkül; adat és gombok kóddal.
-  if (req.method === "GET" && /^\/(\?.*)?$|^\/robotview\.js(\?.*)?$/.test(req.url)) { const js = req.url.startsWith("/robotview.js");
-    res.setHeader("Content-Type", js ? "text/javascript; charset=utf-8" : "text/html; charset=utf-8"); res.setHeader("Cache-Control", "no-store");
-    res.end(fs.readFileSync(js ? PANEL_JS : PANEL_F)); return; }
+  const pk = req.url.replace(/\?.*$/, ""), pub = req.method === "GET" && Object.hasOwn(PUBLIC, pk) && PUBLIC[pk];
+  if (pub) { res.setHeader("Content-Type", pub[1]); res.setHeader("Cache-Control", "no-store"); res.end(fs.readFileSync(pub[0])); return; }
   const tok = req.headers["x-szezso-token"] || new URL(req.url, "http://x").searchParams.get("t");
   if (tok !== cfg.token) { res.statusCode = 401; res.end(JSON.stringify({ msg: "Hiányzó vagy hibás hozzáférési kód." })); return; }
   req.url = req.url.replace(/\?.*$/, "");
