@@ -58,6 +58,9 @@ export const WIN_V = { noGrid: 1, noSB: 1, noRSI: 1, extTrend: 20, extExR: 80, e
 // az összimulációban is a valóság szerint: a cross számlák (rács, SB) és az izolált extrém izo is likvidálódhat
 export const REAL_V = { gridLiq: 1, sbLiq: 1, extLiq: 1 };
 export const WIN_BAL = { Fő: 0, Al1: 0, Al2: 0, Al3: 0, Al4: 0, SB: 102000 };
+// v4.68: mikor kell újraszámolni egy összesítő nézetet – a rögzített (180 nap / 18 hónap / 2 év) nézetek naponta egyszer
+//  (a „Számold újra” gomb bármikor), az Élő óránként; addig az eltárolt eredmény látszik
+const osszBucket = (kind, t) => /^elo/.test(kind) ? Math.floor(t / 3600000) : Math.floor(t / 86400000);
 export const RULES = { v: 4.68, date: "2026-12-03", reset: 37,
   note: "felosztás (v4.55-től): Fő és Al1 51 000–51 000 $ – SB-rács, RSI-KDJ-csoport, gapzárás és reverse körök; SB és Al2–Al4 0 $. A részleteket a változásnapló sorolja fel",
   changes: [
@@ -282,6 +285,11 @@ export class PlanManager {
         day.rev = true; changed = true;
       }
       if (changed) this.save(key, st);
+      // v4.68 (Zsófi, 2026-12-04 – „az állandó újraszámolásoktól akadozik”): az élő szimuláció csak új 5m gyertyánál vagy
+      //  tervváltozásnál fut újra (eddig percenként)
+      const sig = (d.bars5 && d.bars5.length ? d.bars5[d.bars5.length - 1].t : 0) + ":" + this.sims.size;
+      if (!changed && this.liveSig && this.liveSig[key] === sig && this.sims.has(key)) { this.onChange(key); return; }
+      (this.liveSig = this.liveSig || {})[key] = sig;
       const sim = this.runSim(key);
       // az élő napló minden frissítéskor a friss szimulációból bővül (nem csak a Papír fül megnyitásakor)
       if (sim && sim.hype) try { updateJournal(sim, this.balances(), RULES); } catch (e) { console.warn("[szezso] napló:", e); }
@@ -472,7 +480,7 @@ export class PlanManager {
     const lastLive = d && d.bars15.length ? d.bars15[d.bars15.length - 1].t : 0;
     this.osszSims = this.osszSims || {};
     const c = this.osszSims[kind];
-    if (c && c.lastLive === lastLive) return c.sim;
+    if (c && c.lastLive === osszBucket(kind, lastLive)) return c.sim;
     const m = (a, b) => this.merge(a, b || []);
     // 180 nap: ugyanabból az adatból, csak az utolsó 180 nap tervei (a jelzők a teljes előzményből számolnak)
     const from = ELO ? LS - 200 * DAY : kb === "h18" || kb === "h24" ? (B.from ?? Math.min(...Object.values(B.days).map(x => x.T))) : B.until - 180 * DAY, bd = Object.fromEntries(Object.entries(B.days).filter(([, x]) => x.T >= from));
@@ -481,10 +489,10 @@ export class PlanManager {
     await new Promise(r => setTimeout(r, 30));                     // a „számolás…” felirat kirajzolódhasson
     const sim = this.runSim(key, src);
     if (sim) { sim.ossz = { from, until: B.until, synth: kb === "h18" || kb === "h24" ? B.synth : null, kind }; sim.balUsed = null; }
-    this.osszSims[kind] = { lastLive, sim };
+    this.osszSims[kind] = { lastLive: osszBucket(kind, lastLive), sim };
     return sim;
   }
-  simOssz(key, kind = "ossz") { const d = this.data.get(key), lastLive = d && d.bars15.length ? d.bars15[d.bars15.length - 1].t : 0, c = (this.osszSims || {})[kind]; return c && c.lastLive === lastLive ? c.sim : null; }
+  simOssz(key, kind = "ossz") { const d = this.data.get(key), lastLive = d && d.bars15.length ? d.bars15[d.bars15.length - 1].t : 0, c = (this.osszSims || {})[kind]; return c && c.lastLive === osszBucket(kind, lastLive) ? c.sim : null; }
   sim(key) { return this.sims.get(key) || this.runSim(key); }
 
   // az adatfülhöz: a napok tervei és a hozzájuk tartozó kereskedések
