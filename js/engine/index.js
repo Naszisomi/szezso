@@ -7,6 +7,7 @@ import { milana, MILANA_DEFAULTS } from "../ind/milana.js";
 import { atr, computeGaps, gapLayer, crtColors } from "./gaps.js";
 import { vobLayer } from "./vob.js";
 import { cmeLayer } from "./cmegap.js";
+import { structsNow, structsLayer } from "./structs.js";
 import { volumeProfile, vpArrowLayer } from "./vp.js";
 import { orderBlocks, liquidity, volumaticFvg, htfLevels } from "./struct.js";
 import { oscillators } from "./osc.js";
@@ -41,6 +42,7 @@ export const LAYERS = [
   { key: "wy",     label: "Wyckoff",   def: true },
   { key: "ipa",    label: "Intézményi", def: true },
   { key: "mt",     label: "Minták v2", def: true },
+  { key: "sz",     label: "Szerkezetek", def: true },
   { key: "liq",    label: "Likv. térkép", def: true },
   { key: "of",     label: "Order flow", def: true },
   { key: "vob",    label: "Volumatic OB", def: true },
@@ -111,6 +113,7 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
   if (layers.wy) { try { items.push(...wyckoffLayer(bars, wyckoffScan(bars.filter(b => b.done !== false)), 2)); } catch (e) { /* a Wyckoff-réteg hibája ne állítsa meg a motort */ } }
   if (layers.mt && ctx.pat2) { try { items.push(...patterns2Layer(bars, barSec, ctx.pat2)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.cme) { try { items.push(...cmeLayer(bars, ny)); } catch (e) { /* ne állítsa meg a motort */ } }
+  if (layers.sz) { try { items.push(...structsLayer(bars, barSec, structsNow(bars, barSec, daily))); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.vob) { try { items.push(...vobLayer(bars, daily)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.cf) items.push(...confluenceLayer(bars, barSec, ctx.cf));
   if (layers.ict) items.push(...nr.items);

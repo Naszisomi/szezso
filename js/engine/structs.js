@@ -1,0 +1,164 @@
+// Szerkezet-olvasó (Zsófi, 2026-12-04 – „ugyanazt a szerkezetet egyszerre több mintaként olvasom”):
+//  Egy ármozgást nem egyetlen mintaként címkéz, hanem felsorolja az összes lehetséges értelmezését, mindegyiket a saját
+//  kulcsszintjével (nyakvonal, perem, vonal), céljával és érvénytelenítő szintjével, több idősíkon (1h, 4h, 1D):
+//   • dupla alj / Ádám & Éva (éles első, kerek második alj) • fordított fej-váll ferde nyakvonallal (a nyakvonal irányt ad)
+//   • csésze füllel (TP1 = fül alja + a jobb perem és az alj távja, TP2 = fül alja + a bal perem és az alj távja)
+//   • inverz Ádám & Éva: söprés a csésze alja alatt, visszazárás • ék / csatorna / háromszög az utolsó csúcsokra és aljakra
+//     (a csatorna szélén a vonal-reteszt TP vagy reverse) • zászló / zászlócska (rúd + szűkülő konszolidáció)
+//   • Elliott 1–5 (a 4. hullámból az 5. célja; a kész 5 hullám után ABC-korrekció) – ez gyakran egybeesik a fej-vállal.
+//  Minden minta bikás logikával van megírva; a medvés változat ugyanez a tükrözött (−ár) sorozaton – minden mintának van inverze.
+//  Az idősíkok értelmezései összeadódnak: irány-pontszám (1h 1, 4h 2, 1D 3; kitört minta 1,5×), a legextrémebb cél mindkét
+//  irányba, és az egybeeső célok (1 ATR-en belül) – Zsófi: „mindig kell a legextrémebb táv”.
+//  Csak lezárt gyertyák, csak megerősített pivotok + a futó szélsőérték: előretekintés nincs (a szimuláció is ezt használja).
+
+export function aggregate(bars, sec) {
+  const out = [], ms = sec * 1000;
+  for (const b of bars) { const k = b.t - (b.t % ms), g = out[out.length - 1];
+    if (!g || g.t !== k) out.push({ t: k, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v || 0, done: b.done });
+    else { g.h = Math.max(g.h, b.h); g.l = Math.min(g.l, b.l); g.c = b.c; g.v += b.v || 0; g.done = b.done; } }
+  return out;
+}
+export function atrW(B, n = 14) {
+  const out = new Array(B.length); let a = null;
+  for (let i = 0; i < B.length; i++) { const pc = i ? B[i - 1].c : B[0].c, tr = Math.max(B[i].h - B[i].l, Math.abs(B[i].h - pc), Math.abs(B[i].l - pc)); a = a == null ? tr : a + (tr - a) / n; out[i] = a; }
+  return out;
+}
+// cikcakk-pivotok (k ATR fordulat); c = az a gyertya, amelyen a pivot megerősödött
+export function zigPivots(B, A, k = 2) {
+  const piv = []; let d = 0, ext = B[0].h, ei = 0, lo = B[0].l, li = 0;
+  for (let i = 0; i < B.length; i++) { const h = B[i].h, l = B[i].l;
+    if (d >= 0) { if (h >= ext) { ext = h; ei = i; } if (ext - l >= k * A[i]) { piv.push({ hi: true, i: ei, p: ext, c: i }); d = -1; ext = l; ei = i; continue; } }
+    if (d <= 0) { if (d === 0 && l <= lo) { lo = l; li = i; }
+      if (d === -1 && l <= ext) { ext = l; ei = i; }
+      if (d === -1 && h - ext >= k * A[i]) { piv.push({ hi: false, i: ei, p: ext, c: i }); d = 1; ext = h; ei = i; } } }
+  return piv;
+}
+const fit = pts => { const n = pts.length, mx = pts.reduce((a, q) => a + q.i, 0) / n, my = pts.reduce((a, q) => a + q.p, 0) / n; let sxy = 0, sxx = 0;
+  for (const q of pts) { sxy += (q.i - mx) * (q.p - my); sxx += (q.i - mx) ** 2; } const s = sxx ? sxy / sxx : 0; return { s, b: my - s * mx, at: x => s * x + my - s * mx }; };
+
+// bikás értelmezések egy (esetleg tükrözött) pivotsoron. Q: váltakozó pivotok (az utolsó lehet a futó szélsőérték), px: utolsó záró
+function bullReads(Q, i, a, px, add) {
+  const n = Q.length; if (n < 3) return;
+  const lows = Q.filter(q => !q.hi), highs = Q.filter(q => q.hi);
+  // 1) dupla alj / Ádám & Éva
+  if (!Q[n - 1].hi && n >= 3) { const L2 = Q[n - 1], H = Q[n - 2], L1 = Q[n - 3], mn = Math.min(L1.p, L2.p), hg = H.p - mn;
+    if (hg >= 2 * a && Math.abs(L1.p - L2.p) <= Math.max(0.5 * a, 0.12 * hg)) { const w1 = Math.abs(H.i - L1.i), w2 = Math.max(1, i - H.i);
+      add({ name: w2 >= 1.8 * w1 ? "Ádám & Éva" : "Dupla alj", dir: 1, state: px > H.p ? "kitört" : "alakul", trigger: H.p, target: H.p + hg, stop: mn - 0.2 * a,
+        lines: [[L1.i, L1.p, L2.i, L2.p], [H.i, H.p, i, H.p]], key: "nyakvonal" }); } }
+  if (Q[n - 1].hi && n >= 4) { const L2 = Q[n - 2], H = Q[n - 3], L1 = Q[n - 4], mn = Math.min(L1.p, L2.p), hg = H.p - mn;
+    if (!L1.hi && hg >= 2 * a && Math.abs(L1.p - L2.p) <= Math.max(0.5 * a, 0.12 * hg)) { const w1 = Math.abs(H.i - L1.i), w2 = Math.abs(L2.i - H.i);
+      add({ name: w2 >= 1.8 * w1 ? "Ádám & Éva" : "Dupla alj", dir: 1, state: px > H.p ? "kitört" : "alakul", trigger: H.p, target: H.p + hg, stop: mn - 0.2 * a,
+        lines: [[L1.i, L1.p, L2.i, L2.p], [H.i, H.p, i, H.p]], key: "nyakvonal" }); } }
+  // 2) fordított fej-váll (ferde nyakvonal); a nyakvonal iránya maga is jel
+  for (const off of [0, 1]) { const e = n - 1 - off; if (e < 4) continue; const L3 = Q[e], H2 = Q[e - 1], L2 = Q[e - 2], H1 = Q[e - 3], L1 = Q[e - 4];
+    if (L3.hi || !H2.hi || L2.hi || !H1.hi || L1.hi) continue;
+    if (!(L2.p < Math.min(L1.p, L3.p) - 0.5 * a)) continue; const head = Math.min(L1.p, L3.p) - L2.p;
+    if (Math.abs(L1.p - L3.p) > Math.max(a, 0.6 * head)) continue;
+    const s = (H2.p - H1.p) / Math.max(1, H2.i - H1.i), neck = x => H1.p + s * (x - H1.i), depth = neck(L2.i) - L2.p; if (depth < 2 * a) continue;
+    add({ name: "Fordított fej-váll", dir: 1, state: px > neck(i) ? "kitört" : "alakul", trigger: neck(i), target: neck(i) + depth, stop: L3.p - 0.2 * a,
+      lines: [[H1.i, H1.p, i, neck(i)], [L1.i, L1.p, L2.i, L2.p], [L2.i, L2.p, L3.i, L3.p]], key: "nyakvonal", note: s > 0 ? "emelkedő nyakvonal (erősebb)" : s < 0 ? "eső nyakvonal" : "" }); break; }
+  // 3) csésze (+ fül), és a csésze inverz Ádám & Évája (söprés az alj alatt)
+  for (let j = n - 4; j >= Math.max(0, n - 10); j--) { const R0 = Q[j]; if (!R0.hi) continue;
+    let bot = null, rimR = null, k = -1;
+    for (let q = j + 1; q < n; q++) { if (!Q[q].hi && (!bot || Q[q].p < bot.p)) bot = Q[q]; if (Q[q].hi && bot && Q[q].i > bot.i) { rimR = Q[q]; k = q; } }
+    if (!bot || !rimR) continue; const depth = Math.min(R0.p, rimR.p) - bot.p; if (depth < 4 * a) continue;
+    if (Math.abs(R0.p - rimR.p) > 0.2 * depth) continue;
+    const inTrough = Q.slice(j + 1, k).length; if (inTrough < 3) continue;            // kerek alj: legalább 3 pivot a csésze belsejében
+    const after = Q.slice(k + 1), hLow = after.filter(q => !q.hi).reduce((m, q) => !m || q.p < m.p ? q : m, null), hb = hLow ? hLow.p : Math.min(px, rimR.p);
+    const retr = (rimR.p - hb) / depth;
+    if (retr > 0.8) continue;                                                        // visszaesett az aljig: nem csésze (már más szerkezet)
+    const nm = hLow && retr >= 0.2 && retr <= 0.65 ? "Csésze füllel" : "Csésze (a fül még nincs meg)";
+    add({ name: nm, dir: 1, state: px > rimR.p ? "kitört" : "alakul", trigger: rimR.p, target: hb + (rimR.p - bot.p), target2: hb + (R0.p - bot.p), stop: hb - 0.3 * a,
+      lines: [[R0.i, R0.p, bot.i, bot.p], [bot.i, bot.p, rimR.i, rimR.p], [rimR.i, rimR.p, i, rimR.p]], key: "perem", note: hLow ? `fül ${Math.round(retr * 100)} %` : "" });
+    // inverz Ádám & Éva: a csésze után egy alj a csésze alja ALÁ söpört, és az ár már újra fölötte
+    const sweep = after.find(q => !q.hi && q.p < bot.p - 0.1 * a);
+    if (sweep && px > bot.p) add({ name: "Inverz Ádám & Éva (söprés a csésze alja alatt)", dir: 1, state: "kitört", trigger: bot.p, target: rimR.p, target2: rimR.p + depth, stop: sweep.p - 0.2 * a,
+      lines: [[bot.i, bot.p, sweep.i, sweep.p], [sweep.i, sweep.p, i, px]], key: "csésze alja" });
+    break; }
+  // 4) vonalak: ék / csatorna / háromszög az utolsó csúcsokra és aljakra
+  const hs = highs.slice(-3), ls = lows.slice(-3);
+  if (hs.length >= 2 && ls.length >= 2) { const U = fit(hs), D = fit(ls), i0 = Math.min(hs[0].i, ls[0].i), w0 = U.at(i0) - D.at(i0), w1 = U.at(i) - D.at(i);
+    if (w0 > 0 && w1 > 0) { const flat = 0.03 * a, conv = w1 < 0.8 * w0, par = Math.abs(w1 - w0) <= 0.25 * w0, ln = [[i0, U.at(i0), i, U.at(i)], [i0, D.at(i0), i, D.at(i)]];
+      if (U.s < -flat && D.s < -flat && conv) add({ name: "Eső ék", dir: 1, state: px > U.at(i) ? "kitört" : "alakul", trigger: U.at(i), target: Math.max(...hs.map(q => q.p)), stop: D.at(i) - 0.3 * a, lines: ln, key: "felső vonal" });
+      else if (U.s < -flat && D.s < -flat && par) { if (px > U.at(i)) add({ name: "Eső csatorna – kitörés felfelé", dir: 1, state: "kitört", trigger: U.at(i), target: U.at(i) + w1, stop: U.at(i) - 0.5 * w1, lines: ln, key: "felső vonal" });
+        else if (px - D.at(i) <= 0.25 * w1) add({ name: "Eső csatorna – alsó szélről", dir: 1, state: "a vonalon", trigger: D.at(i), target: U.at(i), stop: D.at(i) - 0.3 * w1, lines: ln, key: "alsó vonal (reteszt)" }); }
+      else if (U.s > flat && D.s > flat && par && px - D.at(i) <= 0.25 * w1) add({ name: "Emelkedő csatorna – alsó szélről", dir: 1, state: "a vonalon", trigger: D.at(i), target: U.at(i), stop: D.at(i) - 0.3 * w1, lines: ln, key: "alsó vonal (reteszt)" });
+      else if (Math.abs(U.s) <= flat && D.s > flat) add({ name: "Emelkedő háromszög", dir: 1, state: px > U.at(i) ? "kitört" : "alakul", trigger: U.at(i), target: U.at(i) + w0, stop: D.at(i) - 0.3 * a, lines: ln, key: "felső vonal" });
+      else if (U.s < -flat && D.s > flat && px > U.at(i)) add({ name: "Szimmetrikus háromszög – kitörés felfelé", dir: 1, state: "kitört", trigger: U.at(i), target: U.at(i) + w0, stop: D.at(i), lines: ln, key: "felső vonal" }); } }
+  // 5) zászló / zászlócska: rúd (≥ 4 ATR emelkedés) + utána legalább 2 pivotos, a rúd felénél kisebb konszolidáció
+  for (let j = n - 3; j >= Math.max(1, n - 6); j--) { const A0 = Q[j - 1], T0 = Q[j]; if (A0.hi || !T0.hi) continue; const pole = T0.p - A0.p; if (pole < 4 * a) continue;
+    const cons = Q.slice(j + 1); if (cons.length < 2) continue; const cl = Math.min(...cons.map(q => q.p)), ch = Math.max(T0.p, ...cons.filter(q => q.hi).map(q => q.p));
+    if (T0.p - cl > 0.5 * pole || ch > T0.p + 0.2 * a) continue; const chs = cons.filter(q => q.hi), shrink = chs.length >= 1 && chs[chs.length - 1].p < T0.p;
+    const top = Math.max(...[T0, ...chs].map(q => q.p)), trig = chs.length ? chs[chs.length - 1].p : T0.p;
+    add({ name: shrink ? "Bikás zászlócska / zászló" : "Bikás zászló", dir: 1, state: px > trig ? "kitört" : "alakul", trigger: trig, target: trig + pole, stop: cl - 0.2 * a,
+      lines: [[A0.i, A0.p, T0.i, T0.p], [T0.i, top, i, trig], [T0.i, cl, i, cl]], key: "zászló teteje" }); break; }
+  // 6) Elliott 1–5: p0 alj, p1 csúcs, p2 alj, p3 csúcs, p4 alj, (p5 csúcs)
+  for (const len of [6, 5]) { if (n < len) continue; const P = Q.slice(n - len); if (P[0].hi) continue;
+    const [p0, p1, p2, p3, p4, p5] = P; const w1 = p1.p - p0.p, w3 = p3.p - p2.p;
+    if (!(p2.p > p0.p && p3.p > p1.p && p4.p > p1.p && w3 > 0.8 * w1)) continue;
+    if (len === 5) add({ name: "Elliott 5. hullám", dir: 1, state: "alakul", trigger: p3.p, target: Math.max(p4.p + w1, p4.p + 0.618 * (p3.p - p0.p)), stop: p1.p, lines: P.map((q, z) => z ? [P[z - 1].i, P[z - 1].p, q.i, q.p] : null).filter(Boolean), key: "4. hullám alja" });
+    else { const w5 = p5.p - p4.p; if (w5 < 0.3 * w3 || w3 < Math.min(w1, w5)) continue;
+      add({ name: "Elliott 1–5 kész → ABC-korrekció", dir: -1, state: px < p4.p ? "kitört" : "alakul", trigger: p4.p, target: p5.p - 0.618 * (p5.p - p0.p), stop: p5.p + 0.3 * a, lines: P.map((q, z) => z ? [P[z - 1].i, P[z - 1].p, q.i, q.p] : null).filter(Boolean), key: "4. hullám alja", note: "gyakran a fej-váll is ez" }); }
+    break; }
+}
+
+// egy idősík értelmezései az i. lezárt gyertyán (pivotok csak a megerősítettek + a futó szélsőérték)
+export function readAt(B, A, piv, i, tf) {
+  const P = []; for (const q of piv) { if (q.c > i) break; P.push(q); } if (P.length < 3) return [];
+  const last = P[P.length - 1]; let ext = null; for (let z = last.c; z <= i; z++) { const v = last.hi ? B[z].l : B[z].h; if (!ext || (last.hi ? v < ext.p : v > ext.p)) ext = { hi: !last.hi, i: z, p: v, live: true }; }
+  const Q = P.slice(-11); if (ext) Q.push(ext);
+  const a = A[i], px = B[i].c, out = [];
+  for (const s of [1, -1]) {
+    const M = s > 0 ? Q : Q.map(q => ({ ...q, hi: !q.hi, p: -q.p }));
+    bullReads(M, i, a, s * px, h => { const d = h.dir * s, nm = s > 0 ? h.name : mirrorName(h.name);
+      out.push({ tf, name: nm, dir: d, state: h.state, trigger: s * h.trigger, target: s * h.target, target2: h.target2 != null ? s * h.target2 : null, stop: s * h.stop, key: h.key ? mirrorKey(h.key, s) : "", note: h.note || "",
+        lines: h.lines.map(([i1, p1, i2, p2]) => [B[Math.max(0, i1)].t, s * p1, B[Math.min(B.length - 1, i2)].t, s * p2]) }); });
+  }
+  return out;
+}
+const MN = [["Fordított fej-váll", "Fej-váll"], ["Dupla alj", "Dupla csúcs"], ["Ádám & Éva", "Ádám & Éva (tető)"], ["Csésze füllel", "Fordított csésze füllel"], ["Csésze (a fül még nincs meg)", "Fordított csésze (a fül még nincs meg)"],
+  ["Inverz Ádám & Éva (söprés a csésze alja alatt)", "Inverz Ádám & Éva (söprés a fordított csésze teteje fölött)"], ["Eső ék", "Emelkedő ék"], ["Eső csatorna – kitörés felfelé", "Emelkedő csatorna – kitörés lefelé"],
+  ["Eső csatorna – alsó szélről", "Emelkedő csatorna – felső szélről"], ["Emelkedő csatorna – alsó szélről", "Eső csatorna – felső szélről"], ["Emelkedő háromszög", "Eső háromszög"],
+  ["Szimmetrikus háromszög – kitörés felfelé", "Szimmetrikus háromszög – kitörés lefelé"], ["Bikás zászlócska / zászló", "Medvés zászlócska / zászló"], ["Bikás zászló", "Medvés zászló"],
+  ["Elliott 5. hullám", "Elliott 5. hullám (lefelé)"], ["Elliott 1–5 kész → ABC-korrekció", "Elliott 1–5 lefelé kész → ABC-korrekció felfelé"]];
+const mirrorName = nm => { const m = MN.find(x => x[0] === nm); return m ? m[1] : nm + " (tükör)"; };
+const mirrorKey = (k, s) => s > 0 ? k : k.replace("felső", "@").replace("alsó", "felső").replace("@", "alsó").replace("alja", "teteje");
+
+// az idősíkok összesítése
+const TFW = { "1h": 1, "4h": 2, "1D": 3 };
+export function combine(hyps, px, a) {
+  let bull = 0, bear = 0; const up = [], dn = [];
+  for (const h of hyps) { const w = (TFW[h.tf] || 1) * (h.state === "kitört" ? 1.5 : 1); if (h.dir > 0) { bull += w; up.push(h); } else { bear += w; dn.push(h); } }
+  const tg = (arr, d) => arr.flatMap(h => [h.target, h.target2].filter(x => x != null && d * (x - px) > 0));
+  const tu = tg(up, 1), td = tg(dn, -1);
+  const cluster = (xs) => { const s = xs.slice().sort((x, y) => x - y); let best = null; for (const x of s) { const c = s.filter(y => Math.abs(y - x) <= a); if (!best || c.length > best.n) best = { p: c.reduce((m, y) => m + y, 0) / c.length, n: c.length }; } return best && best.n >= 2 ? best : null; };
+  return { bull, bear, dir: bull > bear * 1.3 ? 1 : bear > bull * 1.3 ? -1 : 0, extUp: tu.length ? Math.max(...tu) : null, extDn: td.length ? Math.min(...td) : null,
+    nearUp: tu.length ? Math.min(...tu) : null, nearDn: td.length ? Math.max(...td) : null, clUp: cluster(tu), clDn: cluster(td), n: hyps.length };
+}
+
+// a chart-réteg: 1h / 4h / 1D értelmezések a chart gyertyáiból összerakva (+ napi), az összesítő címkével
+export function structsNow(bars, barSec, daily) {
+  const B = bars.filter(b => b.done !== false); if (B.length < 50) return { hyps: [], sum: null };
+  const tfs = [];
+  if (barSec <= 3600) tfs.push(["1h", aggregate(B, 3600)]);
+  if (barSec <= 14400) tfs.push(["4h", aggregate(B, 14400)]);
+  const D = (daily && daily.length > 30 ? daily : aggregate(B, 86400)).filter(b => b.done !== false); tfs.push(["1D", D]);
+  const hyps = [];
+  for (const [tf, X] of tfs) { if (X.length < 40) continue; const A = atrW(X), piv = zigPivots(X, A, 2); hyps.push(...readAt(X, A, piv, X.length - 1, tf)); }
+  const px = B[B.length - 1].c, a4 = (() => { const X = tfs.find(t => t[0] === "4h"); if (!X) return atrW(D)[D.length - 1]; const A = atrW(X[1]); return A[A.length - 1]; })();
+  return { hyps, sum: combine(hyps, px, a4), px };
+}
+export function structsLayer(bars, barSec, res, keep = 8) {
+  const items = []; if (!res || !res.hyps.length) return items; const B = bars.filter(b => b.done !== false), lastT = B[B.length - 1].t + barSec * 1000 * 6, f2 = x => x.toFixed(2);
+  const rank = h => (h.state === "kitört" ? 2 : h.state === "a vonalon" ? 1.5 : 1) * (TFW[h.tf] || 1);
+  const pick = res.hyps.slice().sort((x, y) => rank(y) - rank(x)).slice(0, keep);
+  for (const h of pick) { const col = h.dir > 0 ? "#089981" : "#F23645", st = h.state === "kitört" ? "solid" : "dashed";
+    for (const [t1, p1, t2, p2] of h.lines) items.push({ type: "line", t1, p1, t2, p2, color: col, width: TFW[h.tf] >= 2 ? 2 : 1, style: st });
+    items.push({ type: "line", t1: h.lines[h.lines.length - 1][2], p1: h.target, t2: lastT, p2: h.target, color: col, width: 1, style: "dotted" });
+    items.push({ type: "label", t: lastT, p: h.target, text: `${h.tf} ${h.name} (${h.state}) → ${f2(h.target)}${h.target2 != null ? " / " + f2(h.target2) : ""}${h.note ? " · " + h.note : ""}`, color: col, size: 10, align: "left", vAlign: "middle" }); }
+  const s = res.sum; if (s) { const t = B[B.length - 1].t, hi = Math.max(...B.slice(-80).map(b => b.h));
+    items.push({ type: "label", t, p: hi, text: `Szerkezetek (${s.n} értelmezés): bika ${s.bull.toFixed(1)} · medve ${s.bear.toFixed(1)} → ${s.dir > 0 ? "FEL" : s.dir < 0 ? "LE" : "vegyes"}` +
+      `${s.extUp != null ? ` · legextrémebb cél ↑ ${f2(s.extUp)}` : ""}${s.extDn != null ? ` · ↓ ${f2(s.extDn)}` : ""}${s.clUp ? ` · egybeesés ↑ ${f2(s.clUp.p)} (${s.clUp.n})` : ""}${s.clDn ? ` · ↓ ${f2(s.clDn.p)} (${s.clDn.n})` : ""}`,
+      color: "#2962FF", size: 11, bold: true, align: "right", vAlign: "above" }); }
+  return items;
+}

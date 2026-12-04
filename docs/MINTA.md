@@ -1,0 +1,19 @@
+# Több-értelmezéses mintafelismerő – állapot
+
+Zsófi kérése (2026-12-04): ugyanazt a szerkezetet egyszerre több mintaként olvasni (csésze ↔ fej-váll ↔ inverz Ádám & Éva ↔
+ék/folyosó oldal ↔ zászló/pennant az aljból ↔ Elliott-átfedés), több idősíkon, és távnak mindig a legextrémebb célt venni.
+
+## Szakaszok
+1. **Szerkezetolvasó** – `js/engine/structs.js` (kész, v1): 1h / 4h / 1D, cikcakk-pivotok (2 ATR), értelmezések:
+   dupla alj / Ádám & Éva, fordított fej-váll ferde nyakvonallal, csésze (+fül, TP1/TP2 Zsófi szerint), inverz Ádám & Éva
+   (söprés a csésze alja alatt), ék / csatorna (szélről = vonal-reteszt) / háromszög, zászló / zászlócska, Elliott 5. hullám és
+   kész 1–5 → ABC. Mind tükrözve is (medvés). Chart-réteg: „Szerkezetek”.
+2. **Összesítés** – `combine()` (kész, v1): irány-pontszám (1h 1, 4h 2, 1D 3; kitört 1,5×), legextrémebb cél fel/le,
+   legközelebbi cél, egybeeső célok (1 ATR-en belül).
+3. **Zsófi ellenőrzi a grafikonon** – folyamatban.
+4. Beépítés a kereskedésbe (kapcsolóval): nyakvonal- és trendvonal-reteszt TP-ként és reverse-ként, kitörés belépő,
+   a kör egy része a legextrémebb célig, prémium/diszkont + VOB egybeesés a minta hatótávjával.
+5. Mérés: 2 év (vakteszt: 1. év választ, 2. év ellenőriz), 18 hónap, tükör, stressz.
+
+## Teszt
+`node /tmp/st.mjs <ISO-dátum>` mintájára: az adatfájl 1h/4h/1D gyertyáin egy adott pillanat értelmezései.
