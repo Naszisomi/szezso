@@ -437,6 +437,21 @@ export function* simulateSBGen(bars, cfg) {
     const go = (d, why) => { const key = "ts" + d; if (sigLast[key] && T - sigLast[key] < 24 * 3600000) return; sigLast[key] = T; openRk(d, b, b.c, null, V.tsX ?? 1, d > 0 ? "Teknősleves long" : "Teknősleves short", why, atr[i], TAKER_, curLines); };
     if ((V.ts === 1 || V.ts === "long") && x.l < lo && li <= k - 96 && x.c > lo) go(1, `hamis kitörés a 20 napos mély (${f3(lo)}) alá, visszazárt fölé`);
     if ((V.ts === 1 || V.ts === "short") && x.h > hi && hj <= k - 96 && x.c < hi) go(-1, `hamis kitörés a 20 napos csúcs (${f3(hi)}) fölé, visszazárt alá`); }
+  // kísérlet (V.lsw, Zsófi 2026-12-04 – likviditási térkép erősséggel): az 1h gyertya kisöpör egy erős likviditási zsebet (egyenlő aljak /
+  //  csúcsok: legalább V.lswN pivot 0,15 ATR-en belül, az utolsó 600 órában, még ki nem söpörve), és visszazár a szint fölé/alá → a
+  //  söprés irányával szemben nyit (long az EQL alatt, short az EQH fölött). A zseb erőssége (a pivotok száma) a méretet is növeli.
+  let LSW = null;
+  function lswStep(i, b) { const T = b.t + 300000; if (T % 3600000 !== 0 || halted || V.noSB || sbDead) return; const F = fltPrep(), k = F.idx.get(T); if (k == null || k < 650) return; const H = F.H;
+    if (!LSW) { LSW = { lo: [], hi: [], a: [] }; const n = H.length; let s = 0; for (let q = 0; q < n; q++) { const tr = q ? Math.max(H[q].h - H[q].l, Math.abs(H[q].h - H[q - 1].c), Math.abs(H[q].l - H[q - 1].c)) : H[q].h - H[q].l; s = q < 14 ? (s * q + tr) / (q + 1) : (s * 13 + tr) / 14; LSW.a.push(s); }
+      for (let q = 5; q < n - 5; q++) { let L = true, Hh = true; for (let z = q - 5; z <= q + 5; z++) { if (z === q) continue; if (H[z].l <= H[q].l) L = false; if (H[z].h >= H[q].h) Hh = false; } if (L) LSW.lo.push(q); if (Hh) LSW.hi.push(q); } }
+    const a = LSW.a[k - 1], x = H[k], NN = V.lswN ?? 2;
+    const pools = (idx, hi) => { const out = []; for (const q of idx) { if (q < k - 600 || q > k - 6) continue; const p = hi ? H[q].h : H[q].l, g = out.find(o => Math.abs(o.p - p) <= 0.15 * a);
+        if (g) { g.n++; g.p = hi ? Math.max(g.p, p) : Math.min(g.p, p); g.last = q; } else out.push({ p, n: 1, last: q }); }
+      return out.filter(g => { if (g.n < NN) return false; for (let z = g.last + 1; z < k; z++) if (hi ? H[z].h > g.p + 0.05 * a : H[z].l < g.p - 0.05 * a) return false; return true; }); };
+    const go = (d, g) => { const key = "lsw" + d; if (sigLast[key] && T - sigLast[key] < 12 * 3600000) return; sigLast[key] = T;
+      openRk(d, b, b.c, null, Math.min(1.5, (V.lswX ?? 1) * (1 + 0.1 * (g.n - NN))), d > 0 ? "Likviditás-söprés long" : "Likviditás-söprés short", `${g.n}× ${d > 0 ? "egyenlő alj" : "egyenlő csúcs"} ${f3(g.p)} kisöpörve, visszazárt`, atr[i], TAKER_, curLines); };
+    if (V.lsw !== "short") for (const g of pools(LSW.lo, false)) if (x.l < g.p - 0.05 * a && x.c > g.p) { go(1, g); break; }
+    if (V.lsw !== "long") for (const g of pools(LSW.hi, true)) if (x.h > g.p + 0.05 * a && x.c < g.p) { go(-1, g); break; } }
   // kísérlet (V.bbWait, a mélypont-elemzésből: ha a 4h záró a Bollinger alsó szalagja alatt van – „a szalagon sétál” –, az esés
   //  a mérés szerint jellemzően folytatódik): a long DCA-lábak ilyenkor nem töltenek, kivárnak; amint a 4h záró visszatér a szalagon
   //  belülre, a már átlépett lábak piaci áron töltenek (lejjebb, mint a limit lett volna). Shortnál a felső szalaggal fordítva.
@@ -1049,6 +1064,7 @@ export function* simulateSBGen(bars, cfg) {
     if (V.cme && S4) cmeStep(i, b);
     if ((V.sigRs || V.sigVb) && S4) sigStep(i, b);
     if (V.ts && S4) tsStep(i, b);
+    if (V.lsw && S4) lswStep(i, b);
     if (V.cupGap && S4 && (V.cupAE || V.cupBO)) cgScenStep(i, b);
     if (V.d1Tgt && IDO && S4) d1Step(i, b);
     if (V.patRev && S4) ptStep(i, b, lines);
@@ -1273,7 +1289,7 @@ export function* simulateSBGen(bars, cfg) {
   //  (1) a teljes eddigi tartomány (ATH–ATL), (2) a nagy mozgás tartománya (az utolsó V.merLook nap csúcsa–mélye, 4h gyertyákból).
   //  Mindkettőn a kör irányába mért mélység fib-szintekkel: long a csúcstól lefelé 0,5 / 0,618 / 0,786 / 0,886-on túl egyre nagyobb,
   //  0,382 fölött kisebb (shortnál fordítva). A két szorzó összeszorozva, V.merMin–V.merMax közé vágva. V.mer = "up": csak növel.
-  let MERI = null;
+  var MERI = null;   // var: a fő ciklus korábban fut, mint ez a sor (TDZ)
   function merMul(dir, P, T) { if (!V.mer) return 1; const H4 = cfg.bars4h; if (!H4 || H4.length < 50) return 1;
     if (!MERI) { const t = [], mx = [], mn = []; let M = -Infinity, N = Infinity; for (const x of H4) { M = Math.max(M, x.h); N = Math.min(N, x.l); t.push(x.t + 14400000); mx.push(M); mn.push(N); } MERI = { t, mx, mn }; }
     let lo = 0, hi = MERI.t.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (MERI.t[m] <= T) { k = m; lo = m + 1; } else hi = m - 1; } if (k < 30) return 1;
@@ -1283,11 +1299,12 @@ export function* simulateSBGen(bars, cfg) {
     const m = one(MERI.mx[k], MERI.mn[k]) * one(H, L); return Math.min(V.merMax ?? 2, Math.max(V.merMin ?? 0.6, m)); }
   function openRk(dir, b, e, sub, frac, window, why, atrv, fee, lines) {
     if (halted || V.noSB || sbDead || (cfg.startT && b.t < cfg.startT)) return null;
-    if (V.mer) frac *= merMul(dir, e, b.t + 300000);
     { const v = fltVeto(dir, b.t + 300000); if (v) { (globalThis.__veto = globalThis.__veto || []).length < 5000 && globalThis.__veto.push({ t: b.t, dir, window, v }); return null; } frac *= fltSize(dir, b.t + 300000); }
     if (!sub) { for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < SLN) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } } }
     else if (liveSub(sub, dir) >= SLN) return null;
     if (!sub) return null;
+    // V.merSolo: a meridiános nagyítás csak akkor, ha a számlán nincs másik azonos irányú nyitott kör (nem halmozódik)
+    if (V.mer && (!V.merSolo || liveSub(sub, dir) === 0)) frac *= merMul(dir, e, b.t + 300000);
     const T = b.t + 300000, pool = [...(cfg.ob1dAt ? cfg.ob1dAt(T, dir) : []), ...(cfg.userLines ? cfg.userLines(T).map(x => x.p) : []), ...(V.vobDca ? vobAlive(T, dir).map(o => o.poc) : [])], legs = [{ p: e, why: "entry", units: U0 }];
     for (let q = 1; q < 4; q++) { const prev = legs[q - 1].p, st = stepD(prev, 4), g = pool.filter(p => dir * (prev - p) >= st).sort((x, y) => dir * (y - x))[0];
       legs.push({ p: g ?? prev - dir * st, why: g != null ? `DCA${q} (1d order blokk / rajzolt vonal, ≥ 4 $)` : DP ? `DCA${q} (${Math.round(DP * 1000) / 10} %)` : `DCA${q} (4 $)`, units: LU[q] }); }
