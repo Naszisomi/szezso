@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#111111">
+<title>szezso robot</title>
+<!-- A robot saját Robot-oldala (main.mjs szolgálja ki: https://…ts.net/). Ugyanaz a Robot fül, mint az appban, de a robot címéről,
+     így a böngésző nem blokkolja. A hozzáférési kód csak ezen az eszközön marad (localStorage). -->
+<style>
+  body { font: 15px/1.4 system-ui, sans-serif; margin: 12px; color: #111; background: #fff; }
+  button { font: inherit; padding: 6px 10px; margin: 2px 0; border: 1px solid #999; border-radius: 6px; background: #f2f2f2; color: #111; }
+  table { border-collapse: collapse; font-size: 14px; } th, td { border: 1px solid #ddd; padding: 4px 6px; text-align: right; } th:first-child, td:first-child { text-align: left; }
+  .muted { color: #555; font-size: 13px; }
+</style>
+</head>
+<body>
+<div id="app">Betöltés…</div>
+<script type="module">
+const RK = "szezso.secret.robots";
+let r = []; try { r = JSON.parse(localStorage.getItem(RK)) || []; } catch {}
+if (!Array.isArray(r) || !r.length || r[0].url !== location.origin) {
+  const token = (prompt("Hozzáférési kód (a robot indításkor kiírja):") || "").trim();
+  r = [{ name: "Soma", url: location.origin, token }];
+  try { localStorage.setItem(RK, JSON.stringify(r)); } catch {}
+}
+const { renderRobot } = await import("/robotview.js");
+renderRobot(document.getElementById("app"));
+</script>
+</body>
+</html>

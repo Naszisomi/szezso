@@ -10,12 +10,14 @@ import path from "path";
 import http from "http";
 import readline from "readline";
 import { execFile } from "child_process";
+import { fileURLToPath } from "url";
 import { DATA_DIR, loadKeys } from "./keystore.mjs";
 import { Okx, instrument } from "./okx.mjs";
 import { makeEngine, RULES } from "./engine.mjs";
 import { desiredState } from "./desired.mjs";
 import { plan, execute, readActual } from "./reconcile.mjs";
 
+const HERE = path.dirname(fileURLToPath(import.meta.url)), PANEL_F = path.join(HERE, "panel.html"), PANEL_JS = path.join(HERE, "..", "js", "robotview.js");
 const CFG_F = path.join(DATA_DIR, "config.json"), STATE_F = path.join(DATA_DIR, "state.json"), LOG_F = path.join(DATA_DIR, "log.jsonl");
 const DEF = { mode: "dry", instId: "HYPE-USD_UM_XPERP-310523", start: Date.now(), accounts: { "Fő": 51000, "Al1": 51000 }, lever: 10,
   warnPct: 0.70, pausePct: 0.50, staleMs: 120000, port: 8787, deadman: 900, locked: false, token: null };
@@ -94,6 +96,11 @@ async function cycle() {
 http.createServer((req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*"); res.setHeader("Access-Control-Allow-Private-Network", "true"); res.setHeader("Access-Control-Allow-Headers", "*");
   if (req.method === "OPTIONS") { res.end(); return; }
+  // saját Robot-oldal (2026-12-04): https://…ts.net/ – ugyanarról a címről jön, mint az állapot, így a tablet Chrome-ja nem blokkolja
+  //  (a github.io-s app → Tailscale-cím kérést a böngésző letiltja). Csak ez a két rögzített fájl megy kód nélkül; adat és gombok kóddal.
+  if (req.method === "GET" && /^\/(\?.*)?$|^\/robotview\.js(\?.*)?$/.test(req.url)) { const js = req.url.startsWith("/robotview.js");
+    res.setHeader("Content-Type", js ? "text/javascript; charset=utf-8" : "text/html; charset=utf-8"); res.setHeader("Cache-Control", "no-store");
+    res.end(fs.readFileSync(js ? PANEL_JS : PANEL_F)); return; }
   const tok = req.headers["x-szezso-token"] || new URL(req.url, "http://x").searchParams.get("t");
   if (tok !== cfg.token) { res.statusCode = 401; res.end(JSON.stringify({ msg: "Hiányzó vagy hibás hozzáférési kód." })); return; }
   req.url = req.url.replace(/\?.*$/, "");

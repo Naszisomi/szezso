@@ -38,5 +38,7 @@ Az ablak maradjon nyitva (a robot benne fut). Újraindítás után újra el kell
    (Soma létrehozza, Zsófi tabletjét meghívja).
 2. A Tailscale admin oldalon: DNS → **MagicDNS** és **HTTPS Certificates** bekapcsolása.
 3. Soma gépén PowerShell-ben (egyszer): `tailscale serve --bg 8787` – kiírja a címet, pl. `https://soma-pc.xxxx.ts.net`.
-4. A tableten a szezso app → **Robot** fül → „+ robot”: név `Soma`, a fenti cím, a hozzáférési kód.
+4. A tableten **Chrome-ban** a fenti cím (pl. `https://soma-pc.xxxx.ts.net/`) → egyszer a hozzáférési kód → ⋮ menü →
+   „Hozzáadás a kezdőképernyőhöz”. Ez a robot saját Robot-oldala (ugyanaz, mint az app Robot füle), a robot címéről jön, így a
+   böngésző nem blokkolja. (Az app Robot fülén „+ robot”-tal hozzáadva a Chrome a github.io → Tailscale-cím kérést letiltja.)
 Így a vezérlés csak a ti két eszközötök között, titkosítva megy; az internetre semmi nincs kinyitva.
