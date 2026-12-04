@@ -115,7 +115,21 @@ function bullReads(Q, i, a, px, add, trend = 0) {
     const lows2 = R.filter(q => !q.hi).sort((x, y) => x.p - y.p), spring = lows2.length >= 2 && lows2[0].p < lows2[1].p - 0.3 * a && lows2[0].i > R[0].i;
     add({ name: (spring ? "Reakkumuláció (rugó megvolt)" : "Reakkumuláció") + (lo - base < 1.5 * hgt ? " a nagy emelkedő folyosóban" : ""), dir: 1, state: px > hi ? "kitört" : "alakul", trigger: hi, target: hi + hgt, stop: (spring ? lows2[0].p : lo) - 0.3 * a, ex: spring ? lows2[0].p : lo,
       lines: [[R[0].i, hi, i, hi], [R[0].i, lo, i, lo]], key: "sáv teteje", note: `sáv ${Math.min(Math.abs(lo), Math.abs(hi)).toFixed(1)}–${Math.max(Math.abs(lo), Math.abs(hi)).toFixed(1)}` }); break; }
-  // 6) Elliott 1–5  // 6) Elliott 1–5: p0 alj, p1 csúcs, p2 alj, p3 csúcs, p4 alj, (p5 csúcs)
+  // 10) jövőbe vetített forgatókönyvek (Zsófi: „ha 55,7 alá söpör, abból inverz fej-váll lesz”) – kijelzés és fél súly az
+  //   összesítésben, belépőt nem ad: (a) lehetséges fordított fej-váll: bal váll (alj) és nyak (csúcs) megvan, az ár visszaesik a
+  //   bal váll felé → ha alá söpör (fej) és visszafordul, a cél a nyak + (nyak − fej); (b) csésze, a jobb oldal épül: bal perem,
+  //   alj, az ár már a mélység 38 %-a fölött → a perem, utána fél és teljes mélység
+  if (n >= 3) { const LIVE = Q[n - 1], L1 = Q[n - 3], H1 = Q[n - 2];
+    if (!LIVE.hi && LIVE.live && !L1.hi && H1.hi && px > L1.p && px < H1.p && px - L1.p <= 0.4 * (H1.p - L1.p) && H1.p - L1.p >= 3 * a) {
+      const head = L1.p - Math.max(a, 0.15 * (H1.p - L1.p));
+      add({ name: "Forgatókönyv: fordított fej-váll, ha a bal váll alá söpör", dir: 1, state: "forgatókönyv", trigger: L1.p, target: H1.p + (H1.p - head), stop: head - a,
+        lines: [[L1.i, L1.p, i, L1.p], [H1.i, H1.p, i, H1.p]], key: "bal váll alja (söprés)", note: `fej ~${Math.abs(head).toFixed(1)}, nyak ${Math.abs(H1.p).toFixed(1)}` }); } }
+  for (let j = n - 3; j >= Math.max(0, n - 8); j--) { const R0 = Q[j]; if (!R0.hi) continue; const rest = Q.slice(j + 1); if (rest.length < 2 || rest.some(q => q.hi && q.p > R0.p)) continue;
+    const bot = rest.filter(q => !q.hi).reduce((m, q) => !m || q.p < m.p ? q : m, null); if (!bot) continue; const depth = R0.p - bot.p; if (depth < 4 * a) continue;
+    if ((px - bot.p) / depth < 0.38 || px >= R0.p) continue;
+    add({ name: "Forgatókönyv: csésze, a jobb oldal épül", dir: 1, state: "forgatókönyv", trigger: R0.p, target: R0.p + 0.5 * depth, target2: R0.p + depth, stop: bot.p - 0.3 * a,
+      lines: [[R0.i, R0.p, bot.i, bot.p], [bot.i, bot.p, i, px], [R0.i, R0.p, i, R0.p]], key: "bal perem", note: `szélső pont ${Math.abs(bot.p).toFixed(1)}, a jobb oldal ${Math.round((px - bot.p) / depth * 100)} %-nál` }); break; }
+  // 6) Elliott 1–5: p0 alj, p1 csúcs, p2 alj, p3 csúcs, p4 alj, (p5 csúcs)
   for (const len of [6, 5]) { if (n < len) continue; const P = Q.slice(n - len); if (P[0].hi) continue;
     const [p0, p1, p2, p3, p4, p5] = P; const w1 = p1.p - p0.p, w3 = p3.p - p2.p;
     if (!(p2.p > p0.p && p3.p > p1.p && p4.p > p1.p && w3 > 0.8 * w1)) continue;
@@ -182,7 +196,7 @@ const MN = [["Fordított fej-váll", "Fej-váll"], ["Dupla alj", "Dupla csúcs"]
   ["Inverz Ádám & Éva (söprés a csésze alja alatt)", "Inverz Ádám & Éva (söprés a fordított csésze teteje fölött)"], ["Eső ék", "Emelkedő ék"], ["Eső csatorna – kitörés felfelé", "Emelkedő csatorna – kitörés lefelé"],
   ["Eső csatorna – alsó szélről", "Emelkedő csatorna – felső szélről"], ["Emelkedő csatorna – alsó szélről", "Eső csatorna – felső szélről"], ["Emelkedő háromszög", "Eső háromszög"],
   ["Szimmetrikus háromszög – kitörés felfelé", "Szimmetrikus háromszög – kitörés lefelé"], ["Bikás zászlócska (szűkülő)", "Medvés zászlócska (szűkülő)"], ["Bikás zászló", "Medvés zászló"], ["Tripla alj", "Tripla csúcs"], ["Eső táguló ék", "Emelkedő táguló ék"], ["Táguló forma – alsó szélről", "Táguló forma – felső szélről"], ["Reakkumuláció (rugó megvolt)", "Redisztribúció (felfelé söprés megvolt)"], ["Reakkumuláció", "Redisztribúció"], ["Reakkumuláció a nagy emelkedő folyosóban", "Redisztribúció a nagy eső folyosóban"], ["Reakkumuláció (rugó megvolt) a nagy emelkedő folyosóban", "Redisztribúció (felfelé söprés megvolt) a nagy eső folyosóban"],
-  ["Elliott 5. hullám", "Elliott 5. hullám (lefelé)"], ["Elhagyott szűkülő ék retesztje (fölülről)", "Elhagyott szűkülő ék retesztje (alulról)"], ["Elhagyott háromszög retesztje (fölülről)", "Elhagyott háromszög retesztje (alulról)"], ["Elhagyott folyosó retesztje (fölülről)", "Elhagyott folyosó retesztje (alulról)"], ["Elliott 1–5 kész → ABC-korrekció", "Elliott 1–5 lefelé kész → ABC-korrekció felfelé"]];
+  ["Elliott 5. hullám", "Elliott 5. hullám (lefelé)"], ["Forgatókönyv: fordított fej-váll, ha a bal váll alá söpör", "Forgatókönyv: fej-váll, ha a bal váll fölé söpör"], ["Forgatókönyv: csésze, a jobb oldal épül", "Forgatókönyv: fordított csésze, a jobb oldal épül"], ["Elhagyott szűkülő ék retesztje (fölülről)", "Elhagyott szűkülő ék retesztje (alulról)"], ["Elhagyott háromszög retesztje (fölülről)", "Elhagyott háromszög retesztje (alulról)"], ["Elhagyott folyosó retesztje (fölülről)", "Elhagyott folyosó retesztje (alulról)"], ["Elliott 1–5 kész → ABC-korrekció", "Elliott 1–5 lefelé kész → ABC-korrekció felfelé"]];
 const mirrorName = nm => { const m = MN.find(x => x[0] === nm); return m ? m[1] : nm + " (tükör)"; };
 const mirrorKey = (k, s) => s > 0 ? k : k.replace("felső", "@").replace("alsó", "felső").replace("@", "alsó").replace("alja", "teteje");
 
@@ -192,7 +206,7 @@ const REACH = { "1h": 0.2, "4h": 0.4, "1D": 0.8, "1W": 1.5 };
 export function combine(hyps, px, a) {
   let bull = 0, bear = 0; const up = [], dn = [];
   const grp = new Map();
-  for (const h of hyps) { let w = (TFW[h.tf] || 1) * (h.state === "kitört" ? 1.5 : 1);
+  for (const h of hyps) { let w = (TFW[h.tf] || 1) * (h.state === "kitört" ? 1.5 : h.state === "forgatókönyv" ? 0.5 : 1);
     if (h.eg) { const g = grp.get(h.eg); if (g) { if (w > g.w) { if (g.d > 0) bull += 1.3 * (w - g.w); else bear += 1.3 * (w - g.w); g.w = w; } (h.dir > 0 ? up : dn).push(h); continue; } grp.set(h.eg, { w, d: h.dir }); w *= 1.3; }
     if (h.dir > 0) { bull += w; up.push(h); } else { bear += w; dn.push(h); } }
   const tg = (arr, d) => arr.flatMap(h => [h.target, h.target2].filter(x => x != null && d * (x - px) > 0));
