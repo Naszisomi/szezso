@@ -26,7 +26,8 @@ const pm = Object.create(PlanManager.prototype);
 pm.data = new Map([["HYPE", { bars: f(dec(H.b1h)), bars4: f(dec(H.b4h)), bars15: f(agg(b5, 900000)), bars5: f(b5), daily: dec(H.d1) }]]);
 pm.insts = { HYPE: { tick: 0.001, short: 'HYPE', key: 'HYPE' } }; pm.sims = new Map();
 pm.merge = (a, b) => { const m = new Map(a.map(x => [x.t, x])); for (const x of b) m.set(x.t, x); return [...m.values()].sort((p, q) => p.t - q.t); };
-const s = (await pm.prepOssz('HYPE', process.env.KIND || 'h18')).sb, tr = s.trades.filter(t => t.fills.length);
+const SIM = await pm.prepOssz('HYPE', process.env.KIND || 'h18'); if (process.env.SCLONE) { try { const t0 = Date.now(), c = structuredClone(SIM); console.log('structuredClone ok', JSON.stringify(c).length, 'byte', Date.now() - t0, 'ms'); } catch (e) { console.log('structuredClone HIBA', e.message); } }
+const s = SIM.sb, tr = s.trades.filter(t => t.fills.length);
 const net = s.events.reduce((x, e) => x + e.pnl, 0), by = {};
 for (const t of tr) { const k = (t.hg ? 'kísérő short' : t.rec ? 'tripla long' : t.pt ? 'Mintacél-forduló' : t.ido ? 'Gyors esés long' : t.idoD ? 'Gyors esés DCA' : t.pe ? 'Minta-belépő' : t.bnc ? (t.dir < 0 ? 'Sell the first bounce' : 'Buy the first dip') : t.rk ? 'RSI-KDJ' : t.safe ? 'Biztos' : 'SB-rács') + '@' + t.sub, g = by[k] = by[k] || { n: 0, net: 0, vesztes: 0 }, p = t.realized - t.fees + (t.unreal || 0); g.n++; g.net += p; if (p < 0) g.vesztes++; }
 for (const g of Object.values(by)) g.net = Math.round(g.net);

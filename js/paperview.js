@@ -27,7 +27,8 @@ export function renderPaper(el, plans, key, rerender) {
   PL = plans; RR = rerender;
   if (!fundHooked && typeof document !== "undefined") { fundHooked = true; document.addEventListener("szezso:fund", () => { if (RR) RR(); }); }
   if (!globalThis.__abHooked && typeof document !== "undefined") { globalThis.__abHooked = true;
-    document.addEventListener("click", e => { const r = e.target.closest && e.target.closest("[data-recalc]"); if (r && PL) { const k = r.dataset.recalc; if (PL.osszSims) { delete PL.osszSims[k]; delete PL.osszSims[k + "B"]; } if (RR) RR(); } });
+    document.addEventListener("click", e => { const r = e.target.closest && e.target.closest("[data-recalc]"); if (r && PL) { const k = r.dataset.recalc; r.disabled = true; r.textContent = "számol…";
+      Promise.all([PL._prepOssz("HYPE", k, true), PL._prepOssz("HYPE", k + "B", true)]).catch(() => {}).then(() => { if (RR) RR(); }); } });
     document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-ab]"); if (b) { setPref("paper.abView", b.dataset.ab); if (RR) RR(); } });
     document.addEventListener("change", e => { const i = e.target.closest && e.target.closest("[data-livestart]"); if (i && i.value) { const t = new Date(i.value).getTime(); if (isFinite(t)) { setPref("paper.liveStart", t); if (PL) { PL.sims.clear(); PL.simBc = null; if (PL.osszSims) { delete PL.osszSims.elo; delete PL.osszSims.eloB; } } if (RR) RR(); } } }); }
   const live = plans.sim(key), bal = plans.balances(), f = x => (+x).toFixed(3);
@@ -39,7 +40,7 @@ export function renderPaper(el, plans, key, rerender) {
   if (OS) {
     sim = plans.simOssz(key, KIND);
     if (!sim) {
-      el.innerHTML = `<h2>Papírkereskedés – HYPE</h2>${viewTabs(view)}<p class="muted">Számolás (${KIND_TXT[KIND]})… ${KIND === "h24" ? "2–4 perc" : KIND === "h18" ? "1–2 perc" : KIND === "elo" ? "fél–1 perc" : "fél perc"}.</p>`;
+      el.innerHTML = `<h2>Papírkereskedés – HYPE</h2>${viewTabs(view)}<p class="muted">Számolás (${KIND_TXT[KIND]})… <b id="ossz-prog-${KIND}">0 %</b> – közben a felület használható.</p>`;
       bindViews(el, rerender);
       plans.prepOssz(key, KIND).then(() => rerender()).catch(e => { el.insertAdjacentHTML("beforeend", `<p class="dn">Hiba: ${String(e.message || e)}</p>`); });
       return;

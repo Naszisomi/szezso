@@ -10,7 +10,7 @@ import { nyToUtc, nyDate } from "./ind/milana.js";
 import { computeGaps, atr } from "./engine/gaps.js";
 import { rsi } from "./engine/osc.js";
 import { simulate, ACC_NAMES } from "./grid.js";
-import { simulateSB } from "./sb.js";
+import { simulateSBGen } from "./sb.js";
 import { cmeGaps } from "./engine/cmegap.js";
 import { ofVeto } from "./ofveto.js";
 import { nyClock } from "./engine/ny.js";
@@ -23,7 +23,7 @@ import { volDivergence } from "./engine/extra.js";
 import { vol3 } from "./engine/crt3.js";
 import { loadDrawings } from "./drawings.js";
 import { updateJournal } from "./journal.js";
-import { saveCandles, getPref, setPref } from "./store.js";
+import { saveCandles, getPref, setPref, simGet, simPut } from "./store.js";
 import { hlFunding } from "./hl.js";
 import { okxFunding } from "./okx.js";
 export { ACC_NAMES };
@@ -321,7 +321,11 @@ export class PlanManager {
 
   // a folyamatos rács végigjátszása a 15m gyertyákon (csak HYPE-pal kereskedünk: a többinél méretezés nélkül)
   // src: { d, st } – más adatokon (pl. az összimuláció: 55 nap + élő) is lefuttatható; ilyenkor nem kerül a gyorsítótárba
-  runSim(key, src) {
+  runSim(key, src) { const g = this.runSimGen(key, src); let r = g.next(); while (!r.done) r = g.next(); return r.value; }
+  // darabolt futtatás (v4.68): a számolás közben a felület él; prog(0–1) a folyamatjelzőnek
+  async runSimAsync(key, src, prog) { const g = this.runSimGen(key, src); let r = g.next(), t0 = Date.now();
+    while (!r.done) { if (Date.now() - t0 > 40) { if (prog) try { prog(r.value); } catch {} await new Promise(res => setTimeout(res, 0)); t0 = Date.now(); } r = g.next(); } return r.value; }
+  *runSimGen(key, src) {
     const d = src ? src.d : this.data.get(key), st = src ? src.st : this.store(key), hype = this.insts[key].short === "HYPE";
     if (!d || !d.bars15.length) return null;
     const days = Object.values(st.days).sort((a, b) => a.T - b.T).map(x => ({ ...x, L: londonClose(x.T) }));   // v2.8: a rajzolt nyíl nem swing-cél
@@ -392,15 +396,16 @@ export class PlanManager {
     if (hype && RULES.v >= 4.62 && !(this.cmeList && Date.now() - this.cmeT < 600000)) this.loadCme();
     // Zsófi, 2026-12-03: az „Élő” a tényleges papír-kezdéstől (pref paper.liveStart; alapból 2026.11.26. 00:00) – előtte nincs új kör, a jelzők a teljes előzményből számolnak
     const startT = !src && RULES.v >= 4.66 ? +getPref("paper.liveStart", 1795647600000) : (src && src.startT) || 0;
-    const sbRun = hype && d.bars5 && days[0] ? extEq => simulateSB(d.bars5.filter(b => b.t >= days[0].T), { ...v4cfg, startT, maker: VEN.maker, taker: VEN.taker, fund: FM || null, userLines, v: V4 ? { noExt: 1, ...V } : V, sb3: RULES.v >= 3, bePlus: RULES.v >= 3.3 ? 0.1 : null, extBE: RULES.v >= 3.2 ? 0.5 : null, sbGuard: RULES.v >= 3.1 ? 'ema' : null, wyAt, arrowDir: RULES.v >= 4.5 ? null : arrowDir, dailyAt, trend, filter, tick, sized: true, bal: bal.SB * X, swan: SWAN, extStart: ACC_NAMES.reduce((s, a) => s + bal[a], 0), extEq, bars1h: d.bars,
+    const sbRun = hype && d.bars5 && days[0] ? extEq => simulateSBGen(d.bars5.filter(b => b.t >= days[0].T), { ...v4cfg, startT, maker: VEN.maker, taker: VEN.taker, fund: FM || null, userLines, v: V4 ? { noExt: 1, ...V } : V, sb3: RULES.v >= 3, bePlus: RULES.v >= 3.3 ? 0.1 : null, extBE: RULES.v >= 3.2 ? 0.5 : null, sbGuard: RULES.v >= 3.1 ? 'ema' : null, wyAt, arrowDir: RULES.v >= 4.5 ? null : arrowDir, dailyAt, trend, filter, tick, sized: true, bal: bal.SB * X, swan: SWAN, extStart: ACC_NAMES.reduce((s, a) => s + bal[a], 0), extEq, bars1h: d.bars,
       // vastag egyezésvonalak a silver bullet belépőjéhez: az adott nap tervéből (15m, 1h, 4h)
       gpz: t => { const day = days.filter(x => x.T <= t).pop() || days[0]; return (day.long && day.long.cand && day.long.cand.gpz) || (day.short && day.short.cand && day.short.cand.gpz) || []; },
       cfLines: t => { const day = days.filter(x => x.T <= t).pop() || days[0]; return ["long", "short"].flatMap(k => day[k] && day[k].cand ? ["m15", "h1", "h4"].flatMap(f => (day[k].cand[f] && day[k].cand[f].cf) || []) : []).filter(g => g.n >= 5); } }) : null;
     // vészfék a teljes fiókra (rács + SB): az SB előzetes görbéje a rácsnak, a rács görbéje az SB-nek
-    const sb0 = sbRun ? sbRun(null) : null;
-    const sim = simulate((V.noGrid ?? RULES.v >= 4) ? [] : days, bars, { ...gridCfg, extStart: hype ? bal.SB : 0, extEq: sb0 ? curveAt(sb0.curve) : null }, Date.now());
+    const noGrid = V.noGrid ?? RULES.v >= 4;   // v4.68: rács nélkül az első (extEq nélküli) SB-futás csak a rácsnak kellett – kihagyva, fele annyi számolás
+    const sb0 = sbRun && !noGrid ? yield* sbRun(null) : null;
+    const sim = simulate(noGrid ? [] : days, bars, { ...gridCfg, extStart: hype ? bal.SB : 0, extEq: sb0 ? curveAt(sb0.curve) : null }, Date.now());
     sim.days = days; sim.key = key; sim.hype = hype; sim.rules = RULES;
-    if (sbRun) sim.sb = sbRun(curveAt(sim.curve));
+    if (sbRun) sim.sb = yield* sbRun(curveAt(sim.curve));
     // RSI kereskedés: mindig a legalsó rácsnak fenntartott számlán (Al4); a vészfék itt is megállítja az új belépőt
     if (hype && days[0] && (V.noRSI ?? RULES.v >= 3.3)) sim.rsi = { trades: [], events: [] };   // v3.3: az RSI-kereskedés kikerült (nullás volt)
     else if (hype && days[0]) {
@@ -459,7 +464,10 @@ export class PlanManager {
   simB(key) { const d = this.data.get(key); if (!d || !d.bars15.length) return null; const lt = d.bars15[d.bars15.length - 1].t;
     if (this.simBc && this.simBc.key === key && this.simBc.lt === lt && this.simBc.n === this.sims.size) return this.simBc.sim;
     const sim = this.runSim(key, { d, st: this.store(key), v: { ...(this.variant || {}), sigX: RULES.v >= 4.67 ? 0.5 : 1 }, startT: RULES.v >= 4.66 ? +getPref("paper.liveStart", 1795647600000) : 0 }); this.simBc = { key, lt, sim, n: this.sims.size }; return sim; }
-  async prepOssz(key, kind = "ossz") {
+  // v4.68: egy nézet egyszerre csak egyszer számol (a darabolt futás alatt jövő újrarajzolások ugyanarra várnak)
+  prepOssz(key, kind = "ossz") { this.osszPend = this.osszPend || {}; if (this.osszPend[kind]) return this.osszPend[kind];
+    const pr = this._prepOssz(key, kind).finally(() => { delete this.osszPend[kind]; }); this.osszPend[kind] = pr; return pr; }
+  async _prepOssz(key, kind = "ossz", force = false) {
     if (key === "HYPE") { await this.loadFund(); if (RULES.v >= 4.62) await this.loadCme(); }
     if (this.insts[key].short !== "HYPE") return null;
     // v4.55: „2 év + élő” (kind "h24") a data/h24-hype.json-ból (2024.12.18-tól); a 180 nap és a 18 hónap a h18-ból
@@ -479,17 +487,25 @@ export class PlanManager {
     const d = this.data.get(key), B = this.osszBases[FILE], st = this.store(key);
     const lastLive = d && d.bars15.length ? d.bars15[d.bars15.length - 1].t : 0;
     this.osszSims = this.osszSims || {};
-    const c = this.osszSims[kind];
-    if (c && c.lastLive === osszBucket(kind, lastLive)) return c.sim;
+    const c = this.osszSims[kind], BK = osszBucket(kind, lastLive);
+    if (!force && c && c.lastLive === BK) return c.sim;
+    // v4.68: az eszközön tárolt eredmény – ha ugyanabból az órából/napból van, azonnal kész; ha régebbi, azonnal megmutatja,
+    //  és a háttérben (darabolva) újraszámol, utána frissül a nézet
+    let SK = null; try { SK = "ossz|" + kind + "|v" + RULES.v + "|r" + RULES.reset + "|" + JSON.stringify([getPref("paper.liveStart", 1795647600000), getPref("paper.bal7", {}), getPref("paper.transfers", []), REAL_V, (() => { try { return loadDrawings(key).length; } catch { return 0; } })()]); } catch { SK = null; }
+    if (SK && !force) { const hit = await simGet(SK);
+      if (hit && hit.sim) { this.osszSims[kind] = { lastLive: BK, sim: hit.sim };
+        if (hit.bk !== BK) setTimeout(() => { this._prepOssz(key, kind, true).then(() => { if (typeof document !== "undefined") document.dispatchEvent(new CustomEvent("szezso:fund")); }).catch(() => {}); }, 3000);
+        return hit.sim; } }
     const m = (a, b) => this.merge(a, b || []);
     // 180 nap: ugyanabból az adatból, csak az utolsó 180 nap tervei (a jelzők a teljes előzményből számolnak)
     const from = ELO ? LS - 200 * DAY : kb === "h18" || kb === "h24" ? (B.from ?? Math.min(...Object.values(B.days).map(x => x.T))) : B.until - 180 * DAY, bd = Object.fromEntries(Object.entries(B.days).filter(([, x]) => x.T >= from));
     const src = { d: { bars5: m(B.bars5, d.bars5), bars15: m(B.bars15, d.bars15), bars: m(B.bars, d.bars), bars4: m(B.bars4, d.bars4), daily: m(B.daily, d.daily) },
       st: { days: { ...bd, ...st.days } }, v: kB ? { ...REAL_V, sigX: RULES.v >= 4.67 ? 0.5 : 1 } : REAL_V, startT: ELO ? LS : 0 };
     await new Promise(r => setTimeout(r, 30));                     // a „számolás…” felirat kirajzolódhasson
-    const sim = this.runSim(key, src);
+    const sim = await this.runSimAsync(key, src, p => { if (typeof document === "undefined") return; const e = document.getElementById("ossz-prog-" + kind); if (e) e.textContent = Math.round(p * 100) + " %"; });
     if (sim) { sim.ossz = { from, until: B.until, synth: kb === "h18" || kb === "h24" ? B.synth : null, kind }; sim.balUsed = null; }
-    this.osszSims[kind] = { lastLive: osszBucket(kind, lastLive), sim };
+    this.osszSims[kind] = { lastLive: BK, sim };
+    if (SK && sim) simPut(SK, { bk: BK, sim });
     return sim;
   }
   simOssz(key, kind = "ossz") { const d = this.data.get(key), lastLive = d && d.bars15.length ? d.bars15[d.bars15.length - 1].t : 0, c = (this.osszSims || {})[kind]; return c && c.lastLive === osszBucket(kind, lastLive) ? c.sim : null; }

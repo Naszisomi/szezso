@@ -44,3 +44,21 @@ export function merge(a, b) {
 // Beállítások (számlafül, idősík, elrendezés) megjegyzése.
 export function getPref(k, d) { try { const v = localStorage.getItem("szezso." + k); return v === null ? d : JSON.parse(v); } catch { return d; } }
 export function setPref(k, v) { try { localStorage.setItem("szezso." + k, JSON.stringify(v)); } catch {} }
+
+// v4.68 (2026-12-04): a kiszámolt papír-nézetek tárolása (külön adatbázis), hogy újratöltés után ne számoljon elölről
+function openSim() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open("szezso-sim", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("sims");
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+export async function simGet(k) {
+  try { if (typeof indexedDB === "undefined") return null; const db = await openSim();
+    return await new Promise(res => { const q = db.transaction("sims").objectStore("sims").get(k); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); });
+  } catch { return null; }
+}
+export async function simPut(k, v) {
+  try { if (typeof indexedDB === "undefined") return; const db = await openSim(); db.transaction("sims", "readwrite").objectStore("sims").put(v, k); } catch { /* csak gyorsítás */ }
+}
