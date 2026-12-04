@@ -30,6 +30,7 @@ import { UNITS } from "./engine/tradeutil.js";
 import { unitFor } from "./grid.js";
 import { makeFilter, to15 } from "./filters.js";
 import { rsi, kdj } from "./engine/osc.js";
+import { makeSz } from "./engine/structs.js";
 import { patterns2 } from "./engine/patterns2.js";
 import { computeGaps, GAP_DEFAULTS, atr as atrG } from "./engine/gaps.js";
 import { allPatterns } from "./engine/patterns.js";
@@ -439,6 +440,20 @@ export function* simulateSBGen(bars, cfg) {
     const go = (d, why) => { const key = "ts" + d; if (sigLast[key] && T - sigLast[key] < 24 * 3600000) return; sigLast[key] = T; openRk(d, b, b.c, null, V.tsX ?? 1, d > 0 ? "Teknősleves long" : "Teknősleves short", why, atr[i], TAKER_, curLines); };
     if ((V.ts === 1 || V.ts === "long") && x.l < lo && li <= k - 96 && x.c > lo) go(1, `hamis kitörés a 20 napos mély (${f3(lo)}) alá, visszazárt fölé`);
     if ((V.ts === 1 || V.ts === "short") && x.h > hi && hj <= k - 96 && x.c < hi) go(-1, `hamis kitörés a 20 napos csúcs (${f3(hi)}) fölé, visszazárt alá`); }
+  // kísérlet (V.sz, Zsófi 2026-12-04 – több-értelmezéses mintafelismerő a kereskedésben): 4 óránként a szerkezetolvasó (1h / 4h / 1D,
+  //  két lépték, heti folyosó-háttér). V.sz: belépő, amikor egy 4h-s vagy nagyobb minta FRISSEN kitör (az ár legfeljebb 1,5 % a
+  //  kitörési szinttől) és az összesített irány nem ellenkező; V.szEdge: a vonalon lévő értelmezések (szél, elhagyott alakzat
+  //  retesztje) is belépők. V.szTp: a futó kör zár, ha az ár ellenirányú vonal-retesztre ér (nyakvonal / trendvonal / elhagyott
+  //  alakzat) és nyereségben van; V.szRev: ugyanott ellenirányú kör.
+  let SZS = null, szNow = null; const szSeen = new Set();
+  function szStep(i, b) { const T = b.t + 300000; if (T % 14400000 !== 0) return; if (!SZS) SZS = makeSz(fltPrep().H); szNow = SZS.at(T);
+    if (!V.sz || halted || V.noSB || sbDead) return; const sm = szNow.sum;
+    for (const h of szNow.hyps) { const w = { "4h": 2, "1D": 3 }[h.tf] || 1, edge = h.state === "a vonalon";
+      if (!(h.state === "kitört" && w >= 2) && !(edge && V.szEdge && w >= 2)) continue;
+      const key = h.tf + h.name + Math.round(h.trigger * 10); if (szSeen.has(key)) continue; szSeen.add(key);
+      if (Math.abs(b.c / h.trigger - 1) > 0.015 || (sm && sm.dir === -h.dir) || h.dir * (h.target - b.c) <= 0) continue;
+      openRk(h.dir, b, b.c, null, V.szX ?? 1, `Szerkezet ${h.dir > 0 ? "long" : "short"}`, `${h.tf} ${h.name} ${edge ? "a vonalon" : "kitört"} ${f3(h.trigger)} → cél ${f3(h.target)}${h.target2 != null ? " / " + f3(h.target2) : ""}`, atr[i], TAKER_, curLines);
+      break; } }
   // kísérlet (V.lsw, Zsófi 2026-12-04 – likviditási térkép erősséggel): az 1h gyertya kisöpör egy erős likviditási zsebet (egyenlő aljak /
   //  csúcsok: legalább V.lswN pivot 0,15 ATR-en belül, az utolsó 600 órában, még ki nem söpörve), és visszazár a szint fölé/alá → a
   //  söprés irányával szemben nyit (long az EQL alatt, short az EQH fölött). A zseb erőssége (a pivotok száma) a méretet is növeli.
@@ -1008,6 +1023,10 @@ export function* simulateSBGen(bars, cfg) {
             if (V.bncRev) revOpen(t, b, V.bncRev, "Reverse (felpattanás)", `fordulógyertya a felpattanás tetején${V.bncJ ? `, 15m J ${Math.round(J15[k])}` : ""}`);
             continue; } }
       }
+      if (V.szTp && szNow && rkScope(t) && t.state === "aktív" && t.open > 0 && d * (b.c - t.avg) >= t.avg * (MAKER + TAKER_) * 2) {
+        const h = szNow.hyps.find(x => x.dir === -d && x.state === "a vonalon" && Math.abs(b.c / x.trigger - 1) <= 0.002);
+        if (h) { closePart(t, t.open, b.c, b, `szerkezet-reteszt: ${h.tf} ${h.name}`, TAKER_);
+          if (V.szRev) revOpen(t, b, V.szRev, "Reverse (szerkezet)", `${h.tf} ${h.name} – vonal-reteszt`); continue; } }
       if (rkScope(t) && (V.rkBE != null || V.rkKX != null)) {
         if (filled) t.rkBe = null;
         if (V.rkBE != null) {
@@ -1067,6 +1086,7 @@ export function* simulateSBGen(bars, cfg) {
     if ((V.sigRs || V.sigVb) && S4) sigStep(i, b);
     if (V.ts && S4) tsStep(i, b);
     if (V.lsw && S4) lswStep(i, b);
+    if ((V.sz || V.szTp) && S4) szStep(i, b);
     if (V.cupGap && S4 && (V.cupAE || V.cupBO)) cgScenStep(i, b);
     if (V.d1Tgt && IDO && S4) d1Step(i, b);
     if (V.patRev && S4) ptStep(i, b, lines);
