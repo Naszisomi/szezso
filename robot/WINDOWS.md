@@ -24,6 +24,8 @@ node robot\keys.mjs add Fő demo      # először demó-kulccsal
 node robot\keys.mjs check
 ```
 A PIN-t Soma választja; a kulcs csak ezen a gépen van, titkosítva (robot\data\keys.enc).
+**EU-s (EEA) fióknál** (az OKX a `my.okx.com` címen nyílik) a `robot\data\config.json`-ba kell: `"rest": "https://eea.okx.com"` –
+az EU-s kulcs csak ott érvényes. (A `keys.mjs` is ezt használja, ezért ez a beállítás a kulcs hozzáadása előtt kell.)
 
 ## 3. Indítás
 ```

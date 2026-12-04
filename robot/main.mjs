@@ -12,7 +12,7 @@ import readline from "readline";
 import { execFile } from "child_process";
 import { fileURLToPath } from "url";
 import { DATA_DIR, loadKeys } from "./keystore.mjs";
-import { Okx, instrument } from "./okx.mjs";
+import { Okx, instrument, REST } from "./okx.mjs";
 import { makeEngine, RULES } from "./engine.mjs";
 import { desiredState } from "./desired.mjs";
 import { plan, execute, readActual } from "./reconcile.mjs";
@@ -49,7 +49,7 @@ if (cfg.mode !== "dry") for (const [sub, o] of Object.entries(ex)) { const c = a
   for (const ps of ["long", "short"]) await o.setLeverage(cfg.instId, cfg.lever, ps).catch(e => log("figyelmeztetés", `${sub} tőkeáttétel: ${e.message}`)); }
 if (cfg.mode !== "dry" && !Object.keys(ex).length) { console.log("Nincs kulcs a számlákhoz – node robot/keys.mjs add Fő" + (demo ? " demo" : "")); process.exit(1); }
 const inst = await instrument(cfg.instId).then(i => ({ ctVal: +i.ctVal, lotSz: +i.lotSz, minSz: +i.minSz, tickSz: +i.tickSz })).catch(() => ({ ctVal: 1, lotSz: 0.01, minSz: 0.01, tickSz: 0.001 }));
-log("indulás", `szezso robot, mód: ${cfg.mode}, szabályok v${RULES.v.toFixed(2)}, számlák: ${Object.keys(cfg.accounts).join(", ")}, termék ${cfg.instId} (kontraktus ${inst.ctVal} HYPE)`);
+log("indulás", `szezso robot, mód: ${cfg.mode}, OKX: ${REST}, szabályok v${RULES.v.toFixed(2)}, számlák: ${Object.keys(cfg.accounts).join(", ")}, termék ${cfg.instId} (kontraktus ${inst.ctVal} HYPE)`);
 
 const eng = await makeEngine({ instId: cfg.instId, start: cfg.start, bal: cfg.accounts });
 const status = { mode: cfg.mode, rules: RULES.v, started: Date.now(), last: null, lastBar: null, price: null, accounts: {}, actions: [], paused: S.paused, halt: S.halt, errors: 0 };

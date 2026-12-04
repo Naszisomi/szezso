@@ -2,8 +2,16 @@
 // Biztonság (Zsófi szabályai): a kulcs csak „olvasás + kereskedés” lehet – induláskor ellenőrizzük, és ha kivonási (withdraw)
 //  jog is van rajta, a robot NEM indul. Kivonási, átutalási végpontot ez a modul nem is ismer.
 import crypto from "crypto";
+import fs from "fs";
+import path from "path";
+import { DATA_DIR } from "./keystore.mjs";
 
-export const REST = "https://www.okx.com";
+// Kulcsos (aláírt) kérések címe a fiók régiója szerint: EU-s (EEA) fióknál (my.okx.com) a kulcs CSAK az eea.okx.com-on érvényes,
+//  a www.okx.com „nem létező kulcs” hibát ad. Beállítás: robot/data/config.json → "rest": "https://eea.okx.com"
+//  (vagy SZEZSO_OKX_REST környezeti változó). A nyilvános piaci adatok (termékadatok) maradnak a www.okx.com-on – az bevált.
+const cfgRest = (() => { try { return JSON.parse(fs.readFileSync(path.join(DATA_DIR, "config.json"), "utf8")).rest; } catch { return null; } })();
+export const REST = String(process.env.SZEZSO_OKX_REST || cfgRest || "https://www.okx.com").replace(/\/$/, "");
+export const PUBLIC_REST = "https://www.okx.com";
 
 export class OkxError extends Error { constructor(msg, code, data) { super(msg); this.code = code; this.data = data; } }
 
@@ -48,7 +56,7 @@ export class Okx {
 
 // nyilvános adatok (kulcs nélkül)
 export async function pub(path) {
-  const r = await fetch(REST + path); const j = await r.json();
+  const r = await fetch(PUBLIC_REST + path); const j = await r.json();
   if (j.code !== "0") throw new OkxError(`OKX ${path}: ${j.code} ${j.msg}`, j.code); return j.data;
 }
 export async function instrument(instId) {
