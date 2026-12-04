@@ -454,6 +454,11 @@ export function simulateSB(bars, cfg) {
     }
     t.cm = n; wlog(t, `${side(d)} zuhanás: ${n - t.filled} DCA-láb fix helyre (${CD})`);
   };
+  let DYNH = null; const dynH = () => { if (DYNH) return DYNH; const a = []; for (const x of bars) { const k = x.t - x.t % 3600000, g = a[a.length - 1]; if (!g || g.t !== k) a.push({ t: k, o: x.o, h: x.h, l: x.l, c: x.c, v: x.v || 0 }); else { g.h = Math.max(g.h, x.h); g.l = Math.min(g.l, x.l); g.c = x.c; g.v += x.v || 0; } }
+    const mx = [], mn = []; let M = -Infinity, N = Infinity; for (const x of a) { M = Math.max(M, x.h); N = Math.min(N, x.l); mx.push(M); mn.push(N); }
+    return DYNH = { a, ix: new Map(a.map((x, k) => [x.t, k])), r: rsi(a.map(x => x.c)), J: kdj(a).J, mx, mn }; };
+  let DYNB = null; const dynBtc = T => { const B = cfg.btc1h || globalThis.szezsoBtc1h; if (!B || !B.length) return null; if (!DYNB) DYNB = new Map(B.map(x => [x.t, x.c]));
+    const c0 = DYNB.get(T - 3600000); if (c0 == null) return null; let m = -Infinity; for (let q = 1; q <= 24; q++) { const x = DYNB.get(T - q * 3600000); if (x != null) m = Math.max(m, x); } return c0 / m - 1; };
   const crashCapLeg = (t, k) => { const l = t.legs[k], a = t.sub; if (!a || !l.crash) return;
     const P = l.p - t.dir * 10, room = eqAt(a, P) - mmAt(a, P), qmax = room / (10 + 0.01 * P), q = l.units * t.unit;
     if (q > qmax) { const nu = Math.max(0, qmax) / t.unit; wlog(t, `${side(t.dir)} DCA${k} méret ${f3(q)} → ${f3(Math.max(0, qmax))} (további 10 $-nál se fogyjon el a számla)`); l.units = nu; } };
@@ -845,6 +850,18 @@ export function simulateSB(bars, cfg) {
       } else if (!t.gWait) while (!t.tp1Hit && t.filled < 4 && (d > 0 ? b.l <= t.legs[t.filled].p - tk : b.h >= t.legs[t.filled].p + tk)) {
         // kísérlet (V.sbL4, Zsófi 2026-12-03 – tükör-mélypont): az SB-rács 4. lába nem limitre tölt a felrántás/zuhanás közepén,
         //  hanem kivár, amíg egy 5m gyertya a mi irányunkba zár – akkor piaci áron (a lassulás jele)
+        // kísérlet (V.dynDca, Zsófi 2026-12-04 – dinamikus méretezés): a távoli lábak (DCA2, DCA3) nem limitre töltenek, hanem kivárnak
+        //  a mélypontjelig: 5m fordulógyertya (a mi irányunkba zár, az előző gyertya csúcsán/alján túl) + volumencsúcs (V.dynVol × az előző
+        //  2 óra átlaga) vagy 15m RSI < 30 / J < 0 (shortnál > 70 / > 100). Akkor piaci áron, V.dynW súllyal (pl. 1-1,5-3,5-8) töltenek,
+        //  és a TP a legközelebbi pluszra kerül (átlagár + V.dynTp × ATR) – gyors kilépés
+        if (V.dynDca && t.filled >= 2 && !t.safe && !t.ext) {
+          const p0 = bars[i - 1], rev = p0 && d * (b.c - b.o) > 0 && d * (b.c - (d > 0 ? p0.h : p0.l)) > 0;
+          let vol = false; if (rev && V.dynVol) { let sv = 0, n = 0; for (let q = i - 25; q < i - 1; q++) if (q >= 0) { sv += bars[q].v || 0; n++; } vol = n > 0 && Math.max(b.v || 0, p0.v || 0) >= V.dynVol * sv / n; }
+          const kq = i15.get(Math.floor((b.t + 300000) / 900000) * 900000 - 900000), osc = kq != null && (d > 0 ? r15[kq] < 30 || J15[kq] < 0 : r15[kq] > 70 || J15[kq] > 100);
+          if (!(rev && (vol || osc))) { if (t.dynW !== t.filled) { t.dynW = t.filled; wlog(t, `${side(d)} DCA${t.filled} kivárva: még nincs mélypontjel`); } break; }
+          const W = V.dynW || [1, 1, 2, 4];
+          while (t.filled < 4 && d * (t.legs[t.filled].p - b.c) > 0) { const j = t.filled; t.legs[j].units = W[j]; t.legs[j].p = b.c; t.legs[j].why += ` → mélypontjelre, piaci (${W[j]} egység)`; fill(t, j, b, TAKER_); }
+          filled = true; t.dynNow = true; break; }
         if (V.sbL4 && t.filled === 3 && !t.rk && !t.safe && !t.ext) {
           if (!(d * (b.c - b.o) > 0 && d * (t.legs[3].p - b.c) > 0)) { if (!t.l4w) { t.l4w = true; wlog(t, `${side(d)} 4. láb kivárva: a mozgás még nem lassult`); } break; }
           t.legs[3].p = b.c; t.legs[3].why += " → lassulásra, piaci"; fill(t, 3, b, TAKER_); filled = true; break; }
@@ -856,10 +873,33 @@ export function simulateSB(bars, cfg) {
       else if (filled && t.filled >= 2 && t.safe) { const x = safeTp(d, t.avg, lines); setTp(t, x.p, x.why, b); wlog(t, `${side(d)} DCA után a TP → ${f3(x.p)} (${x.why})`); }
       else if (filled && t.filled >= 2) { const be = 0.5 * (t.atr || 0.4); t.noTp1 = true; setTp(t, t.avg + d * be, `DCA után: átlagár + ½ ATR (${f3(be)} $)`, b); wlog(t, `${side(d)} DCA után a TP → ${f3(t.tp.p)} (átlagár ${f3(t.avg)} + ½ ATR)`); }
       if (filled && V.rescueSB && t.filled >= 4) setTp(t, t.avg * (1 + d * 0.0006), "mentőöv (minden láb kitelt)", b);
-      if (!t.safe && !t.rk && !V.sbTpFix) refreshTp1(t, b);
+      if (!t.safe && !t.rk && !V.sbTpFix && !t.dynX) refreshTp1(t, b);
       // kísérlet (V.sbTpFix): az SB-rács kör fix céllal zár az átlagártól (pl. 2 $)
       if (V.sbTpFix && !t.safe && !t.rk && t.avg != null) { const p = t.avg + d * V.sbTpFix; if (!t.tp || Math.abs(t.tp.p - p) > 1e-9) setTp(t, p, `fix ${V.sbTpFix} $ az átlagártól`, b); }
       if (V.hardStop && d * (b.c - t.avg) * t.open < -V.hardStop * (cfg.bal || 17000)) { closePart(t, t.open, b.c - d * 2 * tk, b, `vészkijárat (−${Math.round(V.hardStop * 100)} %)`, TAKER_); continue; }
+      // kísérlet (V.dynB, Zsófi 2026-12-04 – „ahol mélypontot látok, ott nagyobb DCA, aztán gyorsan ki”): a lábak a szokott módon
+      //  töltenek; ha a kör már legalább a DCA2-ig kitelt és mínuszban van, egy ERŐS mélypontjelre (lezárt 1h fordulógyertya: a mi
+      //  irányunkba zár az előző 1h gyertya csúcsán/alján túl + előtte 1h RSI < 30 / > 70 + volumencsúcs ≥ 1,5 × a napi átlag)
+      //  egyszer egy plusz láb nyílik piaci áron (V.dynB egység, de legfeljebb annyi, hogy további V.dynRoom (10 %) mozgásnál se
+      //  fogyjon el a számla), és a TP a legközelebbi pluszra kerül (átlagár + V.dynTp × ATR)
+      if (V.dynB && !t.dynBoost && t.state === "aktív" && t.filled >= 3 && !t.safe && !t.ext && !t.hg && !t.ido && !t.rec && t.sub && d * (b.c - t.avg) < 0) {
+        const T = b.t + 300000; if (T % 3600000 === 0) { const H = dynH(), k = H.ix.get(T - 3600000);
+          if (k != null && k > 25) { const h = H.a[k], h0 = H.a[k - 1], rv = d * (h.c - h.o) > 0 && d * (h.c - (d > 0 ? h0.h : h0.l)) > 0;
+            const ex = d > 0 ? Math.min(H.r[k - 1], H.r[k - 2]) < 30 : Math.max(H.r[k - 1], H.r[k - 2]) > 70;
+            let sv = 0; for (let q = k - 25; q < k - 1; q++) sv += H.a[q].v; const vc = Math.max(h.v, h0.v) >= 1.5 * sv / 24;
+            // V.dynSig (a mélypont-elemzés alapján, 2026-12-04): a két jelkombó, ami mindkét éven tartotta magát – (A) negatív funding
+            //  + a BTC kevesebb mint fele annyit esett 24 óra alatt (HYPE-specifikus esés, a shortok zsúfoltak); (B) 1h J < 0 + az ár a
+            //  teljes eddigi tartomány meridiánja alatt. Csak esésben (a 24 órás csúcs alatt legalább 8 %).
+            let sg = rv && ex && vc;
+            if (V.dynSig) { const c24 = Math.max(...H.a.slice(k - 23, k + 1).map(x => x.h)), dh = h.c / c24 - 1; sg = false;
+              if (d > 0 && dh <= -0.08) { const fr = FUND ? FUND[T - 3600000] ?? FUND[String(T - 3600000)] : null, bb = dynBtc(T);
+                const A = fr != null && fr < 0 && bb != null && bb > dh / 2, Bm = H.J[k] < 0 && h.c < (H.mx[k] + H.mn[k]) / 2; sg = A || Bm; if (sg) t.dynWhy = A ? "negatív funding + HYPE-specifikus esés" : "1h J < 0 a meridián alatt"; } }
+            if (sg) { const P = b.c, R = V.dynRoom ?? 0.1, Pw = P * (1 - d * R), room = eqAt(t.sub, Pw) - mmAt(t.sub, Pw), qmax = room / (R * P + 0.01 * Pw);
+              const q = Math.min(V.dynB * t.unit, Math.max(0, qmax)); t.dynBoost = true;
+              if (q > 0) { const fee = q * P * TAKER_; realSub[t.sub] = (realSub[t.sub] || 0) - fee; t.qty += q; t.open += q; t.cost += q * P; t.avg = t.cost / t.qty; t.lastFill = b.t; t.fees += fee;
+                t.fills.push({ t: b.t, p: P, qty: q, why: "mélypont-láb", fee }); real -= fee; events.push({ t: b.t, acc: "SB", sub: t.sub, pnl: -fee, trade: t.id, why: `SB ${side(d)} mélypont-láb díj` });
+                wlog(t, `${side(d)} mélypont-láb ${f3(q)} db piaci ${f3(P)} (${t.dynWhy || "1h fordulógyertya, RSI, volumencsúcs"})`); t.dynNow = true; } } } } }
+      if (t.dynNow) { t.dynNow = false; if (V.dynTp) { t.dynX = true; setTp(t, t.avg + d * V.dynTp * (t.atr || atr[i]), `gyors kilépés: átlagár + ${V.dynTp} ATR (mélypontjeles DCA után)`, b); } }
       const BE = S3 ? (V.sbBE ?? 0.5) : V.sbBE;
       if (BE != null && filled) t.be = null;                           // DCA után az új átlagárhoz kell újra elérnie
       // v3.0: az ablak után (London után is) a TP a közelebbi mai vagy tegnapi ablak-FVG széle lehet, ha közelebb van
@@ -1021,7 +1061,7 @@ export function simulateSB(bars, cfg) {
         }
         continue;
       }
-      if (V.noSB || sbDead) continue;
+      if (V.noSB || V.noGrid || sbDead) continue;   // kísérlet (V.noGrid, Zsófi 2026-12-03): csak az SB-rács kimarad, minden jelre nyíló kör megy
       if (V.trend && cfg.trend && cfg.trend(b.t) === -dir) continue;
       if (S3) {
         const wy = cfg.wyAt ? cfg.wyAt(b.t) : null, wt = wy && wy.type || "";
@@ -1054,6 +1094,8 @@ export function simulateSB(bars, cfg) {
         unit = cfg.sized ? Math.floor(Math.min(byRisk, byNot, (RISK == null && V.sbNotPct == null) ? 0.05 * eq / Math.abs(wc) : Infinity) * 10) / 10 : 1;
         if (dir < 0 && V.sbShortX != null) unit = Math.floor(unit * V.sbShortX * 10) / 10;
         if (unit <= 0) continue;
+        // kísérlet (V.sbL4u, Zsófi 2026-12-03): az SB-rács 4. lába kisebb (pl. 2 egység 4 helyett); V.sbL4k = 1: a kockázat-alapú méret is újraszámolva (az első lábak nagyobbak)
+        if (V.sbL4u != null) { const u0 = legs[3].units; legs[3].units = V.sbL4u; if (V.sbL4k && cfg.sized) unit = Math.floor(unit * Math.abs(wc) / Math.abs(wc - (u0 - V.sbL4u) * (-dir) * (legs[3].p - dir * stepD(legs[3].p, 3) - legs[3].p) * -1) * 10) / 10; }
       } else {
         for (let k = 1; k < 4; k++) {
           const prev = legs[k - 1].p, g = beyond.find(x => -dir * (x.p - prev) >= 1 * atr[i]);
