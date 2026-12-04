@@ -50,7 +50,7 @@ const OPENS = [["TWO", 18 * 60, true], ["TDO", 0], ["TAO", 20 * 60 + 30], ["TLO"
 //  felület darabolva tudja futtatni (simulateSB = egyben, a régi módon)
 export function simulateSB(bars, cfg) { const g = simulateSBGen(bars, cfg); let r = g.next(); while (!r.done) r = g.next(); return r.value; }
 export function* simulateSBGen(bars, cfg) {
-  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["rkKX", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace", "sigVbDir"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
+  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["rkKX", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace", "sigVbDir", "ts", "lsw", "lswN", "sbL4u", "cupX", "cmeOne"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
   // kísérlet (V.dcaPct, pl. 0.05): a DCA-lábak távolsága az előző láb árának %-a a fix 3 $ / 4 $ helyett (árszinthez igazodik)
   const DP = V.dcaPct ?? cfg.dcaPct;   // v4.53: alapból 6 % (Zsófi jóváhagyásával, 2026-12-02)
   const stepD = (prev, usd) => DP ? prev * DP : usd;
@@ -315,7 +315,7 @@ export function* simulateSBGen(bars, cfg) {
       if (!rev || halted || V.noSB || sbDead) continue;
       if (V.cupGuard) { if (o.d < 0 && cfg.dailyAt) { const z = cfg.dailyAt(T); if (z && z.c > z.e20) { cgPend.splice(q, 1); continue; } } const wy = cfg.wyAt ? cfg.wyAt(T) : null, wt = wy && wy.type || ""; if (o.d < 0 ? /akkumul/i.test(wt) : /disztrib/i.test(wt)) { cgPend.splice(q, 1); continue; } }
       cgPend.splice(q, 1); const rim = o.ext, dep = Math.abs(rim - o.L), tgt = rim + o.d * (V.cupF ?? 0.382) * dep;
-      const t = openRk(o.d, b, b.c, null, 1, `Csésze gapzárás ${o.d < 0 ? "short" : "long"}`, o.why, atr[i], TAKER_, curLines); if (!t) continue;
+      const t = openRk(o.d, b, b.c, null, V.cupX ?? 1, `Csésze gapzárás ${o.d < 0 ? "short" : "long"}`, o.why, atr[i], TAKER_, curLines); if (!t) continue;
       if (o.d * (tgt - b.c) > 0) setTp(t, tgt, `a fül alja (perem ${f3(rim)} − ${V.cupF ?? 0.382} × mélység)`, b);
       t.cupS = { H0: o.H0, L: o.L, rim }; }
   }
@@ -377,6 +377,8 @@ export function* simulateSBGen(bars, cfg) {
   const CMEL = V.cme ? (globalThis.szezsoCme || cfg.cmeList || []).filter(g => Math.abs(g.o / g.lvl - 1) >= (V.cmeMin ?? 0.003) && (!V.cmeW || g.wk)) : [], CMEi = new Map(CMEL.map(g => [g.tRes + 300000, g]));
   function cmeStep(i, b) { const T = b.t + 300000, g = CMEi.get(T); if (!g || halted || V.noSB || sbDead) return; const d = g.o > g.lvl ? -1 : 1;
     if (d < 0 && V.cmeGuard && cfg.dailyAt) { const z = cfg.dailyAt(T); if (z && z.c > z.e20) return; }
+    // V.cmeOne (2026-12-04 – 40 %-os határ): egyszerre csak egy azonos irányú CME-kör lehet nyitva (két rés egyszerre ne halmozzon)
+    if (V.cmeOne && trades.some(x => x.dir === d && (x.window || "").startsWith("CME gap") && (x.state === "aktív" || x.state === "vár"))) return;
     const t = openRk(d, b, b.c, null, V.cmeX ?? 1, `CME gap ${d > 0 ? "long" : "short"}`, `BTC CME-rés ${Math.round(g.lvl)} (nyitás ${Math.round(g.o)}, ${g.wk ? "hétvégi" : "napi"}) – kitöltés felé`, atr[i], TAKER_, curLines);
     if (t) t.cmeFill = g.fill; }
   // kísérlet (Zsófi, 2026-12-03 – „szűrjük ki a feleslegesen, rossz helyen betett kereskedéseket”; szakirodalom: relatív erő
@@ -1153,7 +1155,9 @@ export function* simulateSBGen(bars, cfg) {
         if (!sub) { if (!act.fullLog) { act.fullLog = true; act.log.push(`${side(dir)}: minden SB-rács számla foglalt – nincs új kör`); } continue; }
         let uFull;
         if (safe) { legs2 = obLegs(b.t, dir, e); unit = uFull = safeUnit(legs2, sub); if (V.safeCrash) unit = Math.floor(Math.min(unit, crashCapUnit(sub, dir, legs2, e, base(sub, b.t) + (realSub[sub] || 0))) * 10) / 10; L2 = null; }
-        else { const eq2 = sizeEq(sub, b.t), wc2 = legs.reduce((x, l) => x + l.units * dir * (l.p - (legs[3].p - dir * stepD(legs[3].p, 3))), 0); uFull = (RISK ?? 0.25) * eq2 / Math.abs(wc2); unit = Math.floor(Math.min(uFull, crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10; }
+        else { const eq2 = sizeEq(sub, b.t), wc2 = legs.reduce((x, l) => x + l.units * dir * (l.p - (legs[3].p - dir * stepD(legs[3].p, 3))), 0); uFull = (RISK ?? 0.25) * eq2 / Math.abs(wc2); unit = Math.floor(Math.min(uFull, crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10;
+          // V.sbNotAcc (2026-12-04 – 40 %-os határ): a rácskör teljes névértéke (minden láb kitelve) legfeljebb V.sbNotAcc × a számla tőkéje
+          if (V.sbNotAcc && (!V.sbNotShort || dir < 0)) { const u3 = legs.reduce((x, l) => x + l.units * l.p, 0); unit = Math.min(unit, Math.floor(V.sbNotAcc * eq2 / u3 * 10) / 10); } }
         if (unit <= 0) continue;
         if (unit < MINF * uFull) { if (!act.tinyLog) { act.tinyLog = true; act.log.push(`${side(dir)}: a ${sub} számlán az összeomlás-próba miatt csak ${f3(unit)} HYPE férne el (a normál méret ${Math.round(100 * unit / uFull)} %-a) – ilyen apró kör nem nyílik`); } continue; }
       }
