@@ -17,6 +17,7 @@ const b5 = dec(H.b5), agg = (a, ms) => { const m = new Map(); for (const b of a)
 const cut = b5.at(-1).t - 4 * 86400000, f = a => a.filter(b => b.t >= cut);
 const days = Object.fromEntries(Object.entries(H.days).sort((a, b) => a[1].T - b[1].T).slice(-3));
 st["szezso.plans.HYPE"] = JSON.stringify({ days }); if (process.env.DRAW) st["szezso.draw.HYPE"] = fs.readFileSync(process.env.DRAW, 'utf8');   // a rajzok is (jelként számítanak) const NOW = b5.at(-1).t + 300000; Date.now = () => NOW;
+if (process.env.BAL) { st['szezso.paper.bal7'] = process.env.BAL; st['szezso.paper.alloc455'] = '1'; }   // BAL='{"Fő":3050,"Al1":3050,"Al2":0,"Al3":0,"Al4":0,"SB":0}'
 if (process.env.FUND) globalThis.szezsoFund = JSON.parse(fs.readFileSync(process.env.FUND, 'utf8'));
 { const Bt = JSON.parse(fs.readFileSync(path.join(ROOT, BTCF), 'utf8')); globalThis.szezsoBtc1h = Bt.b1h.map(x => ({ t: x[0], c: x[4] })); }
 if (process.env.CME) globalThis.szezsoCme = JSON.parse(fs.readFileSync(process.env.CME, 'utf8'));   // a BTC CME-rései (teszt/cme: a BTC 1h gyertyákból)
