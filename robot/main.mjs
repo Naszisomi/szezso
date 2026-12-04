@@ -48,7 +48,21 @@ if (cfg.mode !== "dry") for (const [sub, o] of Object.entries(ex)) { const c = a
   if (c.posMode !== "long_short_mode") { await o.setPosMode("long_short_mode"); log("beállítás", `${sub}: pozíció-mód → long/short`); }
   for (const ps of ["long", "short"]) await o.setLeverage(cfg.instId, cfg.lever, ps).catch(e => log("figyelmeztetés", `${sub} tőkeáttétel: ${e.message}`)); }
 if (cfg.mode !== "dry" && !Object.keys(ex).length) { console.log("Nincs kulcs a számlákhoz – node robot/keys.mjs add Fő" + (demo ? " demo" : "")); process.exit(1); }
-const inst = await instrument(cfg.instId).then(i => ({ ctVal: +i.ctVal, lotSz: +i.lotSz, minSz: +i.minSz, tickSz: +i.tickSz })).catch(() => ({ ctVal: 1, lotSz: 0.01, minSz: 0.01, tickSz: 0.001 }));
+// termékadatok (kontraktusméret, lépésköz) – NEM találgatunk: régen hiba esetén ctVal = 1 lett (a valós 0.1 helyett → 10× méret).
+//  5 próbálkozás; ha nincs érvényes adat, demó/éles módban a robot NEM indul, száraz futásban megy tovább (ott nem használja).
+async function loadInst() {
+  for (let k = 1; k <= 5; k++) {
+    try { const i = await instrument(cfg.instId), v = { ctVal: +i.ctVal, lotSz: +i.lotSz, minSz: +i.minSz, tickSz: +i.tickSz };
+      if (Object.values(v).every(x => Number.isFinite(x) && x > 0)) return v; throw new Error("hiányos termékadat: " + JSON.stringify(v)); }
+    catch (e) { log("figyelmeztetés", `termékadat ${cfg.instId} (${k}/5): ${e.message}`); if (k < 5) await new Promise(r => setTimeout(r, 5000)); }
+  }
+  return null;
+}
+let inst = await loadInst();
+if (!inst) {
+  if (cfg.mode !== "dry") { log("hiba", `Nincs érvényes termékadat (${cfg.instId}) – a robot NEM indul, mert nem tudja biztosan a kontraktusméretet. Ellenőrizd az internetet, és indítsd újra.`); process.exit(1); }
+  inst = { ctVal: NaN, lotSz: NaN, minSz: NaN, tickSz: NaN }; log("figyelmeztetés", "száraz futás termékadat nélkül (megbízás úgysem megy ki)");
+}
 log("indulás", `szezso robot, mód: ${cfg.mode}, OKX: ${REST}, szabályok v${RULES.v.toFixed(2)}, számlák: ${Object.keys(cfg.accounts).join(", ")}, termék ${cfg.instId} (kontraktus ${inst.ctVal} HYPE)`);
 
 const eng = await makeEngine({ instId: cfg.instId, start: cfg.start, bal: cfg.accounts });
