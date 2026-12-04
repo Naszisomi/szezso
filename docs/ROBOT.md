@@ -46,3 +46,13 @@ Cél: dec. 12-től éles kereskedés az OKX EU-n (102 000 $, Fő + alszámlák),
 - dec. 8–11.: OKX demó-kereskedés
 - dec. 12.: éles (a kezdő kockázati szint még nyitott: teljes vagy az első 1–2 hétben fél)
 - közben: a közbelépés szabályainak írásba foglalása
+
+## Állapot (2026-12-04 este)
+- Kész: `robot/` – OKX-kliens (aláírás, demó-fejléc, jogellenőrzés: kivonási joggal nem indul), PIN-es kulcstár
+  (scrypt + AES-256-GCM), motor Node-ban (ugyanaz, mint a Papír Élő nézete), kívánt állapot, egyeztetés, védőkorlátok,
+  életjel, napló, állapot-szerver; az app **Robot** füle (állapot, napló, gombok). Telepítés: `robot/README.md`.
+- Helyi adatokkal tesztelve (száraz futás: a stratégia → kívánt megbízások). Valódi OKX-kapcsolatot innen nem lehet
+  tesztelni – a demó a tableten indul.
+- Következik: telepítés a tabletre, száraz futás 1–2 napig (a Robot fülön látszik, mit tenne), majd demó.
+- Nyitott: az OKX lépcsőzetes fenntartási letétje (MMR) a 102 000 $-os méretnél – a demó első napján a valós
+  `account/positions` adatokból (mmr, liqPx) ellenőrizzük; a kezdő kockázati szint (teljes vagy fél).

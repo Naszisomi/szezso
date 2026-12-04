@@ -1,0 +1,34 @@
+// Kulcskezelő parancssor (a tableten, Termuxban). A kulcsot a képernyőn sem írja vissza.
+//   node robot/keys.mjs add Fő        – új kulcs egy (al)számlához (éles)
+//   node robot/keys.mjs add Fő demo   – demó-kulcs (OKX demó-kereskedés)
+//   node robot/keys.mjs list          – a tárolt kulcsok NEVEI (a kulcsot nem mutatja)
+//   node robot/keys.mjs del Fő [demo] – törlés
+//   node robot/keys.mjs check         – minden kulcs jogainak ellenőrzése az OKX-en (kivonási jog esetén figyelmeztet)
+import readline from "readline";
+import { saveKeys, loadKeys, hasKeys } from "./keystore.mjs";
+import { Okx } from "./okx.mjs";
+
+function ask(q, hidden = false) {
+  return new Promise(res => {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
+    if (hidden) { rl._writeToOutput = s => { if (/\r|\n/.test(s)) rl.output.write("\n"); else rl.output.write(s.startsWith(q) ? q : "•"); }; }
+    rl.question(q, a => { rl.close(); res(a.trim()); });
+  });
+}
+const [cmd, name, mode] = process.argv.slice(2), slot = n => n + (mode === "demo" ? ":demo" : "");
+
+const pin = await ask("PIN: ", true);
+let keys = {};
+if (hasKeys()) keys = loadKeys(pin);
+else if (cmd === "add") { const p2 = await ask("PIN még egyszer: ", true); if (p2 !== pin) { console.log("A két PIN nem egyezik."); process.exit(1); } }
+
+if (cmd === "add" && name) {
+  console.log(`Kulcs a(z) ${slot(name)} számlához. Az OKX-en: API → új kulcs, jogok: CSAK „Olvasás” és „Kereskedés” (kivonás SOHA).`);
+  const key = await ask("API key: ", true), secret = await ask("Secret key: ", true), pass = await ask("Passphrase: ", true);
+  const o = new Okx({ key, secret, pass }, { demo: mode === "demo", name: slot(name) });
+  try { const c = await o.checkPerm(); console.log(`Rendben: jogok ${c.perm}, pozíció-mód ${c.posMode}.`); }
+  catch (e) { console.log("Nem mentettem: " + e.message); process.exit(1); }
+  keys[slot(name)] = { key, secret, pass }; saveKeys(pin, keys); console.log("Elmentve, titkosítva.");
+} else if (cmd === "del" && name) { delete keys[slot(name)]; saveKeys(pin, keys); console.log("Törölve."); }
+else if (cmd === "check") { for (const [n, c] of Object.entries(keys)) { try { const r = await new Okx(c, { demo: /:demo$/.test(n), name: n }).checkPerm(); console.log(n, "OK", r.perm); } catch (e) { console.log(n, "HIBA:", e.message); } } }
+else console.log("Tárolt kulcsok:", Object.keys(keys).join(", ") || "(nincs)");

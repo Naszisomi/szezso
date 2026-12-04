@@ -12,6 +12,7 @@ import { runEngine, LAYERS } from "./engine/index.js";
 import { PlanManager } from "./plans.js";
 import { renderData, biasText } from "./dataview.js";
 import { renderPaper } from "./paperview.js";
+import { renderRobot } from "./robotview.js";
 import { DrawController, drawItems, drawState, buildDrawBar } from "./drawings.js";
 
 // Rétegek ki-be kapcsolása (a részletes beállítások az 5. lépésben jönnek)
@@ -35,6 +36,7 @@ const TABS = [
   { id: "TRIO", label: "HYPE·BTC·BNB", layout: "three", cells: [["HYPE", null], ["BTC", null], ["BNB", null]] },
   ...["HYPE", "BTC", "BNB"].map(k => ({ id: "d" + k, label: k + " adat", layout: "data", key: k, cells: [] })),
   { id: "PAPER", label: "Papír", layout: "data", key: "HYPE", paper: true, cells: [] },
+  { id: "ROBOT", label: "Robot", layout: "data", key: "HYPE", robot: true, cells: [] },
 ];
 const UP = "#089981", DOWN = "#F23645";
 
@@ -541,6 +543,7 @@ function renderInfoTab(key) {
   const v = views.get(current);
   if (!v) return;
   const top = v.el.scrollTop;
+  if (tab.robot) { if (!v.el.dataset.robot) { v.el.dataset.robot = 1; renderRobot(v.el); } return; }
   if (tab.paper) renderPaper(v.el, plans, key, () => renderInfoTab(key));
   else renderData(v.el, key, INSTRUMENTS[key], plans);
   v.el.scrollTop = top;

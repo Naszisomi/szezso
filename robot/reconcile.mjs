@@ -1,0 +1,65 @@
+// Egyeztetés: kívánt állapot ↔ az OKX valós állapota (egy számlára). Csak a KÜLÖNBSÉG megy ki, saját azonosítókkal (clOrdId
+//  „sz…”), így újraindításkor sem duplikál. A más (kézi) megbízásokhoz nem nyúl.
+// inst: { ctVal, lotSz, minSz, tickSz } (az OKX termékadatai), qty → kontraktus = qty / ctVal, a lotSz-hez kerekítve.
+export const PREFIX = "sz";
+const roundTo = (x, s) => Math.round(x / s) * s;
+const dec = s => Math.max(0, (String(s).split(".")[1] || "").length);
+export function fmt(x, s) { return roundTo(x, s).toFixed(dec(s)); }
+
+export function idOf(o) { return (PREFIX + o.tid + o.kind + Math.round(o.px * 1000)).replace(/[^A-Za-z0-9]/g, "").slice(0, 32); }
+
+// actual: { pos: { long: kontraktus, short: kontraktus }, orders: [{ clOrdId, px, sz, posSide }], algos: [{ algoClOrdId, algoId, px, sz, posSide }] }
+export function plan(desired, actual, inst, { posTol = 0.02, price = null } = {}) {
+  const ct = q => roundTo(q / inst.ctVal, inst.lotSz), acts = [];
+  for (const side of ["long", "short"]) {
+    const want = ct(desired.pos[side] || 0), have = actual.pos[side] || 0, dq = want - have;
+    if (Math.abs(dq) >= inst.minSz && Math.abs(dq) > posTol * Math.max(want, have)) {
+      const open = dq > 0; acts.push({ type: "market", posSide: side, side: (side === "long") === open ? "buy" : "sell", reduceOnly: !open, sz: Math.abs(dq),
+        why: `pozíció-igazítás a stratégiához: ${side} ${have} → ${want} kontraktus` });
+    }
+  }
+  const want = new Map();
+  for (const o of desired.orders) { const sz = ct(o.qty); if (sz < inst.minSz) continue; want.set(idOf(o), { ...o, sz }); }
+  const haveO = new Map(actual.orders.filter(o => (o.clOrdId || "").startsWith(PREFIX)).map(o => [o.clOrdId, o]));
+  const haveA = new Map(actual.algos.filter(o => (o.algoClOrdId || "").startsWith(PREFIX)).map(o => [o.algoClOrdId, o]));
+  for (const [id, o] of haveO) if (!want.has(id) || want.get(id).stop) acts.push({ type: "cancel", clOrdId: id, why: "már nem kell" });
+  for (const [id, o] of haveA) if (!want.has(id) || !want.get(id).stop) acts.push({ type: "cancelAlgo", algoId: o.algoId, algoClOrdId: id, why: "már nem kell" });
+  for (const [id, o] of want) {
+    const side = o.side === "long" ? (o.reduce ? "sell" : "buy") : (o.reduce ? "buy" : "sell");
+    if (o.stop) { if (price != null && (side === "sell" ? o.px >= price : o.px <= price)) continue;   // a stop már átlépve: a stratégia zárja, a pozíció-igazítás hozza be
+      const h = haveA.get(id); if (h && Math.abs(h.sz - o.sz) < inst.lotSz / 2) continue; if (h) acts.push({ type: "cancelAlgo", algoId: h.algoId, algoClOrdId: id, why: "méret változott" });
+      acts.push({ type: "stop", algoClOrdId: id, posSide: o.side, side, sz: o.sz, px: fmt(o.px, inst.tickSz), why: o.why }); continue; }
+    const h = haveO.get(id); if (h && Math.abs(h.sz - o.sz) < inst.lotSz / 2) continue; if (h) acts.push({ type: "cancel", clOrdId: id, why: "méret változott" });
+    // ha az ár már túl van a szinten, nem tesszük ki (a post-only úgyis elutasítaná) – a stratégia ilyenkor kötést számol, és azt
+    //  a pozíció-igazítás hozza be piaci áron
+    if (price != null && (side === "buy" ? o.px >= price : o.px <= price)) continue;
+    acts.push({ type: "limit", clOrdId: id, posSide: o.side, side, reduceOnly: !!o.reduce, sz: o.sz, px: fmt(o.px, inst.tickSz), why: o.why });
+  }
+  // sorrend: előbb törlés, aztán pozíció-igazítás, végül az új megbízások
+  const rank = a => a.type.startsWith("cancel") ? 0 : a.type === "market" ? 1 : 2;
+  return acts.sort((a, b) => rank(a) - rank(b));
+}
+
+// a terv végrehajtása egy számlán (ex: Okx példány); hibánként tovább megy, a hibákat visszaadja
+export async function execute(ex, instId, acts, inst) {
+  const res = [];
+  for (const a of acts) {
+    try {
+      if (a.type === "cancel") await ex.cancel(instId, a.clOrdId);
+      else if (a.type === "cancelAlgo") await ex.cancelAlgo([{ instId, algoId: a.algoId }]);
+      else if (a.type === "market") await ex.order({ instId, tdMode: "cross", side: a.side, posSide: a.posSide, ordType: "market", sz: fmt(a.sz, inst.lotSz), ...(a.reduceOnly ? { reduceOnly: true } : {}) });
+      else if (a.type === "limit") await ex.order({ instId, tdMode: "cross", side: a.side, posSide: a.posSide, ordType: a.reduceOnly ? "limit" : "post_only", px: a.px, sz: fmt(a.sz, inst.lotSz), clOrdId: a.clOrdId, ...(a.reduceOnly ? { reduceOnly: true } : {}) });
+      else if (a.type === "stop") await ex.algo({ instId, tdMode: "cross", side: a.side, posSide: a.posSide, ordType: "conditional", sz: fmt(a.sz, inst.lotSz), slTriggerPx: a.px, slOrdPx: "-1", slTriggerPxType: "last", reduceOnly: true, algoClOrdId: a.algoClOrdId });
+      res.push({ ...a, ok: true });
+    } catch (e) { res.push({ ...a, ok: false, err: e.message }); }
+  }
+  return res;
+}
+
+// a valós állapot beolvasása egy számláról
+export async function readActual(ex, instId) {
+  const [pos, ord, alg] = await Promise.all([ex.positions(instId), ex.pending(instId), ex.algoPending(instId)]);
+  const p = { long: 0, short: 0 }; for (const x of pos) { if (x.posSide === "long") p.long += Math.abs(+x.pos); else if (x.posSide === "short") p.short += Math.abs(+x.pos); else if (+x.pos > 0) p.long += +x.pos; else p.short += -x.pos; }
+  return { pos: p, orders: ord.map(o => ({ clOrdId: o.clOrdId, px: +o.px, sz: +o.sz - +(o.accFillSz || 0), posSide: o.posSide })),
+    algos: alg.map(o => ({ algoClOrdId: o.algoClOrdId, algoId: o.algoId, px: +(o.slTriggerPx || o.triggerPx), sz: +o.sz, posSide: o.posSide })), raw: { pos } };
+}
