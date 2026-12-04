@@ -37,7 +37,7 @@ const fit = pts => { const n = pts.length, mx = pts.reduce((a, q) => a + q.i, 0)
   for (const q of pts) { sxy += (q.i - mx) * (q.p - my); sxx += (q.i - mx) ** 2; } const s = sxx ? sxy / sxx : 0; return { s, b: my - s * mx, at: x => s * x + my - s * mx }; };
 
 // bikás értelmezések egy (esetleg tükrözött) pivotsoron. Q: váltakozó pivotok (az utolsó lehet a futó szélsőérték), px: utolsó záró
-function bullReads(Q, i, a, px, add) {
+function bullReads(Q, i, a, px, add, trend = 0) {
   const n = Q.length; if (n < 3) return;
   const lows = Q.filter(q => !q.hi), highs = Q.filter(q => q.hi);
   // 1) dupla alj / Ádám & Éva
@@ -106,9 +106,11 @@ function bullReads(Q, i, a, px, add) {
   //    és az ár visszajött, az erősebb. Cél: a sáv teteje + a sáv magassága.
   for (const m of [8, 6, 4]) { if (n < m + 1) continue; const R = Q.slice(n - m), lo = Math.min(...R.filter(q => !q.hi).map(q => q.p)), hi = Math.max(...R.filter(q => q.hi).map(q => q.p)), hgt = hi - lo;
     if (!(hgt > 2 * a)) continue; const prev = Q.slice(0, n - m), pl = prev.filter(q => !q.hi).slice(-3); if (!pl.length) continue;
-    const base = Math.min(...pl.map(q => q.p)); if (lo - base < 1.5 * hgt) continue;           // előtte legalább másfél sávnyi emelkedés
+    // előtte legalább másfél sávnyi emelkedés – VAGY a nagy (1D) folyosó felfelé tart: akkor a sáv a nagy emelkedés része (Zsófi:
+    //  „a legnagyobb is reakk valószínűleg”), és a mostani esés a sáv aljára a gyengeség jele (SOW), a fordulót a mostani alj-minták adják
+    const base = Math.min(...pl.map(q => q.p)), inTrend = trend > 0; if (lo - base < 1.5 * hgt && !inTrend) continue;
     const lows2 = R.filter(q => !q.hi).sort((x, y) => x.p - y.p), spring = lows2.length >= 2 && lows2[0].p < lows2[1].p - 0.3 * a && lows2[0].i > R[0].i;
-    add({ name: spring ? "Reakkumuláció (rugó megvolt)" : "Reakkumuláció", dir: 1, state: px > hi ? "kitört" : "alakul", trigger: hi, target: hi + hgt, stop: (spring ? lows2[0].p : lo) - 0.3 * a,
+    add({ name: (spring ? "Reakkumuláció (rugó megvolt)" : "Reakkumuláció") + (lo - base < 1.5 * hgt ? " a nagy emelkedő folyosóban" : ""), dir: 1, state: px > hi ? "kitört" : "alakul", trigger: hi, target: hi + hgt, stop: (spring ? lows2[0].p : lo) - 0.3 * a,
       lines: [[R[0].i, hi, i, hi], [R[0].i, lo, i, lo]], key: "sáv teteje", note: `sáv ${Math.min(Math.abs(lo), Math.abs(hi)).toFixed(1)}–${Math.max(Math.abs(lo), Math.abs(hi)).toFixed(1)}` }); break; }
   // 6) Elliott 1–5  // 6) Elliott 1–5: p0 alj, p1 csúcs, p2 alj, p3 csúcs, p4 alj, (p5 csúcs)
   for (const len of [6, 5]) { if (n < len) continue; const P = Q.slice(n - len); if (P[0].hi) continue;
@@ -121,7 +123,7 @@ function bullReads(Q, i, a, px, add) {
 }
 
 // egy idősík értelmezései az i. lezárt gyertyán (pivotok csak a megerősítettek + a futó szélsőérték)
-export function readAt(B, A, piv, i, tf, scale = "") {
+export function readAt(B, A, piv, i, tf, scale = "", trend = 0) {
   const P = []; for (const q of piv) { if (q.c > i) break; P.push(q); } if (P.length < 3) return [];
   const last = P[P.length - 1]; let ext = null; for (let z = last.c; z <= i; z++) { const v = last.hi ? B[z].l : B[z].h; if (!ext || (last.hi ? v < ext.p : v > ext.p)) ext = { hi: !last.hi, i: z, p: v, live: true }; }
   const Q = P.slice(-11); if (ext) Q.push(ext);
@@ -133,14 +135,18 @@ export function readAt(B, A, piv, i, tf, scale = "") {
       // irreális cél ki: egy idősík mintája legfeljebb ennyit mozdíthat (1h 20 %, 4h 40 %, 1D 80 %)
       if (Math.abs(s * h.target / px - 1) > (REACH[tf] || 0.8)) return;
       out.push({ tf, name: nm, dir: d, state: h.state, trigger: s * h.trigger, target: s * h.target, target2: h.target2 != null ? s * h.target2 : null, stop: s * h.stop, key: h.key ? mirrorKey(h.key, s) : "", note: h.note || "",
-        lines: h.lines.map(([i1, p1, i2, p2]) => [B[Math.max(0, i1)].t, s * p1, B[Math.min(B.length - 1, i2)].t, s * p2]) }); });
+        lines: h.lines.map(([i1, p1, i2, p2]) => [B[Math.max(0, i1)].t, s * p1, B[Math.min(B.length - 1, i2)].t, s * p2]) }); }, trend * s);
   }
+  // a reakkumuláció / redisztribúció fordulóját a vele egy irányú alj- (tető-) minták adják – ezek a jelöltek
+  const TURN = /fej-váll|Dupla|Tripla|Csésze|csésze|Ádám/;
+  for (const r of out.filter(o => /Reakkumuláció|Redisztribúció/.test(o.name))) { const c = out.filter(o => o !== r && o.dir === r.dir && TURN.test(o.name));
+    if (c.length) r.note = (r.note ? r.note + " · " : "") + "forduló-jelölt: " + c.map(o => o.name.replace(" · nagy", "")).join(", "); }
   return out;
 }
 const MN = [["Fordított fej-váll", "Fej-váll"], ["Dupla alj", "Dupla csúcs"], ["Ádám & Éva", "Ádám & Éva (tető)"], ["Csésze füllel", "Fordított csésze füllel"], ["Csésze (a fül még nincs meg)", "Fordított csésze (a fül még nincs meg)"],
   ["Inverz Ádám & Éva (söprés a csésze alja alatt)", "Inverz Ádám & Éva (söprés a fordított csésze teteje fölött)"], ["Eső ék", "Emelkedő ék"], ["Eső csatorna – kitörés felfelé", "Emelkedő csatorna – kitörés lefelé"],
   ["Eső csatorna – alsó szélről", "Emelkedő csatorna – felső szélről"], ["Emelkedő csatorna – alsó szélről", "Eső csatorna – felső szélről"], ["Emelkedő háromszög", "Eső háromszög"],
-  ["Szimmetrikus háromszög – kitörés felfelé", "Szimmetrikus háromszög – kitörés lefelé"], ["Bikás zászlócska (szűkülő)", "Medvés zászlócska (szűkülő)"], ["Bikás zászló", "Medvés zászló"], ["Tripla alj", "Tripla csúcs"], ["Eső táguló ék", "Emelkedő táguló ék"], ["Táguló forma – alsó szélről", "Táguló forma – felső szélről"], ["Reakkumuláció (rugó megvolt)", "Redisztribúció (felfelé söprés megvolt)"], ["Reakkumuláció", "Redisztribúció"],
+  ["Szimmetrikus háromszög – kitörés felfelé", "Szimmetrikus háromszög – kitörés lefelé"], ["Bikás zászlócska (szűkülő)", "Medvés zászlócska (szűkülő)"], ["Bikás zászló", "Medvés zászló"], ["Tripla alj", "Tripla csúcs"], ["Eső táguló ék", "Emelkedő táguló ék"], ["Táguló forma – alsó szélről", "Táguló forma – felső szélről"], ["Reakkumuláció (rugó megvolt)", "Redisztribúció (felfelé söprés megvolt)"], ["Reakkumuláció", "Redisztribúció"], ["Reakkumuláció a nagy emelkedő folyosóban", "Redisztribúció a nagy eső folyosóban"], ["Reakkumuláció (rugó megvolt) a nagy emelkedő folyosóban", "Redisztribúció (felfelé söprés megvolt) a nagy eső folyosóban"],
   ["Elliott 5. hullám", "Elliott 5. hullám (lefelé)"], ["Elliott 1–5 kész → ABC-korrekció", "Elliott 1–5 lefelé kész → ABC-korrekció felfelé"]];
 const mirrorName = nm => { const m = MN.find(x => x[0] === nm); return m ? m[1] : nm + " (tükör)"; };
 const mirrorKey = (k, s) => s > 0 ? k : k.replace("felső", "@").replace("alsó", "felső").replace("@", "alsó").replace("alja", "teteje");
@@ -166,9 +172,16 @@ export function structsNow(bars, barSec, daily) {
   if (barSec <= 14400) tfs.push(["4h", aggregate(B, 14400)]);
   const D = (daily && daily.length > 30 ? daily : aggregate(B, 86400)).filter(b => b.done !== false); tfs.push(["1D", D]);
   const hyps = [];
+  // a nagy trend: a napi gyertyák nagy (5 ATR) pivotjaira húzott csúcs- és alj-vonal – ha mindkettő emelkedik, nagy emelkedő folyosó
+  let trend = 0; { const A = atrW(D), P = zigPivots(D, A, 5), hs = P.filter(q => q.hi).slice(-3), ls = P.filter(q => !q.hi).slice(-3);
+    if (hs.length >= 2 && ls.length >= 2) { const U = fit(hs), L = fit(ls), j = D.length - 1, px = D[j].c;
+      trend = U.s > 0 && L.s > 0 ? 1 : U.s < 0 && L.s < 0 ? -1 : 0;
+      if (trend) { const up = trend > 0, i0 = Math.min(hs[0].i, ls[0].i), w = U.at(j) - L.at(j), below = px < L.at(j), above = px > U.at(j);
+        hyps.push({ tf: "1D", name: up ? "Nagy emelkedő folyosó" : "Nagy eső folyosó", dir: px < L.at(j) + w / 2 ? 1 : -1, state: below ? "alatta (kiesett, reteszt jöhet)" : above ? "fölötte (kitört)" : "a folyosóban", trigger: px, target: below ? L.at(j) : above ? U.at(j) : px < L.at(j) + w / 2 ? U.at(j) : L.at(j), target2: below ? U.at(j) : null, stop: px < L.at(j) + w / 2 ? L.at(j) - 0.1 * w : U.at(j) + 0.1 * w,
+          key: "folyosó", note: `alja ${L.at(j).toFixed(1)}, teteje ${U.at(j).toFixed(1)}`, lines: [[D[i0].t, U.at(i0), D[j].t, U.at(j)], [D[i0].t, L.at(i0), D[j].t, L.at(j)]] }); } } }
   for (const [tf, X] of tfs) { if (X.length < 40) continue; const A = atrW(X);
-    hyps.push(...readAt(X, A, zigPivots(X, A, 2), X.length - 1, tf));
-    hyps.push(...readAt(X, A, zigPivots(X, A, 5), X.length - 1, tf, "nagy"));   // Zsófi: a nagy, hónapokon átívelő szerkezetek is (folyosó, csésze, reakkumuláció)
+    hyps.push(...readAt(X, A, zigPivots(X, A, 2), X.length - 1, tf, "", trend));
+    hyps.push(...readAt(X, A, zigPivots(X, A, 5), X.length - 1, tf, "nagy", trend));   // Zsófi: a nagy, hónapokon átívelő szerkezetek is (folyosó, csésze, reakkumuláció)
   }
   const px = B[B.length - 1].c, a4 = (() => { const X = tfs.find(t => t[0] === "4h"); if (!X) return atrW(D)[D.length - 1]; const A = atrW(X[1]); return A[A.length - 1]; })();
   return { hyps, sum: combine(hyps, px, a4), px };
