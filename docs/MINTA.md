@@ -10,7 +10,10 @@ Zsófi kérése (2026-12-04): ugyanazt a szerkezetet egyszerre több mintaként 
    kész 1–5 → ABC. Mind tükrözve is (medvés). Chart-réteg: „Szerkezetek”.
 2. **Összesítés** – `combine()` (kész, v1): irány-pontszám (1h 1, 4h 2, 1D 3; kitört 1,5×), legextrémebb cél fel/le,
    legközelebbi cél, egybeeső célok (1 ATR-en belül).
-3. **Zsófi ellenőrzi a grafikonon** – folyamatban.
+3. **Zsófi ellenőrzi a grafikonon** – 1. kör megvolt (12 kép, 2026-12-04): beépítve a több rúdhosszú zászló (0,786-ig),
+   tripla alj, táguló formák (eső táguló ék, szélről), reakkumuláció/redisztribúció (rugó), két lépték (2 ATR és 5 ATR „nagy”),
+   irreális célok ki (1h 20 %, 4h 40 %, 1D 80 %). Hiányzik még: a régi, már elhagyott minta retesztje (sárga ék), a jövőbe
+   vetített forgatókönyvek (pl. söprés 55,7 alá → inverz fej-váll), a csésze jobb oldalának „épül” állapota.
 4. Beépítés a kereskedésbe (kapcsolóval): nyakvonal- és trendvonal-reteszt TP-ként és reverse-ként, kitörés belépő,
    a kör egy része a legextrémebb célig, prémium/diszkont + VOB egybeesés a minta hatótávjával.
 5. Mérés: 2 év (vakteszt: 1. év választ, 2. év ellenőriz), 18 hónap, tükör, stressz.
