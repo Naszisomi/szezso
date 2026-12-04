@@ -122,20 +122,42 @@ function bullReads(Q, i, a, px, add, trend = 0) {
     break; }
 }
 
+// elhagyott alakzatok retesztje (Zsófi: „azokat az alakzatokat teszteli vissza az ár, amit elhagyott”): a korábbi pivot-ablakokra
+//  (3 csúcs + 3 alj) illesztett ék / csatorna / háromszög, amelyből az ár zárással (≥ 0,3 ATR) kitört FELFELÉ; ha az ár most
+//  visszajött a meghosszabbított felső vonalhoz (0,4 ATR-en belül, fölülről), az a reteszt → bikás, cél a kitörés + a forma szélessége.
+//  (A tükrözött futás adja a lefelé elhagyott forma alulról jövő retesztjét – a short.)
+function retestReads(PP, C, i, a, px, add) {
+  const seen = [];
+  for (let e = PP.length - 4; e >= Math.max(5, PP.length - 30); e--) {
+    const W = PP.slice(e - 5, e + 1), hs = W.filter(q => q.hi), ls = W.filter(q => !q.hi); if (hs.length < 3 || ls.length < 3) continue;
+    const U = fit(hs), D = fit(ls), i0 = W[0].i, i1 = W[W.length - 1].i, w0 = U.at(i0) - D.at(i0), w1 = U.at(i1) - D.at(i1); if (!(w0 > 2 * a && w1 > 0)) continue;
+    const conv = w1 < 0.85 * w0, par = Math.abs(w1 - w0) <= 0.25 * w0; if (!conv && !par) continue;
+    let bo = -1; for (let z = i1 + 1; z < i - 2; z++) { if (C[z] < D.at(z) - 0.3 * a) break; if (C[z] > U.at(z) + 0.3 * a) { bo = z; break; } } if (bo < 0) continue;
+    const lv = U.at(i); if (!(px >= lv - 0.3 * a && px - lv <= 0.4 * a)) continue;
+    if (seen.some(x => Math.abs(x - lv) < 0.5 * a)) continue; seen.push(lv);
+    const nm = conv ? (U.s < 0 && D.s > 0 ? "háromszög" : "szűkülő ék") : "folyosó";
+    add({ name: `Elhagyott ${nm} retesztje (fölülről)`, dir: 1, state: "a vonalon", trigger: lv, target: lv + w0, stop: lv - 0.6 * a,
+      lines: [[i0, U.at(i0), i, lv], [i0, D.at(i0), i1, D.at(i1)]], key: "kitört vonal (reteszt)", note: `kitörés ${bo - i1} gyertyával a forma után` });
+  }
+}
+
 // egy idősík értelmezései az i. lezárt gyertyán (pivotok csak a megerősítettek + a futó szélsőérték)
 export function readAt(B, A, piv, i, tf, scale = "", trend = 0) {
   const P = []; for (const q of piv) { if (q.c > i) break; P.push(q); } if (P.length < 3) return [];
   const last = P[P.length - 1]; let ext = null; for (let z = last.c; z <= i; z++) { const v = last.hi ? B[z].l : B[z].h; if (!ext || (last.hi ? v < ext.p : v > ext.p)) ext = { hi: !last.hi, i: z, p: v, live: true }; }
   const Q = P.slice(-11); if (ext) Q.push(ext);
-  const a = A[i], px = B[i].c, out = [];
+  const a = A[i], px = B[i].c, out = [], CL = B.map(b => b.c);
   for (const s of [1, -1]) {
     const M = s > 0 ? Q : Q.map(q => ({ ...q, hi: !q.hi, p: -q.p }));
-    bullReads(M, i, a, s * px, h => { const d = h.dir * s, nm = (s > 0 ? h.name : mirrorName(h.name)) + (scale ? " · " + scale : "");
+    const PPm = s > 0 ? P.slice(-40) : P.slice(-40).map(q => ({ ...q, hi: !q.hi, p: -q.p })), Cm = s > 0 ? CL : CL.map(x => -x);
+    const addF = h => { const d = h.dir * s, nm = (s > 0 ? h.name : mirrorName(h.name)) + (scale ? " · " + scale : "");
       if (out.some(o => o.name === nm && Math.abs(o.target - s * h.target) <= 0.5 * a)) return;
       // irreális cél ki: egy idősík mintája legfeljebb ennyit mozdíthat (1h 20 %, 4h 40 %, 1D 80 %)
       if (Math.abs(s * h.target / px - 1) > (REACH[tf] || 0.8)) return;
       out.push({ tf, name: nm, dir: d, state: h.state, trigger: s * h.trigger, target: s * h.target, target2: h.target2 != null ? s * h.target2 : null, stop: s * h.stop, key: h.key ? mirrorKey(h.key, s) : "", note: h.note || "",
-        lines: h.lines.map(([i1, p1, i2, p2]) => [B[Math.max(0, i1)].t, s * p1, B[Math.min(B.length - 1, i2)].t, s * p2]) }); }, trend * s);
+        lines: h.lines.map(([i1, p1, i2, p2]) => [B[Math.max(0, i1)].t, s * p1, B[Math.min(B.length - 1, i2)].t, s * p2]) }); };
+    bullReads(M, i, a, s * px, addF, trend * s);
+    retestReads(PPm, Cm, i, a, s * px, addF);
   }
   // a reakkumuláció / redisztribúció fordulóját a vele egy irányú alj- (tető-) minták adják – ezek a jelöltek
   const TURN = /fej-váll|Dupla|Tripla|Csésze|csésze|Ádám/;
@@ -147,7 +169,7 @@ const MN = [["Fordított fej-váll", "Fej-váll"], ["Dupla alj", "Dupla csúcs"]
   ["Inverz Ádám & Éva (söprés a csésze alja alatt)", "Inverz Ádám & Éva (söprés a fordított csésze teteje fölött)"], ["Eső ék", "Emelkedő ék"], ["Eső csatorna – kitörés felfelé", "Emelkedő csatorna – kitörés lefelé"],
   ["Eső csatorna – alsó szélről", "Emelkedő csatorna – felső szélről"], ["Emelkedő csatorna – alsó szélről", "Eső csatorna – felső szélről"], ["Emelkedő háromszög", "Eső háromszög"],
   ["Szimmetrikus háromszög – kitörés felfelé", "Szimmetrikus háromszög – kitörés lefelé"], ["Bikás zászlócska (szűkülő)", "Medvés zászlócska (szűkülő)"], ["Bikás zászló", "Medvés zászló"], ["Tripla alj", "Tripla csúcs"], ["Eső táguló ék", "Emelkedő táguló ék"], ["Táguló forma – alsó szélről", "Táguló forma – felső szélről"], ["Reakkumuláció (rugó megvolt)", "Redisztribúció (felfelé söprés megvolt)"], ["Reakkumuláció", "Redisztribúció"], ["Reakkumuláció a nagy emelkedő folyosóban", "Redisztribúció a nagy eső folyosóban"], ["Reakkumuláció (rugó megvolt) a nagy emelkedő folyosóban", "Redisztribúció (felfelé söprés megvolt) a nagy eső folyosóban"],
-  ["Elliott 5. hullám", "Elliott 5. hullám (lefelé)"], ["Elliott 1–5 kész → ABC-korrekció", "Elliott 1–5 lefelé kész → ABC-korrekció felfelé"]];
+  ["Elliott 5. hullám", "Elliott 5. hullám (lefelé)"], ["Elhagyott szűkülő ék retesztje (fölülről)", "Elhagyott szűkülő ék retesztje (alulról)"], ["Elhagyott háromszög retesztje (fölülről)", "Elhagyott háromszög retesztje (alulról)"], ["Elhagyott folyosó retesztje (fölülről)", "Elhagyott folyosó retesztje (alulról)"], ["Elliott 1–5 kész → ABC-korrekció", "Elliott 1–5 lefelé kész → ABC-korrekció felfelé"]];
 const mirrorName = nm => { const m = MN.find(x => x[0] === nm); return m ? m[1] : nm + " (tükör)"; };
 const mirrorKey = (k, s) => s > 0 ? k : k.replace("felső", "@").replace("alsó", "felső").replace("@", "alsó").replace("alja", "teteje");
 
