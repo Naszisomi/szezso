@@ -51,7 +51,7 @@ const OPENS = [["TWO", 18 * 60, true], ["TDO", 0], ["TAO", 20 * 60 + 30], ["TLO"
 //  felület darabolva tudja futtatni (simulateSB = egyben, a régi módon)
 export function simulateSB(bars, cfg) { const g = simulateSBGen(bars, cfg); let r = g.next(); while (!r.done) r = g.next(); return r.value; }
 export function* simulateSBGen(bars, cfg) {
-  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["rkKX", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace", "sigVbDir", "ts", "lsw", "lswN", "sbL4u", "cupX", "cmeOne", "sz", "szOnly", "szX", "szExt"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
+  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["rkKX", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace", "sigVbDir", "ts", "lsw", "lswN", "sbL4u", "cupX", "cmeOne", "sz", "szOnly", "szX", "szExt", "szConf"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
   // kísérlet (V.dcaPct, pl. 0.05): a DCA-lábak távolsága az előző láb árának %-a a fix 3 $ / 4 $ helyett (árszinthez igazodik)
   const DP = V.dcaPct ?? cfg.dcaPct;   // v4.53: alapból 6 % (Zsófi jóváhagyásával, 2026-12-02)
   const stepD = (prev, usd) => DP ? prev * DP : usd;
@@ -454,7 +454,17 @@ export function* simulateSBGen(bars, cfg) {
       if (Math.abs(b.c / h.trigger - 1) > 0.015 || (sm && sm.dir === -h.dir) || h.dir * (h.target - b.c) <= 0) continue;
       // V.szOnly: "trend" = csak a nagy (heti/napi folyosó) irányába, "agree" = csak ha az összesítés is erre mutat, 1 = csak long
       if (V.szOnly === "trend" && szNow.trend !== h.dir) continue; if (V.szOnly === "agree" && !(sm && sm.dir === h.dir)) continue; if ((V.szOnly === 1 || V.szLong) && h.dir < 0) continue;
-      openRk(h.dir, b, b.c, null, V.szX ?? 1, `Szerkezet ${h.dir > 0 ? "long" : "short"}`, `${h.tf} ${h.name} ${edge ? "a vonalon" : "kitört"} ${f3(h.trigger)} → cél ${f3(h.target)}${h.target2 != null ? " / " + f3(h.target2) : ""}`, atr[i], TAKER_, curLines);
+      // V.szConf (Zsófi: „a volumatic OB és a prémium/diszkont sokszor egybeesik a forma hatótávjával”): egybeesések – (1) longnál az
+      //  ár a nagy (60 napos, 4h) mozgás diszkont felében van (shortnál prémium), (2) OTE-zóna (0,618–0,786 visszahúzás),
+      //  (3) azonos irányú, élő volumatic order block a minta kitörési szintje és érvénytelenítő szintje között vagy 1 %-on belül.
+      //  V.szConf = 1: a méret egybeesésenként +50 %; "req": csak legalább egy egybeesésnél nyit.
+      let conf = [], fr = V.szX ?? 1;
+      if (V.szConf) { const H4 = cfg.bars4h || []; let hh = -Infinity, ll = Infinity; for (let q = H4.length - 1; q >= 0; q--) { const x = H4[q]; if (x.t + 14400000 > T) continue; if (x.t < T - 60 * 86400000) break; hh = Math.max(hh, x.h); ll = Math.min(ll, x.l); }
+        if (hh > ll) { const dep = h.dir > 0 ? (hh - b.c) / (hh - ll) : (b.c - ll) / (hh - ll); if (dep > 0.5) conf.push(h.dir > 0 ? "diszkont" : "prémium"); if (dep >= 0.618 && dep <= 0.786) conf.push("OTE"); }
+        const lo = Math.min(h.trigger, h.stop) * 0.99, hi = Math.max(h.trigger, h.stop) * 1.01;
+        if (VOBS.some(o => o.bull === (h.dir > 0) && o.known <= T && (o.dead == null || o.dead > T) && o.poc >= lo && o.poc <= hi)) conf.push("VOB");
+        if (V.szConf === "req" && !conf.length) continue; if (V.szConf === 1) fr *= 1 + 0.5 * conf.length; }
+      openRk(h.dir, b, b.c, null, fr, `Szerkezet ${h.dir > 0 ? "long" : "short"}`, `${h.tf} ${h.name} ${edge ? "a vonalon" : "kitört"} ${f3(h.trigger)} → cél ${f3(h.target)}${h.target2 != null ? " / " + f3(h.target2) : ""}${conf.length ? " · egybeesik: " + conf.join(", ") : ""}`, atr[i], TAKER_, curLines);
       break; } }
   // kísérlet (V.lsw, Zsófi 2026-12-04 – likviditási térkép erősséggel): az 1h gyertya kisöpör egy erős likviditási zsebet (egyenlő aljak /
   //  csúcsok: legalább V.lswN pivot 0,15 ATR-en belül, az utolsó 600 órában, még ki nem söpörve), és visszazár a szint fölé/alá → a
