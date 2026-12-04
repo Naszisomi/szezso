@@ -30,5 +30,5 @@ if (cmd === "add" && name) {
   catch (e) { console.log("Nem mentettem: " + e.message); process.exit(1); }
   keys[slot(name)] = { key, secret, pass }; saveKeys(pin, keys); console.log("Elmentve, titkosítva.");
 } else if (cmd === "del" && name) { delete keys[slot(name)]; saveKeys(pin, keys); console.log("Törölve."); }
-else if (cmd === "check") { for (const [n, c] of Object.entries(keys)) { try { const r = await new Okx(c, { demo: /:demo$/.test(n), name: n }).checkPerm(); console.log(n, "OK", r.perm); } catch (e) { console.log(n, "HIBA:", e.message); } } }
+else if (cmd === "check") { for (const [n, c] of Object.entries(keys)) { if (n === "google") { console.log("google (Drive-engedély)", c.email || ""); continue; } try { const r = await new Okx(c, { demo: /:demo$/.test(n), name: n }).checkPerm(); console.log(n, "OK", r.perm); } catch (e) { console.log(n, "HIBA:", e.message); } } }
 else console.log("Tárolt kulcsok:", Object.keys(keys).join(", ") || "(nincs)");
