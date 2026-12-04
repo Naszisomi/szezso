@@ -11,6 +11,9 @@
 //  irányba, és az egybeeső célok (1 ATR-en belül) – Zsófi: „mindig kell a legextrémebb táv”.
 //  Csak lezárt gyertyák, csak megerősített pivotok + a futó szélsőérték: előretekintés nincs (a szimuláció is ezt használja).
 
+// heti gyertyák a napiakból (hétfőtől)
+export function aggregateWeek(D) { const out = []; for (const b of D) { const d = new Date(b.t), k = b.t - ((d.getUTCDay() + 6) % 7) * 86400000 - (b.t % 86400000), g = out[out.length - 1];
+    if (!g || g.t !== k) out.push({ t: k, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v || 0 }); else { g.h = Math.max(g.h, b.h); g.l = Math.min(g.l, b.l); g.c = b.c; g.v += b.v || 0; } } return out; }
 export function aggregate(bars, sec) {
   const out = [], ms = sec * 1000;
   for (const b of bars) { const k = b.t - (b.t % ms), g = out[out.length - 1];
@@ -174,8 +177,8 @@ const mirrorName = nm => { const m = MN.find(x => x[0] === nm); return m ? m[1] 
 const mirrorKey = (k, s) => s > 0 ? k : k.replace("felső", "@").replace("alsó", "felső").replace("@", "alsó").replace("alja", "teteje");
 
 // az idősíkok összesítése
-const TFW = { "1h": 1, "4h": 2, "1D": 3 };
-const REACH = { "1h": 0.2, "4h": 0.4, "1D": 0.8 };
+const TFW = { "1h": 1, "4h": 2, "1D": 3, "1W": 4 };
+const REACH = { "1h": 0.2, "4h": 0.4, "1D": 0.8, "1W": 1.5 };
 export function combine(hyps, px, a) {
   let bull = 0, bear = 0; const up = [], dn = [];
   for (const h of hyps) { const w = (TFW[h.tf] || 1) * (h.state === "kitört" ? 1.5 : 1); if (h.dir > 0) { bull += w; up.push(h); } else { bear += w; dn.push(h); } }
@@ -194,13 +197,17 @@ export function structsNow(bars, barSec, daily) {
   if (barSec <= 14400) tfs.push(["4h", aggregate(B, 14400)]);
   const D = (daily && daily.length > 30 ? daily : aggregate(B, 86400)).filter(b => b.done !== false); tfs.push(["1D", D]);
   const hyps = [];
-  // a nagy trend: a napi gyertyák nagy (5 ATR) pivotjaira húzott csúcs- és alj-vonal – ha mindkettő emelkedik, nagy emelkedő folyosó
-  let trend = 0; { const A = atrW(D), P = zigPivots(D, A, 5), hs = P.filter(q => q.hi).slice(-3), ls = P.filter(q => !q.hi).slice(-3);
-    if (hs.length >= 2 && ls.length >= 2) { const U = fit(hs), L = fit(ls), j = D.length - 1, px = D[j].c;
-      trend = U.s > 0 && L.s > 0 ? 1 : U.s < 0 && L.s < 0 ? -1 : 0;
-      if (trend) { const up = trend > 0, i0 = Math.min(hs[0].i, ls[0].i), w = U.at(j) - L.at(j), below = px < L.at(j), above = px > U.at(j);
-        hyps.push({ tf: "1D", name: up ? "Nagy emelkedő folyosó" : "Nagy eső folyosó", dir: px < L.at(j) + w / 2 ? 1 : -1, state: below ? "alatta (kiesett, reteszt jöhet)" : above ? "fölötte (kitört)" : "a folyosóban", trigger: px, target: below ? L.at(j) : above ? U.at(j) : px < L.at(j) + w / 2 ? U.at(j) : L.at(j), target2: below ? U.at(j) : null, stop: px < L.at(j) + w / 2 ? L.at(j) - 0.1 * w : U.at(j) + 0.1 * w,
-          key: "folyosó", note: `alja ${L.at(j).toFixed(1)}, teteje ${U.at(j).toFixed(1)}`, lines: [[D[i0].t, U.at(i0), D[j].t, U.at(j)], [D[i0].t, L.at(i0), D[j].t, L.at(j)]] }); } } }
+  // a nagy trend (Zsófi: „ami nagyobb idősíkon alakzat, az a nagy”): a heti és a napi gyertyák pivotjaira húzott csúcs- és
+  //  alj-vonal; a háttér-irányt a LEGNAGYOBB idősík folyosója adja (heti, ha van elég adat, különben napi)
+  const W = aggregateWeek(D); let trend = 0;
+  const chan = (X, k, tf, big) => { if (X.length < 30) return 0; const A = atrW(X), P = zigPivots(X, A, k), hs = P.filter(q => q.hi).slice(-3), ls = P.filter(q => !q.hi).slice(-3);
+    if (hs.length < 2 || ls.length < 2) return 0; const U = fit(hs), L = fit(ls), j = X.length - 1, px = X[j].c, tr = U.s > 0 && L.s > 0 ? 1 : U.s < 0 && L.s < 0 ? -1 : 0; if (!tr) return 0;
+    const i0 = Math.min(hs[0].i, ls[0].i), w = U.at(j) - L.at(j), below = px < L.at(j), above = px > U.at(j); if (!(w > 0)) return 0;
+    hyps.push({ tf, name: (big ? "Nagy " : "") + (tr > 0 ? "emelkedő folyosó" : "eső folyosó"), dir: px < L.at(j) + w / 2 ? 1 : -1, state: below ? "alatta (kiesett, reteszt jöhet)" : above ? "fölötte (kitört)" : "a folyosóban",
+      trigger: px, target: below ? L.at(j) : above ? U.at(j) : px < L.at(j) + w / 2 ? U.at(j) : L.at(j), target2: below ? U.at(j) : null, stop: px < L.at(j) + w / 2 ? L.at(j) - 0.1 * w : U.at(j) + 0.1 * w,
+      key: "folyosó", note: `alja ${L.at(j).toFixed(1)}, teteje ${U.at(j).toFixed(1)}`, lines: [[X[i0].t, U.at(i0), X[j].t, U.at(j)], [X[i0].t, L.at(i0), X[j].t, L.at(j)]] });
+    return tr; };
+  const tW = chan(W, 2, "1W", true), tD = chan(D, 5, "1D", !tW); trend = tW || tD;
   for (const [tf, X] of tfs) { if (X.length < 40) continue; const A = atrW(X);
     hyps.push(...readAt(X, A, zigPivots(X, A, 2), X.length - 1, tf, "", trend));
     hyps.push(...readAt(X, A, zigPivots(X, A, 5), X.length - 1, tf, "nagy", trend));   // Zsófi: a nagy, hónapokon átívelő szerkezetek is (folyosó, csésze, reakkumuláció)
