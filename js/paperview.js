@@ -3,7 +3,7 @@
 import { ACC_NAMES } from "./grid.js";
 import { getPref, setPref } from "./store.js";
 import { downloadBackup, restore } from "./backup.js";
-import { cloudState, signIn, signOut, syncNow, loadFromCloud, dismissOffer, onCloud } from "./cloud.js";
+import { cloudState, signIn, signOut, syncNow, loadFromCloud, dismissOffer, onCloud, refreshRobot } from "./cloud.js";
 import { DEFAULT_BAL, ALL_ACC, SWAN, RULES, RISK_DEF } from "./plans.js";
 import { updateJournal, journalView, loadJournal } from "./journal.js";
 import { mexcFutures, mexcSpot, binanceFutures, kucoinSpot, bitgetSpot, hyperliquidPerp, hlFunding } from "./hl.js";
@@ -93,6 +93,7 @@ export function renderPaper(el, plans, key, rerender) {
   const margin = open.reduce((s, t) => s + mg(t), 0);
   const o = [];
   o.push(cloudBar());
+  o.push(robotBar());
   o.push(`<p style="float:right"><button data-backup="1" title="Minden beállítás, rajz, napló és az order flow felvétel ezen az eszközön – ezzel egy másik eszközre vagy törlés után visszatölthető">⇩ Teljes mentés</button> <label style="display:inline-block;border:1px solid #ccc;border-radius:6px;padding:4px 10px;cursor:pointer" title="Teljes mentés vagy Adat export fájl visszatöltése: a rajzok és az order flow összefésülődik a meglévőkkel, a többi beállítás a fájlból jön">⇧ Visszatöltés<input type="file" accept=".json,application/json" data-restore="1" style="display:none"></label> <button data-export="1">⇩ Export (elemzéshez)</button> <button data-export-data="1" title="A gyertyák, tervek és beállítások – ezzel a valódi napokon tesztelhetők a szabályok">⇩ Adat export (teszthez)</button> <button data-export-long="1" title="A HYPE 5m/15m/1h/4h/napi gyertyái a HYPE indulásáig (2024. 11. 29.) visszamenőleg: OKX X-Perp, előtte OKX HYPE-USDT spot, előtte MEXC (futures, majd spot), utána Binance futures, KuCoin spot, Bitget spot és Hyperliquid (ahol a korábbi forrás nem ér vissza); mellé a BTC (OKX BTC-USDT-SWAP) ugyanettől a naptól. Két fájlba menti (régebbi rész + utolsó 365 nap). 10–20 percig is tarthat. A tárolóhoz és a naplóhoz nem nyúl.">${longStatus || "⇩ Hosszú adat export (HYPE + BTC, teljes előzmény)"}</button> <button data-export-inc="1" title="Csak az előző (hosszú vagy kiegészítő) export óta eltelt rész, 1 nap átfedéssel: HYPE és BTC gyertyák minden idősíkon, OI/funding, rajzok, napló, egyenlegek, order flow a mély könyvvel. Pár másodperc. Claude a meglévő adatsorhoz fűzi.">${incStatus || `⇩ Kiegészítő export (${new Date(incSince()).toLocaleDateString("hu-HU")} óta)`}</button></p>`);
   o.push(`<h2>Papírkereskedés – HYPE</h2>`);
   if (globalThis.szezsoFlow) { const fl = globalThis.szezsoFlow.summary();
@@ -477,6 +478,29 @@ function download(out, name) {
 }
 
 
+// ——— a robot állapota (Soma gépe → Zsófi Drive-ja) – csak olvasható, a papírszámlától teljesen független ———
+function robotBar() {
+  const c = cloudState(); if (!c.signedIn && !c.robot) return "";
+  if (c.signedIn) refreshRobot();   // legfeljebb percenként kérdez le
+  const R = c.robot, n = x => x == null || !isFinite(x) ? "–" : (+x).toLocaleString("hu-HU", { maximumFractionDigits: 2 }), t = x => x ? fmtT.format(x) : "–";
+  let h = `<div style="clear:both;border:1px solid #d8d2ee;background:#f7f5fd;border-radius:8px;padding:6px 10px;margin:4px 0 8px">🤖 <b>Robot (Soma gépe)</b> <span class="muted">– csak olvasható; a te papírszámládtól független</span> <button data-rb-ref="1">frissítés</button>`;
+  if (!R) return h + `<br><span class="muted">Betöltés…</span></div>`;
+  if (R.none) return h + `<br><span class="muted">Még nincs robot-állapot a Drive-on (a robot az első ciklus után tölti fel).</span></div>`;
+  const d = R.data;
+  if (!d) return h + `<br><span class="down">${esc(R.err || "nincs adat")}</span></div>`;
+  const age = Math.round((Date.now() - d.t) / 60000), fresh = age <= 10;
+  const mode = d.mode === "dry" ? "száraz futás (semmit nem küld)" : d.mode === "demo" ? "DEMÓ (játékpénz)" : "ÉLES";
+  h += `<br><b style="color:${fresh ? "#089981" : "#F23645"}">● ${fresh ? "friss" : "nem frissül"}</b> · utolsó állapot: ${t(d.t)} (${age} perce)${fresh ? "" : " – Soma gépe ki van kapcsolva, vagy a robot áll"}
+    · mód: <b>${esc(mode)}</b> · ár: ${n(d.price)}${d.paused ? ' · <b style="color:#e65100">SZÜNET</b>' : ""}${d.halt ? ' · <b style="color:#b71c1c">VÉSZLEÁLLÍTVA</b>' : ""}${d.errors ? ` · hibák: ${d.errors}` : ""}`;
+  const accs = Object.entries(d.accounts || {});
+  if (accs.length) h += `<div style="overflow-x:auto"><table><tr><th>Számla</th><th>Beállított tőke</th><th>Tőke most</th><th>Csúcs</th><th>Kívánt long / short</th><th>Valós long / short</th><th>Megbízás / stop</th></tr>` +
+    accs.map(([a, x]) => `<tr><td>${esc(a)}</td><td>${n(d.capital && d.capital[a])}</td><td>${n(x.eq)}</td><td>${n(x.peak)}${x.eq && x.peak ? ` (${Math.round(x.eq / x.peak * 100)} %)` : ""}</td><td>${n(x.want && x.want.long)} / ${n(x.want && x.want.short)}</td><td>${n(x.have && x.have.long)} / ${n(x.have && x.have.short)}</td><td>${x.orders ?? "–"} / ${x.algos ?? "–"}${x.note ? " · " + esc(x.note) : ""}</td></tr>`).join("") + `</table></div>`;
+  if (d.mode === "dry") for (const a of d.actions || []) h += `<div class="muted"><b>${esc(a.sub)}</b> – kitenné: ${a.plan && a.plan.length ? a.plan.map(esc).join("<br>") : "semmit"}</div>`;
+  if (d.log && d.log.length) h += `<details><summary class="muted">Robot napló (utolsó ${Math.min(15, d.log.length)})</summary><div style="font:12px monospace">${d.log.slice(-15).reverse().map(e => `<div>${t(e.t)} · ${esc(e.kind)} · ${esc(e.msg)}</div>`).join("")}</div></details>`;
+  if (R.err) h += `<br><span class="muted">(frissítési hiba: ${esc(R.err)} – a legutóbbi ismert állapot látszik)</span>`;
+  return h + `</div>`;
+}
+
 // ——— felhőszinkron (Google Drive) sáv ———
 let cloudSub = null;
 function cloudBar() {
@@ -495,6 +519,7 @@ function bindCloud(el, rerender) {
   const q = s => el.querySelector(s);
   const bi = q("[data-cl-in]"); if (bi) bi.onclick = () => signIn().catch(() => {});
   const bs = q("[data-cl-sync]"); if (bs) bs.onclick = () => syncNow(true);
+  const br = q("[data-rb-ref]"); if (br) br.onclick = () => refreshRobot(true);
   const bo = q("[data-cl-out]"); if (bo) bo.onclick = () => { if (confirm("Kilépsz a Google-fiókból? A felhőszinkron kikapcsol (a felhőben lévő mentések megmaradnak).")) signOut(); };
   const bk = q("[data-cl-skip]"); if (bk) bk.onclick = () => dismissOffer();
   el.querySelectorAll("[data-cl-load]").forEach(b => b.onclick = async () => {

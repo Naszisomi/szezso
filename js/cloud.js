@@ -148,6 +148,24 @@ export async function loadFromCloud(id) {
 }
 export function dismissOffer() { if (st.offer) setPref("cloud.seen", st.offer.t); st.offer = null; emit(); }
 
+// a robot állapota (2026-12-04): Soma gépén futó robot minden ciklus után felülírja a szezso mappában a
+//  „szezso-robot-allapot.json”-t (külön névvel, a mentés-betöltés nem keveri össze). Itt csak OLVASSUK – a Papír fül
+//  „Robot (Soma gépe)” része mutatja; a papírszámlához és a mentésekhez nem nyúl. Legfeljebb percenként kérdezi le.
+let robotAt = 0;
+export async function refreshRobot(force = false) {
+  if (!st.token || Date.now() >= st.exp || st.robotBusy) return;
+  if (!force && Date.now() - robotAt < 60000) return;
+  robotAt = Date.now(); st.robotBusy = true;
+  try {
+    const fid = await folderId(), q = encodeURIComponent(`'${fid}' in parents and trashed=false and name='szezso-robot-allapot.json'`);
+    const l = await api(`/files?q=${q}&fields=files(id,modifiedTime)`), f = l.files && l.files[0];
+    if (!f) st.robot = { none: true, at: Date.now() };
+    else { const r = await fetch(`${API}/files/${f.id}?alt=media`, { headers: { Authorization: "Bearer " + st.token } });
+      if (!r.ok) throw new Error("letöltés " + r.status); st.robot = { data: await r.json(), mod: Date.parse(f.modifiedTime), at: Date.now() }; }
+  } catch (e) { st.robot = { ...(st.robot || {}), err: e.message, at: Date.now() }; }
+  st.robotBusy = false; emit();
+}
+
 // indítás: ha korábban be volt kapcsolva, a belépéshez gombnyomás kell (a böngésző felugró-ablak szabálya miatt) –
 // addig a változásokat jelöli, és belépés után azonnal feltölt
 export function startCloud() {
@@ -157,6 +175,7 @@ export function startCloud() {
   const orig = Storage.prototype.setItem;
   Storage.prototype.setItem = function (k, v) { const r = orig.call(this, k, v); if (this === localStorage) markDirty(k); return r; };
   setInterval(() => { if (dirty) syncNow(); }, EVERY);
+  setInterval(() => refreshRobot(), 2 * 60000);
   // ha lejárt a belépés (óránként) és van feltöltendő változás: a következő koppintáskor csendben újra belép
   let lastTry = 0;
   document.addEventListener("pointerdown", () => {

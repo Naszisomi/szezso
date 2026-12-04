@@ -16,6 +16,7 @@ import { Okx, instrument, REST } from "./okx.mjs";
 import { makeEngine, RULES } from "./engine.mjs";
 import { desiredState } from "./desired.mjs";
 import { plan, execute, readActual } from "./reconcile.mjs";
+import { Drive, loadClient } from "./drive.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ICONS = path.join(HERE, "..", "icons");
 // a robot saját Robot-oldalának fájljai (kód nélkül is elérhetők, csak ezek a rögzített fájlok): oldal, Robot fül, telepíthetőség
@@ -80,6 +81,19 @@ function guard(sub, eq) {
   saveState();
 }
 
+// Drive (2026-12-04): minden ciklus után az állapot Zsófi Drive-jára, a „szezso” mappába (szezso-robot-allapot.json) –
+//  az app Papír fülén a „Robot (Soma gépe)” rész ebből olvas, akkor is, ha ez a gép ki van kapcsolva. Csak olvasásra; a hiba
+//  a kereskedést nem érinti (csak naplózza, egyszer). Engedély: drive-auth.mjs (google-login.cmd), a keys.enc-ben.
+let drive = null, driveErr = null;
+if (keys.google) { try { drive = new Drive(loadClient(), keys.google.refresh); log("indulás", `Drive: az állapot ide megy: ${keys.google.email || "?"} – szezso mappa`); }
+  catch (e) { log("figyelmeztetés", "Drive: " + e.message); } }
+async function pushDrive() {
+  if (!drive) return;
+  try { await drive.put("szezso-robot-allapot.json", { v: 1, t: Date.now(), ...status, capital: cfg.accounts, start: cfg.start, instId: cfg.instId, log: recent.slice(-40) });
+    if (driveErr) { log("Drive", "a feltöltés újra működik"); driveErr = null; } }
+  catch (e) { if (!driveErr) log("figyelmeztetés", "Drive-feltöltés sikertelen (a kereskedést nem érinti): " + e.message); driveErr = e.message; }
+}
+
 let rejects = 0, running = false;
 async function cycle() {
   if (running) return; running = true; const t0 = Date.now();
@@ -107,7 +121,7 @@ async function cycle() {
     status.last = Date.now(); status.paused = S.paused; status.halt = S.halt; status.ms = Date.now() - t0;
     log("ciklus", `kész ${((Date.now() - t0) / 1000).toFixed(1)} mp alatt, ár ${price}, utolsó gyertya ${new Date(lastBar).toLocaleTimeString("hu-HU")}`);
   } catch (e) { status.errors++; log("hiba", e.stack || e.message); }
-  finally { running = false; }
+  finally { running = false; pushDrive(); }
 }
 
 // állapot a Robot fülnek (csak a tableten belül: 127.0.0.1)
@@ -126,7 +140,7 @@ http.createServer((req, res) => {
   if (req.method === "POST") { let body = ""; req.on("data", c => body += c); req.on("end", async () => { let j = {}; try { j = JSON.parse(body || "{}"); } catch {}
     const okPin = String(j.pin || "") === String(pin), r = (code, msg) => { res.statusCode = code; res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify({ msg })); };
     if (req.url === "/stop") { S.halt = true; saveState(); log("vészleállító", "a Robot fülről – minden függő megbízás törlése, új nem nyílik"); cycle(); return r(200, "Vészleállító bekapcsolva."); }
-    if (req.url === "/pause") { S.paused = true; S.pausedAt = Date.now(); saveState(); log("szünet", "a Robot fülről"); return r(200, "Szünet."); }
+    if (req.url === "/pause") { S.paused = true; S.pausedAt = Date.now(); saveState(); status.paused = true; log("szünet", "a Robot fülről"); pushDrive(); return r(200, "Szünet."); }
     if (!okPin) return r(403, "Hibás PIN.");
     if (req.url === "/resume") { S.paused = false; S.halt = false; S.warned = {}; try { fs.unlinkSync(path.join(DATA_DIR, "STOP")); } catch {} saveState(); log("folytatás", "a Robot fülről (PIN)"); cycle(); return r(200, "Folytatás."); }
     if (req.url === "/closeall") { S.halt = true; saveState(); log("mindent lezár", "a Robot fülről (PIN, dupla megerősítés)");
