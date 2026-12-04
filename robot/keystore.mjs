@@ -3,8 +3,9 @@
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
+import { fileURLToPath, pathToFileURL } from "url";
 
-export const DATA_DIR = process.env.SZEZSO_ROBOT_DATA || path.join(path.dirname(new URL(import.meta.url).pathname), "data");
+export const DATA_DIR = process.env.SZEZSO_ROBOT_DATA || path.join(path.dirname(fileURLToPath(import.meta.url)), "data");
 const FILE = path.join(DATA_DIR, "keys.enc");
 
 const derive = (pin, salt) => crypto.scryptSync(String(pin), salt, 32, { N: 1 << 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });

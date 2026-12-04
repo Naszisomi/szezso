@@ -1,15 +1,22 @@
 // Robot fül (2026-12-04): a tableten futó végrehajtó állapota (http://127.0.0.1:8787/status – csak ugyanazon az eszközön érhető el).
 // Gombok: vészleállító és szünet azonnal; folytatás és „mindent lezár” csak PIN-nel (a lezárás dupla megerősítéssel).
-const URL0 = "http://127.0.0.1:8787";
-let timer = null, last = null, err = null;
+// több robot (2026-12-04): „Saját” (ezen az eszközön) és távoliak – pl. Soma gépe Tailscale-en át (https://…ts.net, „tailscale serve”).
+//  A lista és a hozzáférési kódok a „szezso.secret.robots” kulcson: a mentésből és a felhőből kimarad.
+const RK = "szezso.secret.robots";
+const robots = () => { try { const r = JSON.parse(localStorage.getItem(RK)); if (Array.isArray(r) && r.length) return r; } catch {} return [{ name: "Saját", url: "http://127.0.0.1:8787", token: "" }]; };
+const saveRobots = r => { try { localStorage.setItem(RK, JSON.stringify(r)); } catch {} };
+let cur = 0, timer = null, last = null, err = null;
+const R = () => robots()[cur] || robots()[0];
 const fmt = x => x == null ? "–" : Number(x).toLocaleString("hu-HU", { maximumFractionDigits: 2 });
 const tm = t => t ? new Date(t).toLocaleString("hu-HU", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "–";
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-async function poll(el) { try { const r = await fetch(URL0 + "/status", { cache: "no-store" }); last = await r.json(); err = null; } catch (e) { err = "A robot nem érhető el ezen az eszközön (fut a Termuxban? „node robot/main.mjs”)."; } draw(el); }
-async function post(el, p, body) { try { const r = await fetch(URL0 + p, { method: "POST", body: JSON.stringify(body || {}) }); const j = await r.json(); alert(j.msg); } catch (e) { alert("Nem sikerült: " + e.message); } poll(el); }
+const hdr = () => ({ "X-Szezso-Token": R().token || "" });
+async function poll(el) { const rb = R(); try { const r = await fetch(rb.url.replace(/\/$/, "") + "/status", { cache: "no-store", headers: hdr() }); const j = await r.json(); if (r.status === 401) { last = null; err = "Hibás vagy hiányzó hozzáférési kód (a robot indításkor kiírja, és a robot/data/config.json-ban is megvan)."; } else { last = j; err = null; } }
+  catch (e) { last = null; err = `A(z) „${rb.name}” robot nem érhető el (${rb.url}). Fut? Távoli gépnél: be van kapcsolva a Tailscale mindkét eszközön, és fut a „tailscale serve”?`; } draw(el); }
+async function post(el, p, body) { try { const r = await fetch(R().url.replace(/\/$/, "") + p, { method: "POST", headers: hdr(), body: JSON.stringify(body || {}) }); const j = await r.json(); alert(j.msg); } catch (e) { alert("Nem sikerült: " + e.message); } poll(el); }
 function draw(el) {
   const s = last, o = [];
-  o.push(`<h2>Robot</h2>`);
+  o.push(`<h2>Robot</h2><p>${robots().map((r, k) => `<button data-sel="${k}" ${k === cur ? 'style="background:#111;color:#fff"' : ""}>${esc(r.name)}</button>`).join(" ")} <button data-add>+ robot</button> ${robots().length > 1 ? `<button data-del>„${esc(R().name)}” törlése</button>` : ""} <button data-tok>kód</button></p>`);
   if (err) o.push(`<p style="color:#b71c1c">${esc(err)}</p>`);
   if (s) {
     const age = s.last ? Math.round((Date.now() - s.last) / 1000) : null, ok = age != null && age < 420;
@@ -24,6 +31,11 @@ function draw(el) {
     o.push(`<h3>Napló</h3><div style="font:12px monospace;max-height:50vh;overflow:auto">${(s.log || []).slice().reverse().map(e => `<div style="color:${/hiba|elutasítva|vész/.test(e.kind) ? "#b71c1c" : /figyelm|szünet/.test(e.kind) ? "#e65100" : "#333"}">${tm(e.t)} · ${esc(e.kind)} · ${esc(e.msg)}</div>`).join("")}</div>`);
   }
   el.innerHTML = o.join("");
+  el.querySelectorAll("[data-sel]").forEach(b => b.onclick = () => { cur = +b.dataset.sel; last = null; err = null; draw(el); poll(el); });
+  const add = el.querySelector("[data-add]"); if (add) add.onclick = () => { const name = prompt("A robot neve (pl. Soma):"); if (!name) return; const url = prompt("Cím (pl. https://soma-pc.xxxx.ts.net):"); if (!url) return; const token = prompt("Hozzáférési kód:") || "";
+    const r = robots(); r.push({ name, url: url.trim(), token: token.trim() }); saveRobots(r); cur = r.length - 1; poll(el); };
+  const del = el.querySelector("[data-del]"); if (del) del.onclick = () => { if (!confirm(`„${R().name}” törlése a listából?`)) return; const r = robots(); r.splice(cur, 1); saveRobots(r); cur = 0; poll(el); };
+  const tk = el.querySelector("[data-tok]"); if (tk) tk.onclick = () => { const t = prompt(`Hozzáférési kód a(z) „${R().name}” robothoz:`, R().token || ""); if (t == null) return; const r = robots(); r[cur] = { ...R(), token: t.trim() }; saveRobots(r); poll(el); };
   el.querySelectorAll("[data-r]").forEach(b => b.onclick = () => { const k = b.dataset.r;
     if (k === "stop") { if (confirm("Vészleállító: minden függő megbízás törlése, új nem nyílik (a pozíciók maradnak). Mehet?")) post(el, "/stop"); }
     else if (k === "pause") post(el, "/pause");

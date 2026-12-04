@@ -18,10 +18,12 @@ import { plan, execute, readActual } from "./reconcile.mjs";
 
 const CFG_F = path.join(DATA_DIR, "config.json"), STATE_F = path.join(DATA_DIR, "state.json"), LOG_F = path.join(DATA_DIR, "log.jsonl");
 const DEF = { mode: "dry", instId: "HYPE-USD_UM_XPERP-310523", start: Date.now(), accounts: { "Fő": 51000, "Al1": 51000 }, lever: 10,
-  warnPct: 0.70, pausePct: 0.50, staleMs: 120000, port: 8787, deadman: 900, locked: false };
+  warnPct: 0.70, pausePct: 0.50, staleMs: 120000, port: 8787, deadman: 900, locked: false, token: null };
 const cfg = { ...DEF, ...(() => { try { return JSON.parse(fs.readFileSync(CFG_F, "utf8")); } catch { return {}; } })() };
 fs.mkdirSync(DATA_DIR, { recursive: true });
-if (!fs.existsSync(CFG_F)) fs.writeFileSync(CFG_F, JSON.stringify(cfg, null, 2));
+// hozzáférési kód a távoli nézéshez (Zsófi tabletje → Soma gépe, Tailscale-en): nélküle az állapot sem látszik
+if (!cfg.token) cfg.token = (await import("crypto")).randomBytes(18).toString("base64url");
+fs.writeFileSync(CFG_F, JSON.stringify(cfg, null, 2));
 const S = (() => { try { return JSON.parse(fs.readFileSync(STATE_F, "utf8")); } catch { return {}; } })();
 S.peak = S.peak || {}; S.warned = S.warned || {}; S.paused = !!S.paused; S.halt = !!S.halt;
 const saveState = () => fs.writeFileSync(STATE_F, JSON.stringify(S));
@@ -92,6 +94,9 @@ async function cycle() {
 http.createServer((req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*"); res.setHeader("Access-Control-Allow-Private-Network", "true"); res.setHeader("Access-Control-Allow-Headers", "*");
   if (req.method === "OPTIONS") { res.end(); return; }
+  const tok = req.headers["x-szezso-token"] || new URL(req.url, "http://x").searchParams.get("t");
+  if (tok !== cfg.token) { res.statusCode = 401; res.end(JSON.stringify({ msg: "Hiányzó vagy hibás hozzáférési kód." })); return; }
+  req.url = req.url.replace(/\?.*$/, "");
   if (req.url.startsWith("/status")) { res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify({ ...status, log: recent.slice(-80) })); return; }
   // gombok a Robot fülről: vészleállító és szünet PIN nélkül (biztonság felé), folytatás és mindent lezár csak PIN-nel
   if (req.method === "POST") { let body = ""; req.on("data", c => body += c); req.on("end", async () => { let j = {}; try { j = JSON.parse(body || "{}"); } catch {}
@@ -108,7 +113,7 @@ http.createServer((req, res) => {
       return r(200, "Minden pozíció zárva, megbízások törölve, a robot leállítva (folytatás PIN-nel)."); }
     r(404, "?"); }); return; }
   res.statusCode = 404; res.end();
-}).listen(cfg.port, "127.0.0.1", () => log("indulás", `állapot: http://127.0.0.1:${cfg.port}/status`));
+}).listen(cfg.port, "127.0.0.1", () => { log("indulás", `állapot: http://127.0.0.1:${cfg.port}/status`); console.log(`\nHozzáférési kód a Robot fülhöz: ${cfg.token}\n(a robot/data/config.json-ban is megvan; távoli nézéshez: tailscale serve --bg ${cfg.port})\n`); });
 
 // ütemezés: minden 5 perces gyertyazárás után 20 mp-cel
 const next = () => { const now = Date.now(), t = Math.ceil((now - 20000) / 300000) * 300000 + 20000; setTimeout(async () => { await cycle(); next(); }, Math.max(1000, t - now)); };

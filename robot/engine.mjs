@@ -3,9 +3,10 @@
 // gyorsítótárral (robot/data/candles-*.json), a 2024.12–2026.12.03 közötti előzmény a repó data/h24-hype.json fájljából.
 import fs from "fs";
 import path from "path";
+import { fileURLToPath, pathToFileURL } from "url";
 import { DATA_DIR } from "./keystore.mjs";
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");   // Windowson is jó útvonal
 const PREFS = path.join(DATA_DIR, "prefs.json");
 
 // ── böngésző-pótlék ──
@@ -16,9 +17,9 @@ if (!globalThis.document) globalThis.document = { addEventListener() {}, dispatc
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (u, o) => /^https?:/.test(String(u)) ? realFetch(u, o) : { ok: true, status: 200, json: async () => JSON.parse(fs.readFileSync(path.join(ROOT, String(u)), "utf8")) };
 
-const { PlanManager, RULES } = await import(path.join(ROOT, "js/plans.js"));
-const okx = await import(path.join(ROOT, "js/okx.js"));
-const { merge } = await import(path.join(ROOT, "js/store.js"));
+const { PlanManager, RULES } = await import(pathToFileURL(path.join(ROOT, "js/plans.js")).href);
+const okx = await import(pathToFileURL(path.join(ROOT, "js/okx.js")).href);
+const { merge } = await import(pathToFileURL(path.join(ROOT, "js/store.js")).href);
 export { RULES };
 
 const TFMS = { "5m": 300000, "15m": 900000, "1h": 3600000, "4h": 14400000, "1D": 86400000 };
