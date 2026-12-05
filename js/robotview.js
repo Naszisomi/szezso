@@ -23,6 +23,7 @@ function draw(el) {
     o.push(`<p><b style="color:${ok ? "#089981" : "#F23645"}">● ${ok ? "él" : "nincs friss ciklus"}</b> · mód: <b>${esc(s.mode === "dry" ? "száraz futás" : s.mode === "demo" ? "DEMÓ" : "ÉLES")}</b> · szabályok v${Number(s.rules).toFixed(2)}
       · utolsó ciklus: ${tm(s.last)} (${age ?? "–"} mp) · utolsó gyertya: ${tm(s.lastBar)} · ár: ${fmt(s.price)} · hibák: ${s.errors}
       ${s.paused ? ' · <b style="color:#e65100">SZÜNET</b>' : ""}${s.halt ? ' · <b style="color:#b71c1c">VÉSZLEÁLLÍTVA</b>' : ""}</p>`);
+    if (s.why && s.why.text) o.push(`<p class="muted" style="margin:.3em 0">🔎 ${esc(s.why.text)}</p>`);   // „miért nincs belépő” (csak kijelzés)
     const u = s.update;   // frissítés (2026-12-05): a robot jelzi, ha a GitHubon újabb verzió van
     if (u && u.version) o.push(`<p class="muted">verzió: ${esc(u.version)}${u.checked ? ` · utolsó ellenőrzés: ${tm(u.checked)}` : ""}</p>`);
     if (u && u.available) o.push(`<div style="background:#fff8e1;border:1px solid #ffcc80;border-radius:6px;padding:6px 8px;margin:6px 0">🔄 <b>Új verzió elérhető</b> (${u.commits.length} változás)`

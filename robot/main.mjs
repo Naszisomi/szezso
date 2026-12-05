@@ -17,6 +17,7 @@ import { makeEngine, RULES } from "./engine.mjs";
 import { desiredState } from "./desired.mjs";
 import { plan, execute, readActual } from "./reconcile.mjs";
 import { Drive, loadClient } from "./drive.mjs";
+import { whyNot } from "./why.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ICONS = path.join(HERE, "..", "icons");
 // a robot saját Robot-oldalának fájljai (kód nélkül is elérhetők, csak ezek a rögzített fájlok): oldal, Robot fül, telepíthetőség
@@ -117,6 +118,7 @@ async function pushDrive() {
 }
 
 let rejects = 0, running = false;
+let lastWhyT = null;
 async function cycle() {
   if (running) return; running = true; const t0 = Date.now();
   try {
@@ -140,6 +142,11 @@ async function cycle() {
       if (rejects >= 6 && !S.paused) { S.paused = true; S.pausedAt = Date.now(); saveState(); notify("szezso – SZÜNET", "ismétlődő OKX-elutasítás – nézd meg a naplót"); }
       status.accounts[sub] = { eq, peak: S.peak[sub], want: d.pos, have: act.pos, orders: act.orders.length, algos: act.algos.length, acts: res.length };
     }
+    // „miért nincs belépő” (csak kijelzés): ha egyik számla sem kér pozíciót és megbízást, a legközelebbi jelek és a hiányzó feltételek;
+    //  a naplóba 15 percenként egyszer (új 15m gyertyánál), a Robot fülön minden ciklusban frissül
+    const idle = Object.values(want).every(d => !d.orders.length && !d.pos.long && !d.pos.short);
+    try { status.why = idle ? whyNot(DATA_DIR) : null; } catch (e) { status.why = null; }
+    if (status.why && status.why.t !== lastWhyT) { lastWhyT = status.why.t; log("nincs belépő", status.why.text); }
     status.last = Date.now(); status.paused = S.paused; status.halt = S.halt; status.ms = Date.now() - t0;
     log("ciklus", `kész ${((Date.now() - t0) / 1000).toFixed(1)} mp alatt, ár ${price}, utolsó gyertya ${new Date(lastBar).toLocaleTimeString("hu-HU")}`);
   } catch (e) { status.errors++; log("hiba", e.stack || e.message); }
