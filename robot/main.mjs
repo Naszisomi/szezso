@@ -15,7 +15,8 @@ import { DATA_DIR, loadKeys } from "./keystore.mjs";
 import { Okx, instrument, REST } from "./okx.mjs";
 import { makeEngine, RULES } from "./engine.mjs";
 import { desiredState } from "./desired.mjs";
-import { plan, execute, readActual } from "./reconcile.mjs";
+import { plan, execute, readActual, idOf } from "./reconcile.mjs";
+import { pnlSummary } from "./pnl.mjs";
 import { Drive, loadClient } from "./drive.mjs";
 import { whyNot } from "./why.mjs";
 
@@ -148,6 +149,28 @@ function safeWithdraw(eq, act, price, ctVal) {
   for (const o of act.orders) { if (o.posSide === "long" && o.px < price && o.px > pL) loss += o.sz * ctVal * (o.px - pL); if (o.posSide === "short" && o.px > price && o.px < pS) loss += o.sz * ctVal * (pS - o.px); }
   return { safe: Math.max(0, eq - loss / 0.9), crashLoss: loss };
 }
+// eredmény-összesítő (2026-12-05): nyitott pozíció, lebegő, realizált plusz/mínusz, díj, finanszírozás – az OKX saját adataiból
+//  (pnl.mjs). Az „indulás” üzemmódonként és szerződésenként egyszer rögzül (S.pnl0): a tőke akkor, a már nyitott pozíció
+//  eredménye nélkül, így a „tőke változása” = realizált + lebegő (+ befizetés/kivét külön). Csak kijelzés, a kereskedéshez nem nyúl.
+const PNL_KEY = cfg.mode + ":" + TRADE_ID; S.pnl0 = S.pnl0 || {}; S.pnl0[PNL_KEY] = S.pnl0[PNL_KEY] || {};
+const histCache = {}, histErr = {};
+async function closedSince(sub, o, since) {
+  try { let rows = [], after = null;
+    for (let k = 0; k < 10; k++) { const r = await o.posHistory(TRADE_ID, after); rows = rows.concat(r); if (r.length < 100) break;
+      after = Math.min(...r.map(x => +x.uTime)); if (after < since) break; }
+    histCache[sub] = rows; if (histErr[sub]) log("eredmény", `${sub}: a lezárt pozíciók újra olvashatók`); histErr[sub] = null;
+  } catch (e) { if (!histErr[sub]) log("figyelmeztetés", `${sub}: a lezárt pozíciók (realizált eredmény) nem olvashatók – ${e.message}`); histErr[sub] = e.message; }
+  return histCache[sub] || [];
+}
+function pnlOf(sub, act, d) {
+  const p0 = S.pnl0[PNL_KEY][sub], ct = inst.ctVal;
+  const why = new Map(d.orders.map(x => [idOf(x), x.why]));
+  const orders = act.orders.filter(x => (x.clOrdId || "").startsWith("sz")).map(x => ({ kind: "limit", side: x.side, posSide: x.posSide, px: x.px, hype: x.sz * ct, why: why.get(x.clOrdId) || "" }))
+    .concat(act.algos.filter(x => (x.algoClOrdId || "").startsWith("sz")).map(x => ({ kind: "stop", side: x.side, posSide: x.posSide, px: x.px, hype: x.sz * ct, why: why.get(x.algoClOrdId) || "stop" })))
+    .sort((a, b) => b.px - a.px);
+  const flowsNet = S.flows.filter(f => f.t >= (p0 ? p0.t : Infinity)).reduce((s, f) => s + (f.to === sub ? f.amt : f.from === sub ? -f.amt : 0), 0);
+  return { since: p0 ? p0.t : Date.now(), eq0: p0 ? p0.eq : null, flowsNet, orders };
+}
 let rejects = 0, running = false;
 let lastWhyT = null;
 async function cycle() {
@@ -178,7 +201,16 @@ async function cycle() {
       const over = sw && sw.crashLoss > 0.9 * eq; if (over && !S.wdWarn?.[sub]) { S.wdWarn = { ...(S.wdWarn || {}), [sub]: true }; saveState();
         notify("szezso – túl kevés tőke a pozíciókhoz", `${sub}: a nyitott pozíciók egy összeomlásnál ~${Math.round(sw.crashLoss)} $-t veszítenének, a tőke ${Math.round(eq)} $ – ne vegyél ki többet, vagy tegyél vissza`); }
       else if (!over && S.wdWarn?.[sub]) { S.wdWarn[sub] = false; saveState(); }
-      status.accounts[sub] = { eq, peak: S.peak[sub], want: d.pos, have: act.pos, orders: act.orders.length, algos: act.algos.length, acts: res.length, safeWd: sw && sw.safe, crashLoss: sw && sw.crashLoss };
+      let pnl = null;
+      try { const after = await readActual(o, TRADE_ID), base = pnlOf(sub, after, d);   // a megbízások UTÁNI állapot
+        const hist = await closedSince(sub, o, base.since);
+        pnl = pnlSummary({ pos: after.raw.pos, hist, ctVal: inst.ctVal, price, since: base.since, eq, eq0: base.eq0, flowsNet: base.flowsNet, orders: base.orders });
+        if (!S.pnl0[PNL_KEY][sub]) { S.pnl0[PNL_KEY][sub] = { t: Date.now(), eq: eq - pnl.upl - pnl.realized }; saveState();   // a már nyitott pozíció eredménye nélkül
+          log("eredmény", `${sub}: eredmény-követés indul – kezdő tőke ${(eq - pnl.upl - pnl.realized).toFixed(2)} $`); pnl.eq0 = S.pnl0[PNL_KEY][sub].eq; pnl.change = eq - pnl.eq0; }
+        pnl.histErr = histErr[sub] || null;
+      } catch (e) { log("figyelmeztetés", `${sub}: eredmény-összesítő – ${e.message}`); }
+      status.accounts[sub] = { eq, peak: S.peak[sub], want: d.pos, have: act.pos, haveHype: { long: act.pos.long * inst.ctVal, short: act.pos.short * inst.ctVal }, ctVal: inst.ctVal,
+        orders: act.orders.length, algos: act.algos.length, acts: res.length, safeWd: sw && sw.safe, crashLoss: sw && sw.crashLoss, pnl };
     }
     // „miért nincs belépő” (csak kijelzés): ha egyik számla sem kér pozíciót és megbízást, a legközelebbi jelek és a hiányzó feltételek;
     //  a naplóba 15 percenként egyszer (új 15m gyertyánál), a Robot fülön minden ciklusban frissül

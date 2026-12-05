@@ -94,6 +94,7 @@ export function renderPaper(el, plans, key, rerender) {
   const o = [];
   o.push(cloudBar());
   o.push(robotBar());
+  o.push(robotPnl());
   o.push(`<p style="float:right"><button data-backup="1" title="Minden beállítás, rajz, napló és az order flow felvétel ezen az eszközön – ezzel egy másik eszközre vagy törlés után visszatölthető">⇩ Teljes mentés</button> <label style="display:inline-block;border:1px solid #ccc;border-radius:6px;padding:4px 10px;cursor:pointer" title="Teljes mentés vagy Adat export fájl visszatöltése: a rajzok és az order flow összefésülődik a meglévőkkel, a többi beállítás a fájlból jön">⇧ Visszatöltés<input type="file" accept=".json,application/json" data-restore="1" style="display:none"></label> <button data-export="1">⇩ Export (elemzéshez)</button> <button data-export-data="1" title="A gyertyák, tervek és beállítások – ezzel a valódi napokon tesztelhetők a szabályok">⇩ Adat export (teszthez)</button> <button data-export-long="1" title="A HYPE 5m/15m/1h/4h/napi gyertyái a HYPE indulásáig (2024. 11. 29.) visszamenőleg: OKX X-Perp, előtte OKX HYPE-USDT spot, előtte MEXC (futures, majd spot), utána Binance futures, KuCoin spot, Bitget spot és Hyperliquid (ahol a korábbi forrás nem ér vissza); mellé a BTC (OKX BTC-USDT-SWAP) ugyanettől a naptól. Két fájlba menti (régebbi rész + utolsó 365 nap). 10–20 percig is tarthat. A tárolóhoz és a naplóhoz nem nyúl.">${longStatus || "⇩ Hosszú adat export (HYPE + BTC, teljes előzmény)"}</button> <button data-export-inc="1" title="Csak az előző (hosszú vagy kiegészítő) export óta eltelt rész, 1 nap átfedéssel: HYPE és BTC gyertyák minden idősíkon, OI/funding, rajzok, napló, egyenlegek, order flow a mély könyvvel. Pár másodperc. Claude a meglévő adatsorhoz fűzi.">${incStatus || `⇩ Kiegészítő export (${new Date(incSince()).toLocaleDateString("hu-HU")} óta)`}</button></p>`);
   o.push(`<h2>Papírkereskedés – HYPE</h2>`);
   if (globalThis.szezsoFlow) { const fl = globalThis.szezsoFlow.summary();
@@ -493,11 +494,45 @@ function robotBar() {
   h += `<br><b style="color:${fresh ? "#089981" : "#F23645"}">● ${fresh ? "friss" : "nem frissül"}</b> · utolsó állapot: ${t(d.t)} (${age} perce)${fresh ? "" : " – Soma gépe ki van kapcsolva, vagy a robot áll"}
     · mód: <b>${esc(mode)}</b> · ár: ${n(d.price)}${d.paused ? ' · <b style="color:#e65100">SZÜNET</b>' : ""}${d.halt ? ' · <b style="color:#b71c1c">VÉSZLEÁLLÍTVA</b>' : ""}${d.errors ? ` · hibák: ${d.errors}` : ""}${d.update && d.update.available ? ` · 🔄 új verzió elérhető${d.update.auto ? " (magától települ)" : " (Robot oldal → Frissítés)"}` : ""}`;
   const accs = Object.entries(d.accounts || {});
-  if (accs.length) h += `<div style="overflow-x:auto"><table><tr><th>Számla</th><th>Beállított tőke</th><th>Tőke most</th><th>Csúcs</th><th>Kívánt long / short</th><th>Valós long / short</th><th>Megbízás / stop</th></tr>` +
-    accs.map(([a, x]) => `<tr><td>${esc(a)}</td><td>${n(d.capital && d.capital[a])}</td><td>${n(x.eq)}</td><td>${n(x.peak)}${x.eq && x.peak ? ` (${Math.round(x.eq / x.peak * 100)} %)` : ""}</td><td>${n(x.want && x.want.long)} / ${n(x.want && x.want.short)}</td><td>${n(x.have && x.have.long)} / ${n(x.have && x.have.short)}</td><td>${x.orders ?? "–"} / ${x.algos ?? "–"}${x.note ? " · " + esc(x.note) : ""}</td></tr>`).join("") + `</table></div>`;
+  if (accs.length) h += `<div style="overflow-x:auto"><table><tr><th>Számla</th><th>Beállított tőke</th><th>Tőke most</th><th>Csúcs</th><th>Kívánt long / short (HYPE)</th><th>Valós long / short (HYPE)</th><th>Megbízás / stop</th></tr>` +
+    accs.map(([a, x]) => `<tr><td>${esc(a)}</td><td>${n(d.capital && d.capital[a])}</td><td>${n(x.eq)}</td><td>${n(x.peak)}${x.eq && x.peak ? ` (${Math.round(x.eq / x.peak * 100)} %)` : ""}</td><td>${n(x.want && x.want.long)} / ${n(x.want && x.want.short)}</td><td>${x.haveHype ? `${n(x.haveHype.long)} / ${n(x.haveHype.short)}` : `${n(x.have && x.have.long)} / ${n(x.have && x.have.short)} kt`}</td><td>${x.orders ?? "–"} / ${x.algos ?? "–"}${x.note ? " · " + esc(x.note) : ""}</td></tr>`).join("") + `</table></div>`;
   if (d.mode === "dry") for (const a of d.actions || []) h += `<div class="muted"><b>${esc(a.sub)}</b> – kitenné: ${a.plan && a.plan.length ? a.plan.map(esc).join("<br>") : "semmit"}</div>`;
   if (d.log && d.log.length) h += `<details><summary class="muted">Robot napló (utolsó ${Math.min(15, d.log.length)})</summary><div style="font:12px monospace">${d.log.slice(-15).reverse().map(e => `<div>${t(e.t)} · ${esc(e.kind)} · ${esc(e.msg)}</div>`).join("")}</div></details>`;
   if (R.err) h += `<br><span class="muted">(frissítési hiba: ${esc(R.err)} – a legutóbbi ismert állapot látszik)</span>`;
+  return h + `</div>`;
+}
+
+// ——— a robot eredménye (2026-12-05, Zsófi kérése) – külön, könnyen átlátható rész: számlánként a nyitott pozíció, a lebegő,
+//  a realizált plusz/mínusz, díj, finanszírozás, tőke, élő megbízások. Az adat az OKX-ből jön (robot/pnl.mjs), nem visszaszámolt.
+function robotPnl() {
+  const R = cloudState().robot, d = R && R.data; if (!d || !d.accounts) return "";
+  const accs = Object.entries(d.accounts).filter(([, x]) => x.pnl); if (!accs.length) return "";
+  const n = (x, k = 2) => x == null || !isFinite(x) ? "–" : (+x).toLocaleString("hu-HU", { minimumFractionDigits: k, maximumFractionDigits: k });
+  const usd = x => x == null || !isFinite(x) ? "–" : `<b style="color:${x > 0.005 ? "#089981" : x < -0.005 ? "#F23645" : "#555"}">${x > 0.005 ? "+" : ""}${n(x)} $</b>`;
+  const tm = x => x ? fmtT.format(x) : "–", side = s => s === "long" ? '<b style="color:#089981">LONG</b>' : '<b style="color:#F23645">SHORT</b>';
+  const row = (k, v) => `<tr><td class="muted" style="white-space:nowrap;padding-right:10px">${k}</td><td>${v}</td></tr>`;
+  const tot = { upl: 0, real: 0, today: 0, value: 0 };
+  let h = `<div style="clear:both;border:1px solid #bfe3d6;background:#f3fbf8;border-radius:8px;padding:6px 10px;margin:4px 0 8px">📊 <b>Robot – eredmény</b> <span class="muted">(${d.mode === "demo" ? "DEMÓ, játékpénz" : d.mode === "live" ? "ÉLES" : "száraz futás"} · az OKX adataiból · ${tm(d.t)})</span>`;
+  h += `<div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:4px">`;
+  for (const [a, x] of accs) {
+    const p = x.pnl; tot.upl += p.upl; tot.real += p.realized; tot.today += p.today.realized; tot.value += p.value;
+    let b = `<div style="flex:1 1 300px;background:#fff;border:1px solid #e0ece7;border-radius:6px;padding:6px 8px"><b>${esc(a)}</b><table style="margin-top:2px">`;
+    b += row("Nyitott pozíció", p.open.length ? p.open.map(o => `${side(o.side)} <b>${n(o.hype, 1)} HYPE</b> · átlagár ${n(o.avgPx, 4)} → most ${n(o.markPx, 3)} · érték ${n(o.value, 0)} $${o.liqPx ? ` <span class="muted">· likv. ${n(o.liqPx, 2)}</span>` : ""}`).join("<br>") : '<span class="muted">nincs</span>');
+    b += row("Lebegő", p.open.length ? p.open.map(o => `${usd(o.upl)}${o.movePct != null ? ` <span class="muted">(ár ${o.movePct >= 0 ? "+" : ""}${n(o.movePct)} %)</span>` : ""}`).join("<br>") : usd(0));
+    b += row("Realizált (nettó)", `${usd(p.realized)} <span class="muted">· plusz ${n(p.realizedPlus)} $ · mínusz ${n(p.realizedMinus)} $</span>`);
+    b += row("&nbsp;&nbsp;ebből", `<span class="muted">díj ${n(p.fee)} $ · finanszírozás ${n(p.funding)} $</span>`);
+    b += row("Ma zárt", p.today.n ? `${usd(p.today.realized)} <span class="muted">(${p.today.n} pozíció)</span>` : '<span class="muted">még semmi</span>');
+    b += row("Lezárt pozíciók", p.closedN ? `${p.closedN} db · ${p.wins} nyerő, ${p.losses} vesztes` : '<span class="muted">még nincs</span>');
+    b += row("Tőke", `${n(p.eq0)} $ → <b>${n(p.eq)} $</b>${p.change != null ? ` (${usd(p.change)})` : ""}${p.flowsNet ? ` <span class="muted">· be/ki: ${n(p.flowsNet)} $ külön</span>` : ""}`);
+    b += `</table>`;
+    if (p.orders && p.orders.length) b += `<div style="margin-top:4px"><span class="muted">Élő megbízások:</span><div style="font-size:12px">${p.orders.map(o => `${o.kind === "stop" ? "🛡 stop" : o.side === "buy" ? "🟢 vétel" : "🔴 eladás"} ${n(o.px, 4)} × ${n(o.hype, 1)} HYPE <span class="muted">– ${esc(o.why || o.posSide)}</span>`).join("<br>")}</div></div>`;
+    if (p.closed && p.closed.length) b += `<details style="margin-top:4px"><summary class="muted">Utolsó lezárt pozíciók (${p.closed.length})</summary><div style="font-size:12px">${p.closed.map(c => `${tm(c.t)} · ${side(c.side)} ${n(c.hype, 1)} HYPE · ${n(c.openPx, 3)} → ${n(c.closePx, 3)} · ${usd(c.realized)}${c.liq ? " · <b>likvidálva</b>" : ""}`).join("<br>")}</div></details>`;
+    if (p.histErr) b += `<div class="muted" style="font-size:12px">(a lezárt pozíciók most nem olvashatók – a realizált rész hiányos lehet)</div>`;
+    h += b + `</div>`;
+  }
+  h += `</div>`;
+  if (accs.length > 1) h += `<div style="margin-top:6px"><b>Összesen:</b> lebegő ${usd(tot.upl)} · realizált ${usd(tot.real)} · ma zárt ${usd(tot.today)} · nyitott érték ${n(tot.value, 0)} $</div>`;
+  h += `<div class="muted" style="font-size:12px;margin-top:4px">Realizált = a lezárt (és a részben lezárt) pozíciók eredménye a követés indulása óta (${tm(accs[0][1].pnl.since)}), díjjal és finanszírozással együtt. A tőke változása = realizált + lebegő.</div>`;
   return h + `</div>`;
 }
 

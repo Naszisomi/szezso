@@ -66,3 +66,13 @@ Cél: dec. 12-től éles kereskedés az OKX EU-n (102 000 $, Fő + alszámlák),
   (long −50 %, short +30 %) / 0,9 – ugyanaz a szabály, amivel a stratégia méretez. Ha egy kivét után ez negatív lenne, értesít.
 - Kézi rögzítés és téves tétel törlése PIN-nel (`/flow`, `/flowdel`), ha a kivonat nem olvasható (pl. demóban).
 - Mérés: kivét/befizetés nélkül a visszateszt változatlan (2 év 2 450k = S4).
+
+## Eredmény-összesítő (2026-12-05)
+- A robot minden ciklusban az OKX-ből olvassa számlánként: nyitott pozíció (`account/positions`: átlagár, jelölőár, lebegő,
+  a pozíció eddig realizált része díjjal/finanszírozással, likvidációs ár) és a lezárt pozíciók (`account/positions-history`).
+  Kód: `robot/pnl.mjs`; a Drive-ra menő állapotban `accounts[sub].pnl`.
+- A követés üzemmódonként és szerződésenként egyszer indul (`S.pnl0`); a kezdő tőke a már nyitott pozíció eredménye nélkül
+  rögzül, így „tőke változása” = realizált + lebegő (a be/kifizetés külön).
+- Papír fül: külön „📊 Robot – eredmény” rész (számlánként: nyitott pozíció HYPE-ban, lebegő, realizált plusz/mínusz, díj,
+  finanszírozás, ma zárt, tőke, élő megbízások okkal, utolsó lezárt pozíciók). A Robot fülön egy rövid sor. A „Valós”
+  oszlop mostantól HYPE-ban (mint a „Kívánt”), nem kontraktusban.

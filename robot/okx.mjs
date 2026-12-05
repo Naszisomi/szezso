@@ -43,6 +43,8 @@ export class Okx {
   // (2026-12-05) pénzmozgás: a kereskedési számla átvezetései (type=1: be a fundingból/alszámláról, ki oda) – csak olvasás
   bills(begin) { return this.get(`/api/v5/account/bills?type=1&limit=100${begin ? "&begin=" + begin : ""}`); }
   positions(instId) { return this.get(`/api/v5/account/positions?instId=${encodeURIComponent(instId)}`); }
+  // (2026-12-05) lezárt pozíciók (eredmény-összesítőhöz, csak olvasás); after = ennél RÉGEBBI frissítésű sorok (lapozás)
+  posHistory(instId, after) { return this.get(`/api/v5/account/positions-history?instId=${encodeURIComponent(instId)}&limit=100${after ? "&after=" + after : ""}`); }
   pending(instId) { return this.get(`/api/v5/trade/orders-pending?instId=${encodeURIComponent(instId)}`); }
   algoPending(instId) { return this.get(`/api/v5/trade/orders-algo-pending?ordType=conditional&instId=${encodeURIComponent(instId)}`); }
   setPosMode(mode = "long_short_mode") { return this.post("/api/v5/account/set-position-mode", { posMode: mode }); }

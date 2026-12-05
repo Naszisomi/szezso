@@ -78,6 +78,6 @@ export async function execute(ex, instId, acts, inst) {
 export async function readActual(ex, instId) {
   const [pos, ord, alg] = await Promise.all([ex.positions(instId), ex.pending(instId), ex.algoPending(instId)]);
   const p = { long: 0, short: 0 }; for (const x of pos) { if (x.posSide === "long") p.long += Math.abs(+x.pos); else if (x.posSide === "short") p.short += Math.abs(+x.pos); else if (+x.pos > 0) p.long += +x.pos; else p.short += -x.pos; }
-  return { pos: p, orders: ord.map(o => ({ clOrdId: o.clOrdId, px: +o.px, sz: +o.sz - +(o.accFillSz || 0), posSide: o.posSide })),
-    algos: alg.map(o => ({ algoClOrdId: o.algoClOrdId, algoId: o.algoId, px: +(o.slTriggerPx || o.triggerPx), sz: +o.sz, posSide: o.posSide })), raw: { pos } };
+  return { pos: p, orders: ord.map(o => ({ clOrdId: o.clOrdId, px: +o.px, sz: +o.sz - +(o.accFillSz || 0), posSide: o.posSide, side: o.side })),
+    algos: alg.map(o => ({ algoClOrdId: o.algoClOrdId, algoId: o.algoId, px: +(o.slTriggerPx || o.triggerPx), sz: +o.sz, posSide: o.posSide, side: o.side })), raw: { pos } };
 }
