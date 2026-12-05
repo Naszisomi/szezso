@@ -43,11 +43,29 @@ export function plan(desired, actual, inst, { posTol = 0.02, price = null } = {}
 // a terv végrehajtása egy számlán (ex: Okx példány); hibánként tovább megy, a hibákat visszaadja
 export async function execute(ex, instId, acts, inst) {
   const res = [];
-  for (const a of acts) {
+  for (let a of acts) {
     try {
       if (a.type === "cancel") await ex.cancel(instId, a.clOrdId);
       else if (a.type === "cancelAlgo") await ex.cancelAlgo([{ instId, algoId: a.algoId }]);
-      else if (a.type === "market") await ex.order({ instId, tdMode: "cross", side: a.side, posSide: a.posSide, ordType: "market", sz: fmt(a.sz, inst.lotSz), ...(a.reduceOnly ? { reduceOnly: true } : {}) });
+      else if (a.type === "market") {
+        // (2026-12-05) piaci megbízás részletekben: az OKX-nek szerződésenként van felső korlátja (maxMktSz db; a demóban kisebb,
+        //  esetleg összegkorlát is) – fölötte 51202 „Market order amount exceeds the maximum amount”. A korlát alatti részletekben
+        //  küldjük; ha mégis 51202, a részletet felezzük, és a bevált méretet megjegyezzük (inst.mktCap). Ha csak részben megy át,
+        //  a következő ciklus a kívánt és a valós pozíció különbségéből pótolja.
+        const lot = +inst.lotSz || 1, min = +inst.minSz || lot, cap0 = +inst.mktCap || +inst.maxMktSz || 0;
+        let left = Math.round(a.sz / lot) * lot, chunk = cap0 > 0 ? Math.min(left, cap0) : left, sent = 0, parts = 0, tries = 0;
+        while (left >= min && tries++ < 60) {
+          const q = Math.max(min, Math.floor(Math.min(chunk, left) / lot) * lot);
+          try { await ex.order({ instId, tdMode: "cross", side: a.side, posSide: a.posSide, ordType: "market", sz: fmt(q, lot), ...(a.reduceOnly ? { reduceOnly: true } : {}) }); left -= q; sent += q; parts++; }
+          catch (e) {
+            if (/51202/.test(e.message) && chunk > min) { chunk = Math.max(min, Math.floor(chunk / 2 / lot) * lot); inst.mktCap = chunk; continue; }
+            if (sent) throw new Error(`részben teljesült: ${fmt(sent, lot)} / ${fmt(a.sz, lot)} (${parts} részlet) – a többit a következő ciklus pótolja – ${e.message}`);
+            throw e;
+          }
+        }
+        if (left >= min) throw new Error(`részben teljesült: ${fmt(sent, lot)} / ${fmt(a.sz, lot)} (${parts} részlet) – a többit a következő ciklus pótolja`);
+        if (parts > 1) a = { ...a, why: `${a.why || ""} (${parts} részletben, részlet ≤ ${fmt(chunk, lot)})` };
+      }
       else if (a.type === "limit") await ex.order({ instId, tdMode: "cross", side: a.side, posSide: a.posSide, ordType: a.reduceOnly ? "limit" : "post_only", px: a.px, sz: fmt(a.sz, inst.lotSz), clOrdId: a.clOrdId, ...(a.reduceOnly ? { reduceOnly: true } : {}) });
       else if (a.type === "stop") await ex.algo({ instId, tdMode: "cross", side: a.side, posSide: a.posSide, ordType: "conditional", sz: fmt(a.sz, inst.lotSz), slTriggerPx: a.px, slOrdPx: "-1", slTriggerPxType: "last", reduceOnly: true, algoClOrdId: a.algoClOrdId });
       res.push({ ...a, ok: true });

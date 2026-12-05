@@ -65,7 +65,7 @@ if (demo && Object.keys(ex).length) {
   const live = list.filter(i => i.state === "live"), pick = live.find(i => i.instId === cfg.instId) || live[0];
   if (!pick) { log("hiba", `A demóban nincs ${fam} családú szerződés – a robot demó módban NEM indul.`); process.exit(1); }
   if (live.length > 1 && pick.instId !== cfg.instId) log("figyelmeztetés", `több demó-szerződés is van (${live.map(i => i.instId).join(", ")}) – ezt használom: ${pick.instId}`);
-  TRADE_ID = pick.instId; demoInst = { ctVal: +pick.ctVal, lotSz: +pick.lotSz, minSz: +pick.minSz, tickSz: +pick.tickSz };
+  TRADE_ID = pick.instId; demoInst = { ctVal: +pick.ctVal, lotSz: +pick.lotSz, minSz: +pick.minSz, tickSz: +pick.tickSz, maxMktSz: +pick.maxMktSz || 0 };
   log("indulás", `demó-szerződés: ${TRADE_ID} (a valós: ${cfg.instId}; árak a valósról)`);
 }
 if (cfg.mode !== "dry") for (const [sub, o] of Object.entries(ex)) { const c = await o.checkPerm(); log("indulás", `${sub}: jogok ${c.perm}, pozíció-mód ${c.posMode}`);
@@ -77,7 +77,7 @@ if (cfg.mode !== "dry" && !Object.keys(ex).length) { console.log("Nincs kulcs a 
 async function loadInst() {
   for (let k = 1; k <= 5; k++) {
     try { const i = demoInst || await instrument(cfg.instId), v = { ctVal: +i.ctVal, lotSz: +i.lotSz, minSz: +i.minSz, tickSz: +i.tickSz };
-      if (Object.values(v).every(x => Number.isFinite(x) && x > 0)) return v; throw new Error("hiányos termékadat: " + JSON.stringify(v)); }
+      if (Object.values(v).every(x => Number.isFinite(x) && x > 0)) return { ...v, maxMktSz: +i.maxMktSz || 0 }; throw new Error("hiányos termékadat: " + JSON.stringify(v)); }
     catch (e) { log("figyelmeztetés", `termékadat ${cfg.instId} (${k}/5): ${e.message}`); if (k < 5) await new Promise(r => setTimeout(r, 5000)); }
   }
   return null;
