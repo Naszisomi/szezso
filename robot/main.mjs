@@ -25,7 +25,7 @@ const PUBLIC = { "/": [path.join(HERE, "panel.html"), "text/html; charset=utf-8"
   "/icon-192.png": [path.join(ICONS, "icon-192.png"), "image/png"], "/icon-512.png": [path.join(ICONS, "icon-512.png"), "image/png"] };
 const CFG_F = path.join(DATA_DIR, "config.json"), STATE_F = path.join(DATA_DIR, "state.json"), LOG_F = path.join(DATA_DIR, "log.jsonl");
 const DEF = { mode: "dry", instId: "HYPE-USD_UM_XPERP-310523", start: Date.now(), accounts: { "Fő": 51000, "Al1": 51000 }, lever: 10,
-  warnPct: 0.70, pausePct: 0.50, staleMs: 120000, port: 8787, deadman: 120, locked: false, token: null };
+  warnPct: 0.70, pausePct: 0.50, staleMs: 120000, port: 8787, deadman: 120, marginCcy: ["USDC", "USD"], locked: false, token: null };
 const cfg = { ...DEF, ...(() => { try { return JSON.parse(fs.readFileSync(CFG_F, "utf8")); } catch { return {}; } })() };
 fs.mkdirSync(DATA_DIR, { recursive: true });
 // hozzáférési kód a távoli nézéshez (Zsófi tabletje → Soma gépe, Tailscale-en): nélküle az állapot sem látszik
@@ -33,9 +33,16 @@ if (!cfg.token) cfg.token = (await import("crypto")).randomBytes(18).toString("b
 fs.writeFileSync(CFG_F, JSON.stringify(cfg, null, 2));
 const S = (() => { try { return JSON.parse(fs.readFileSync(STATE_F, "utf8")); } catch { return {}; } })();
 S.peak = S.peak || {}; S.warned = S.warned || {}; S.paused = !!S.paused; S.halt = !!S.halt;
+// tőke-alap (2026-12-05): a tőke = csak a fedezetként beszámító valuták (marginCcy, alap USDC + USD) értéke – a nem fedező
+//  coinok (pl. a demó USDG-je) nélkül. A régi alap (az egész számla, totalEq) csúcsai ehhez képest túl magasak lennének → a
+//  váltáskor EGYSZER töröljük a csúcsokat, különben a robot azonnal „visszaesést” látna és szünetet tartana.
+const EQ_BASIS = "margin-v1:" + [].concat(cfg.marginCcy || ["USDC", "USD"]).join(",");
+let PEAK_RESET = false;
+if (S.eqBasis !== EQ_BASIS) { PEAK_RESET = Object.keys(S.peak).length > 0; S.peak = {}; S.warned = {}; S.eqBasis = EQ_BASIS; }
 const saveState = () => fs.writeFileSync(STATE_F, JSON.stringify(S));
 const recent = [];
 function log(kind, msg, extra = {}) { const e = { t: Date.now(), kind, msg, ...extra }; recent.push(e); if (recent.length > 300) recent.shift(); fs.appendFileSync(LOG_F, JSON.stringify(e) + "\n"); console.log(new Date(e.t).toLocaleString("hu-HU"), kind, msg); }
+if (PEAK_RESET) log("beállítás", `tőke-alap: csak ${EQ_BASIS.split(":")[1]} (a fedezet) – a csúcsok újraindulnak`);
 // értesítés CSAK ezen az eszközön (Termux:API, ha telepítve van)
 function notify(title, text) { execFile("termux-notification", ["--title", title, "--content", text, "--priority", "high"], () => {}); log("értesítés", title + ": " + text); }
 
@@ -122,7 +129,8 @@ async function cycle() {
       const d = want[sub] || { pos: { long: 0, short: 0 }, orders: [] };
       if (cfg.mode === "dry" || !ex[sub]) { status.accounts[sub] = { want: d.pos, orders: d.orders.length, note: "száraz futás" }; status.actions.push({ sub, plan: d.orders.map(o => `${o.kind} ${o.side} ${o.px.toFixed(3)} × ${o.qty.toFixed(1)} – ${o.why}`) }); continue; }
       const o = ex[sub], act = await readActual(o, TRADE_ID);
-      const [bal] = await o.balance(); const eq = +bal.totalEq; guard(sub, eq);
+      const [bal] = await o.balance(), MC = [].concat(cfg.marginCcy || ["USDC", "USD"]);
+      const eq = (bal.details || []).filter(d => MC.includes(d.ccy)).reduce((t, d) => t + (+d.eqUsd || +d.eq || 0), 0); guard(sub, eq);
       let acts = plan(d, act, inst, { price });
       if (S.halt) acts = acts.filter(a => a.type.startsWith("cancel")).concat(act.orders.filter(x => (x.clOrdId || "").startsWith("sz")).map(x => ({ type: "cancel", clOrdId: x.clOrdId, why: "vészleállító" })));
       if (stale) { acts = acts.filter(a => a.type.startsWith("cancel")); log("figyelmeztetés", `${sub}: elavult adat – új megbízás nem megy ki`); }
