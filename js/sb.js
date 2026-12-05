@@ -53,6 +53,12 @@ export function simulateSB(bars, cfg) { const g = simulateSBGen(bars, cfg); let 
 export function* simulateSBGen(bars, cfg) {
   const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["rkKX", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace", "sigVbDir", "ts", "lsw", "lswN", "sbL4u", "cupX", "cmeOne", "sz", "szOnly", "szX", "szExt", "szConf", "szSize", "htf"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
   // kísérlet (V.dcaPct, pl. 0.05): a DCA-lábak távolsága az előző láb árának %-a a fix 3 $ / 4 $ helyett (árszinthez igazodik)
+  // V.wyConf (2026-12-05, Zsófi): a Wyckoff-tiltás csak MEGERŐSÍTETT tartományban – az UT-ig a re-akkumuláció és a disztribúció
+  //  ugyanúgy néz ki (BC, AR, ST), ezért disztribúció csak UTAD + SOW után, akkumuláció csak Spring + SOS után tilt; előtte semleges.
+  //  V.wyConf: 1 = minden belépőnél, vagy a felsorolt helyeken: "sb" (SB-rács), "rsi" (RSI-KDJ), "rev" (reverse), "cup" (csészeőr)
+  const wyType = (T, site) => { const wy = cfg.wyAt ? cfg.wyAt(T) : null; if (!wy) return { wy: null, wt: "" };
+    if (V.wyConf && (V.wyConf === 1 || String(V.wyConf).split(",").includes(site))) { const e = wy.events || [], ok = wy.dir < 0 ? e.includes("UTAD") && e.includes("SOW") : e.includes("Spring") && e.includes("SOS"); if (!ok) return { wy, wt: "" }; }
+    return { wy, wt: wy.type || "" }; };
   const DP = V.dcaPct ?? cfg.dcaPct;   // v4.53: alapból 6 % (Zsófi jóváhagyásával, 2026-12-02)
   const stepD = (prev, usd) => DP ? prev * DP : usd;
   // kísérlet (V.legUnits, pl. [1, 2, 5, 10]): a lábak egységei a 1-1-2-4 helyett (Zsófi saját létrája: 20/40/100/200)
@@ -314,7 +320,7 @@ export function* simulateSBGen(bars, cfg) {
       const rev = o.d < 0 ? ((x.h - top) / rng >= 0.5 && x.c < (x.h + x.l) / 2) || (x.c < x.o && p.c > p.o && x.c <= p.o && x.o >= p.c)
                           : ((bot - x.l) / rng >= 0.5 && x.c > (x.h + x.l) / 2) || (x.c > x.o && p.c < p.o && x.c >= p.o && x.o <= p.c);
       if (!rev || halted || V.noSB || sbDead) continue;
-      if (V.cupGuard) { if (o.d < 0 && cfg.dailyAt) { const z = cfg.dailyAt(T); if (z && z.c > z.e20) { cgPend.splice(q, 1); continue; } } const wy = cfg.wyAt ? cfg.wyAt(T) : null, wt = wy && wy.type || ""; if (o.d < 0 ? /akkumul/i.test(wt) : /disztrib/i.test(wt)) { cgPend.splice(q, 1); continue; } }
+      if (V.cupGuard) { if (o.d < 0 && cfg.dailyAt) { const z = cfg.dailyAt(T); if (z && z.c > z.e20) { cgPend.splice(q, 1); continue; } } const { wy, wt } = wyType(T, "cup"); if (o.d < 0 ? /akkumul/i.test(wt) : /disztrib/i.test(wt)) { cgPend.splice(q, 1); continue; } }
       cgPend.splice(q, 1); const rim = o.ext, dep = Math.abs(rim - o.L), tgt = rim + o.d * (V.cupF ?? 0.382) * dep;
       const t = openRk(o.d, b, b.c, null, V.cupX ?? 1, `Csésze gapzárás ${o.d < 0 ? "short" : "long"}`, o.why, atr[i], TAKER_, curLines); if (!t) continue;
       if (o.d * (tgt - b.c) > 0) setTp(t, tgt, `a fül alja (perem ${f3(rim)} − ${V.cupF ?? 0.382} × mélység)`, b);
@@ -1156,7 +1162,7 @@ export function* simulateSBGen(bars, cfg) {
       if (V.noSB || V.noGrid || sbDead) continue;   // kísérlet (V.noGrid, Zsófi 2026-12-03): csak az SB-rács kimarad, minden jelre nyíló kör megy
       if (V.trend && cfg.trend && cfg.trend(b.t) === -dir) continue;
       if (S3) {
-        const wy = cfg.wyAt ? cfg.wyAt(b.t) : null, wt = wy && wy.type || "";
+        const { wy, wt } = wyType(b.t, "sb");
         if (dir < 0 ? /akkumul/i.test(wt) : /disztrib/i.test(wt)) { if (!act.wyLog) act.wyLog = {}; if (!act.wyLog[dir]) { act.wyLog[dir] = true; act.log.push(`${side(dir)}: nincs belépő – az indikátor Wyckoffja ${wt}${wy.target ? " (cél " + f3(wy.target) + ")" : ""}`); } continue; }
         const G = V.sbGuard ?? cfg.sbGuard;
         if (G && cfg.dailyAt) { const z = cfg.dailyAt(b.t); if (z) { const up = z.c > z.e20 && (G === 'ema' || z.e20 > z.e20p), dn = z.c < z.e20 && (G === 'ema' || z.e20 < z.e20p);
@@ -1464,7 +1470,7 @@ export function* simulateSBGen(bars, cfg) {
   function revOpen(t, b, frac, window, why) { const nd = -t.dir, T = b.t + 300000;
     // V.revGuard: a reverse is ugyanazokon a biztonsági szűrőkön megy át, mint a rendes RSI-KDJ belépő (EMA20-őr shortnál, Wyckoff-fázis)
     if (V.revGuard) { if (cfg.dailyAt && (nd < 0 || V.revGuard === "sym")) { const z = cfg.dailyAt(T); if (z && (nd < 0 ? z.c > z.e20 : z.c < z.e20)) return null; }   // "sym": a long is tiltva, ha a napi zárás az EMA20 alatt van
-      const wy = cfg.wyAt ? cfg.wyAt(T) : null, wt = wy && wy.type || ""; if (nd < 0 ? /akkumul/i.test(wt) : /disztrib/i.test(wt)) return null; }
+      const { wy, wt } = wyType(T, "rev"); if (nd < 0 ? /akkumul/i.test(wt) : /disztrib/i.test(wt)) return null; }
     const r = openRk(nd, b, b.c, t.sub, frac, window, why, t.atr, TAKER_, curLines); if (!r) return null;
     if (V.mag) { const m = magnets(b.t + 300000, nd, b.c, t.atr || 0); if (m) { setTp(r, m.p, m.why, b); r.magTp = true; } }
     const liq = t.dir > 0 ? t.xLo : t.xHi; if (V.revPart && liq != null && t.dir * (b.c - liq) >= 0.005 * b.c) { r.ptp = { p: liq - nd * 2 * tick, share: V.revPart }; wlog(r, `${side(nd)} részleges TP a likviditásnál: ${f3(r.ptp.p)} (${Math.round(V.revPart * 100)} %)`); }
@@ -1480,7 +1486,7 @@ export function* simulateSBGen(bars, cfg) {
       const ch = cfg.chAt ? cfg.chAt(T) : []; if (!ch || !ch.includes(dir)) { DB("nincs egyirányú 1h chartminta"); continue; }
       if (dir < 0 && cfg.dailyAt && (V.sbGuard ?? cfg.sbGuard)) { const z = cfg.dailyAt(T); if (z && z.c > z.e20) { DB("EMA20-őr (napi zárás az EMA20 fölött)"); continue; } }
       if (cfg.arrowDir && cfg.arrowDir(T) === -dir) { DB("rajzolt nyíl ellen"); continue; }
-      const wy = cfg.wyAt ? cfg.wyAt(T) : null, wt = wy && wy.type || "";
+      const { wy, wt } = wyType(T, "rsi");
       if (dir < 0 ? /akkumul/i.test(wt) : /disztrib/i.test(wt)) { DB("Wyckoff: " + wt); continue; }
       DB("jel rendben (szlot/méret dönt)");
       if (V.dirOnly && dir !== V.dirOnly) return;
