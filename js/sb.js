@@ -446,7 +446,15 @@ export function* simulateSBGen(bars, cfg) {
   //  retesztje) is belépők. V.szTp: a futó kör zár, ha az ár ellenirányú vonal-retesztre ér (nyakvonal / trendvonal / elhagyott
   //  alakzat) és nyereségben van; V.szRev: ugyanott ellenirányú kör.
   let SZS = null, szNow = null; const szSeen = new Set();
+  // V.szSize (Zsófi, 2026-12-05 – „nem csak a 2 meridián, hanem a legnagyobb minta hatótávja is”): a 4h+ kitört minták mért céljait
+  //  nyilvántartjuk (szTg); ha az ár elérte a célt (a rúd / az ék szélessége lefutott), az a zóna 3 napig „kimerülési zóna” a
+  //  mozgással SZEMBENI köröknek – ott a méret nagyobb lehet (openRk / SB-rács, V.szSizeA/B)
+  const szTg = [];
   function szStep(i, b) { const T = b.t + 300000; if (T % 14400000 !== 0) return; if (!SZS) SZS = makeSz(fltPrep().H); szNow = SZS.at(T);
+    if (V.szSize) { const H4 = cfg.bars4h || [], x = H4.find(q => q.t + 14400000 === T) || null;
+      for (const h of szNow.hyps) if (h.state === "kitört" && h.tf !== "1h" && !szTg.some(g => g.dir === h.dir && Math.abs(g.p / h.target - 1) < 0.01)) szTg.push({ dir: h.dir, p: h.target, t: T, hit: null, name: h.tf + " " + h.name });
+      for (const g of szTg) if (!g.hit && x && (g.dir > 0 ? x.h >= g.p : x.l <= g.p)) g.hit = T;
+      while (szTg.length && T - szTg[0].t > 30 * 86400000) szTg.shift(); }
     if (!V.sz || halted || V.noSB || sbDead) return; const sm = szNow.sum;
     for (const h of szNow.hyps) { const w = { "4h": 2, "1D": 3 }[h.tf] || 1, edge = h.state === "a vonalon";
       if (!(h.state === "kitört" && w >= 2) && !(edge && V.szEdge && w >= 2)) continue;
@@ -501,7 +509,7 @@ export function* simulateSBGen(bars, cfg) {
       const tp = dir * (o.tgt - e) >= 0.5 * o.a ? o.tgt : e * (1 + dir * 0.03);
       const t = { id: ++id, acc: "SB", sub, rk: true, pe: true, dir, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: "Minta-belépő",
         wkey: "pe" + T + dir, fvg: null, target: null, L: null, atr: o.a, fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true, why: o.why };
-      setTp(t, tp, `minta célja (${o.why})`, b); trades.push(t); fill(t, 0, b, TAKER_); } }
+      setTp(t, tp, `minta célja (${o.why})`, b); trades.push(htfAdj(t, b)); fill(t, 0, b, TAKER_); } }
   const BNC = V.bounce ?? cfg.bounce, bAct = [];
   const idoSt = { month: -1, start: 0, pnl: 0, halt: false, run: 0, pause: 0, n: 0, list: [] };
   const allEq = t => [...new Set([...(cfg.sbAccs || []), IACC])].reduce((x, a) => x + base(a, t) + (realSub[a] || 0), 0);
@@ -785,7 +793,7 @@ export function* simulateSBGen(bars, cfg) {
       window: "Extrém izo", wkey: "ext" + b.t, expires: b.t + 3600000, fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [],
       why: `15m RSI ${Math.round(r15[k15])}, 1h RSI ${Math.round(r1h[k1])}, J ${Math.round(J15[k15])}` };
     setTp(t, e + dir * EXT_MIN, "előzetes (átlagár + 1 $)", b);
-    trades.push(t);
+    trades.push(htfAdj(t, b));
     if (!(z && !inside)) { fill(t, 0, b, TAKER_); extTp(t, lines, b); }
   }
 
@@ -815,7 +823,7 @@ export function* simulateSBGen(bars, cfg) {
         const t = { id: ++id, acc: "SB", sub: cfg.safeAcc, safe: true, dir: g.d, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: "Biztos: gapzárás 4h",
           wkey: Math.floor(b.t / 300000), fvg: null, target: null, L: null, atr: atr[i], fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true };
         const x0 = safeTp(g.d, e, cfg.cfLines ? cfg.cfLines(b.t) : []); setTp(t, x0.p, `${x0.why}`, b);
-        trades.push(t); logs.push({ key: t.wkey, idx: -1, t: b.t, fvg: null, placed: {}, miss: {}, log: [`4h gapzárás ${f3(g.lvl)} – ${side(g.d)} a ${cfg.safeAcc} számlán (1h supertrend és PD egyirányú), TP ${f3(t.tp.p)}`] });
+        trades.push(htfAdj(t, b)); logs.push({ key: t.wkey, idx: -1, t: b.t, fvg: null, placed: {}, miss: {}, log: [`4h gapzárás ${f3(g.lvl)} – ${side(g.d)} a ${cfg.safeAcc} számlán (1h supertrend és PD egyirányú), TP ${f3(t.tp.p)}`] });
         fill(t, 0, b, MAKER);
       }
     }
@@ -1171,6 +1179,8 @@ export function* simulateSBGen(bars, cfg) {
         unit = cfg.sized ? Math.floor(Math.min(byRisk, byNot, (RISK == null && V.sbNotPct == null) ? 0.05 * eq / Math.abs(wc) : Infinity) * 10) / 10 : 1;
         if (dir < 0 && V.sbShortX != null) unit = Math.floor(unit * V.sbShortX * 10) / 10;
         if (V.mer && V.merGrid !== 0) unit = Math.floor(unit * merMul(dir, legs[0].p, b.t + 300000) * 10) / 10;
+        if (V.szSize && V.szSizeGrid) unit = Math.floor(unit * szSizeMul(dir, legs[0].p, b.t + 300000).mul * 10) / 10;
+        if (V.htf && !V.htfAll) { const c = htfCaution(dir, b.t + 300000); if (c <= 0) continue; unit = Math.floor(unit * c * 10) / 10; }
         if (unit <= 0) continue;
         // kísérlet (V.sbL4u, Zsófi 2026-12-03): az SB-rács 4. lába kisebb (pl. 2 egység 4 helyett); V.sbL4k = 1: a kockázat-alapú méret is újraszámolva (az első lábak nagyobbak)
         if (V.sbL4u != null) { const u0 = legs[3].units; legs[3].units = V.sbL4u; if (V.sbL4k && cfg.sized) unit = Math.floor(unit * Math.abs(wc) / Math.abs(wc - (u0 - V.sbL4u) * (-dir) * (legs[3].p - dir * stepD(legs[3].p, 3) - legs[3].p) * -1) * 10) / 10; }
@@ -1201,7 +1211,7 @@ export function* simulateSBGen(bars, cfg) {
         wkey: act.key, fvg: act.fvg, target: TARGET[act.idx], L: L2, atr: atr[i], fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [] };
       if (safe) { t.noTp1 = true; const x = safeTp(dir, e, lines); setTp(t, x.p, x.why, b); } else setTp(t, tpP, why, b);
       if (sub) act.log.push(`${side(dir)} → ${sub} számla${safe ? " (biztos belépő: nagy mozgás után, nagy méret, TP ≥ 1 $)" : ""}`);
-      trades.push(t); act.placed[dir] = true;
+      trades.push(htfAdj(t, b)); act.placed[dir] = true;
       act.log.push(`megbízás: ${side(dir)} limit ${f3(e)} (EGYEZÉS ${c.n}) → TP ${f3(t.tp.p)} (${t.tp.why})`);
     }
   }
@@ -1245,7 +1255,7 @@ export function* simulateSBGen(bars, cfg) {
         if (!(unit > 0) || unit < MINF * uFull) continue;
         const t = { id: ++id, acc: "SB", sub, rk: true, bnc: true, dir, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: m > 0 ? "Sell the first bounce" : "Buy the first dip",
           wkey: "bnc" + o.T + m, fvg: null, target: null, L: null, atr: atr[i], fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true };
-        setTp(t, o.L * (1 + m * 0.001), `${m > 0 ? "az alj" : "a csúcs"} újratesztje`, b); trades.push(t); fill(t, 0, b, MAKER); }
+        setTp(t, o.L * (1 + m * 0.001), `${m > 0 ? "az alj" : "a csúcs"} újratesztje`, b); trades.push(htfAdj(t, b)); fill(t, 0, b, MAKER); }
     }
   }
   // kísérlet (V.idoUp; Zsófi, 2026-12-03 – „minden technikának van inverze”): gyors emelkedés short, a gyors esés long tükörképe:
@@ -1265,7 +1275,7 @@ export function* simulateSBGen(bars, cfg) {
     if (!(unit > 0) || unit < MINF * uFull) return;
     const t = { id: ++id, acc: "SB", sub, rk: true, idoU: true, dir, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: "Gyors emelkedés short (DCA)",
       wkey: "idou" + T, fvg: null, target: null, L: null, atr: x.atr, fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true };
-    setTp(t, e * (1 - IDOTP), `gyors emelkedés: −${Math.round(IDOTP * 100)} %`, b); trades.push(t); fill(t, 0, b, TAKER_);
+    setTp(t, e * (1 - IDOTP), `gyors emelkedés: −${Math.round(IDOTP * 100)} %`, b); trades.push(htfAdj(t, b)); fill(t, 0, b, TAKER_);
     logs.push({ key: t.wkey, idx: -2, t: b.t, fvg: null, placed: {}, miss: {}, log: [`Gyors emelkedés short → ${sub}: belépő ${f3(e)}, cél ${f3(t.tp.p)}`] });
   }
   function idoStep(i, b) {
@@ -1291,14 +1301,14 @@ export function* simulateSBGen(bars, cfg) {
       if (!(unit > 0) || unit < MINF * uFull) return;
       const t = { id: ++id, acc: "SB", sub, rk: true, idoD: true, dir, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: "Gyors esés long (DCA)",
         wkey: "idod" + T, fvg: null, target: null, L: null, atr: x.atr, fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true };
-      setTp(t, e * (1 + IDOTP), `gyors esés: +${Math.round(IDOTP * 100)} %`, b); trades.push(t); if (lim) t.limExp = b.t + 86400000; else fill(t, 0, b, TAKER_); idoSt.n++; return;
+      setTp(t, e * (1 + IDOTP), `gyors esés: +${Math.round(IDOTP * 100)} %`, b); trades.push(htfAdj(t, b)); if (lim) t.limExp = b.t + 86400000; else fill(t, 0, b, TAKER_); idoSt.n++; return;
     }
     const a = x.atr, lo = Math.min(IH[k].l, IH[k - 1].l, IH[k - 2].l), stop = lo - 0.1 * a, e = b.c, r = e - stop;
     if (!(r > 0.05 * a) || r > 5 * a) return;
     const eqT = allEq(T), risk = IDO * eqT, eqA = base(IACC, T) + (realSub[IACC] || 0), qty = Math.floor(Math.min(risk / r, 10 * eqA / e) * 10) / 10; if (!(qty > 0)) return;
     const t = { id: ++id, acc: "SB", sub: IACC, ido: true, dir: 1, legs: [{ p: e, why: "gyors esés long (piaci)", units: 1 }], unit: qty, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: "Gyors esés long",
       wkey: "ido" + T, fvg: null, target: null, L: null, atr: a, fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true, stop, r, risk };
-    setTp(t, e + 3 * r, "3R", b); trades.push(t); fill(t, 0, b, TAKER_); idoSt.n++; idoSt.list.push({ id: t.id, t: T, e, stop, risk });
+    setTp(t, e + 3 * r, "3R", b); trades.push(htfAdj(t, b)); fill(t, 0, b, TAKER_); idoSt.n++; idoSt.list.push({ id: t.id, t: T, e, stop, risk });
     logs.push({ key: t.wkey, idx: -2, t: b.t, fvg: null, placed: {}, miss: {}, log: [`Gyors esés long → ${IACC}: belépő ${f3(e)}, stop ${f3(stop)}, cél ${f3(t.tp.p)} (3R), kockázat ${Math.round(risk)} $`] });
   }
   let ptAt = 0;
@@ -1312,7 +1322,7 @@ export function* simulateSBGen(bars, cfg) {
       if (V.patRevStop) { for (let q = 1; q < 4; q++) legs.push({ p: e - dir * 1e6, why: "nincs DCA (stoppal)", units: 0 }); const eq2 = sizeEq(sub, b.t), q = Math.min(V.patRevStop * eq2 / o.A, 10 * eq2 / e), unit = Math.floor(q * 10) / 10; if (!(unit > 0)) continue;
         const t = { id: ++id, acc: "SB", sub, rk: true, pt: true, hs: e - dir * o.A, dir, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: "Mintacél-forduló (stoppal)",
           wkey: "pt" + b.t + dir, fvg: null, target: null, L: null, atr: o.A, fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true, why: o.why };
-        setTp(t, e + dir * 2 * o.A, `2 ATR (${o.tf}) a mintacéltól`, b); trades.push(t); fill(t, 0, b, MAKER); continue; }
+        setTp(t, e + dir * 2 * o.A, `2 ATR (${o.tf}) a mintacéltól`, b); trades.push(htfAdj(t, b)); fill(t, 0, b, MAKER); continue; }
       for (let q = 1; q < 4; q++) { const prev = legs[q - 1].p, st = stepD(prev, 4); legs.push({ p: prev - dir * st, why: `DCA${q}`, units: LU[q] }); }
       const worst = legs[3].p - dir * stepD(legs[3].p, 4), wl = legs.reduce((x, l) => x + l.units * dir * (l.p - worst), 0), eq2 = sizeEq(sub, b.t);
       const cap = 10 * eq2 / legs.reduce((x, l) => x + l.units * l.p, 0), uFull = Math.min((RISK ?? 0.25) * eq2 / wl, cap), unit = Math.floor(Math.min(uFull, crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10;
@@ -1320,7 +1330,7 @@ export function* simulateSBGen(bars, cfg) {
       const t = { id: ++id, acc: "SB", sub, rk: true, pt: true, dir, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: "Mintacél-forduló",
         wkey: "pt" + b.t + dir, fvg: null, target: null, L: null, atr: o.A, fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true, why: o.why };
       setTp(t, e + dir * 2 * o.A, `2 ATR (${o.tf}) a mintacéltól`, b);
-      trades.push(t); logs.push({ key: t.wkey, idx: -2, t: b.t, fvg: null, placed: {}, miss: {}, log: [`Mintacél-forduló ${side(dir)} → ${sub} (${o.why} célja ${f3(e)} elérve), TP ${f3(t.tp.p)}`] });
+      trades.push(htfAdj(t, b)); logs.push({ key: t.wkey, idx: -2, t: b.t, fvg: null, placed: {}, miss: {}, log: [`Mintacél-forduló ${side(dir)} → ${sub} (${o.why} célja ${f3(e)} elérve), TP ${f3(t.tp.p)}`] });
       fill(t, 0, b, MAKER);
     }
   }
@@ -1329,6 +1339,36 @@ export function* simulateSBGen(bars, cfg) {
   //  (1) a teljes eddigi tartomány (ATH–ATL), (2) a nagy mozgás tartománya (az utolsó V.merLook nap csúcsa–mélye, 4h gyertyákból).
   //  Mindkettőn a kör irányába mért mélység fib-szintekkel: long a csúcstól lefelé 0,5 / 0,618 / 0,786 / 0,886-on túl egyre nagyobb,
   //  0,382 fölött kisebb (shortnál fordítva). A két szorzó összeszorozva, V.merMin–V.merMax közé vágva. V.mer = "up": csak növel.
+  // a két méretjel: (A) meridián / fib – a kör iránya szerint a teljes vagy a 60 napos tartomány 0,618-on túli mélysége;
+  //  (B) kimerülési zóna – egy ellenirányú 4h+ minta mért célja az elmúlt 3 napban teljesült, és az ár a cél 3 %-án belül van.
+  //  Egy jel: V.szSizeA (1,15×), mindkettő: V.szSizeB (1,4×)
+  function szSizeMul(dir, P, T) { let A = false, Bf = false, nm = "";
+    const H4 = cfg.bars4h; if (H4 && H4.length > 50) { let mx = -Infinity, mn = Infinity, mx60 = -Infinity, mn60 = Infinity;
+      for (const x of H4) { if (x.t + 14400000 > T) break; mx = Math.max(mx, x.h); mn = Math.min(mn, x.l); if (x.t >= T - 60 * 86400000) { mx60 = Math.max(mx60, x.h); mn60 = Math.min(mn60, x.l); } }
+      const r = (H, L) => H > L ? (dir > 0 ? (H - P) / (H - L) : (P - L) / (H - L)) : 0; A = r(mx, mn) >= 0.618 || r(mx60, mn60) >= 0.618; }
+    const g = szTg.find(g => g.dir === -dir && g.hit && T - g.hit <= 3 * 86400000 && Math.abs(P / g.p - 1) <= 0.03); if (g) { Bf = true; nm = g.name; }
+    let C = false; if (V.htf) { const x = htfAt(T); C = dir > 0 ? x.os : x.ob; }
+    const n = (A ? 1 : 0) + (Bf ? 1 : 0) + (C ? 1 : 0), MUL = V.szSizeM || [1, 1.15, 1.3, 1.5], mul = MUL[n];
+    return { mul, why: mul > 1 ? `méret ${mul}× (${[A ? "fib/meridián mélyen" : "", Bf ? "kimerülési zóna: " + nm + " célja teljesült" : "", C ? (dir > 0 ? "nagy idősíkon túladott" : "nagy idősíkon túlvett") : ""].filter(Boolean).join(" + ")})` : "" }; }
+  // ellenirányú óvatosság: túladott piacon a short, túlvett piacon a long kisebb (vagy nem nyílik)
+  // V.htfAll: az óvatosság MINDEN új körre (rács, jelre nyíló, felpattanás, gyors emelkedés, minta…) egy helyen, a létrehozáskor
+  function htfAdj(t, b) { if (V.htf && V.htfAll && t && t.unit > 0 && !t.ext) { const c = htfCaution(t.dir, b.t + 300000); if (c > 0 && c < 1) { t.unit = Math.max(0.1, Math.floor(t.unit * c * 10) / 10); t.htfC = c; } } return t; }
+  function htfCaution(dir, T) { if (!V.htf || V.htf === "size") return 1; const x = htfAt(T); if (dir < 0 ? x.os : x.ob) return V.htf === "block" ? 0 : (V.htfX ?? 0.5); return 1; }
+  // V.htf (Zsófi, 2026-12-05 – „nagyobb időtávú RSI harmadik jelnek … óvatosan a shorttal, bármi shortjával”): napi és heti RSI(14)
+  //  a HYPE-on és a BTC-n (lezárt gyertyák). Túladott: bármelyiken napi < 30 vagy heti < 35; túlvett: napi > 70 vagy heti > 65.
+  //  Túladottnál a short (bármilyen) V.htfX-szel (0,5) kisebb, V.htf = "block" esetén nem nyílik; a long ilyenkor egy méretjelet kap.
+  //  Túlvettnél fordítva.
+  var HTF = null;
+  function htfAt(T) { if (!HTF) { const mk = pts => { const D = new Map(); for (const x of pts) { const k = x.t - x.t % 86400000; D.set(k, x.c); } const days = [...D.keys()].sort((a, b) => a - b);
+        const dc = days.map(k => D.get(k)), W = new Map(); days.forEach((k, j) => { const wk = k - ((new Date(k).getUTCDay() + 6) % 7) * 86400000; W.set(wk, dc[j]); }); const wks = [...W.keys()].sort((a, b) => a - b);
+        const rD = rsi(dc), rW = rsi(wks.map(k => W.get(k))); return { days, rD, wks, rW }; };
+      const H4 = cfg.bars4h || [], B1 = cfg.btc1h || globalThis.szezsoBtc1h || [];
+      HTF = { h: mk(H4.map(x => ({ t: x.t, c: x.c }))), b: B1.length ? mk(B1) : null }; }
+    const pick = (S, T) => { if (!S) return {}; let d = null, w = null; for (let j = S.days.length - 1; j >= 0; j--) if (S.days[j] + 86400000 <= T) { d = S.rD[j]; break; }
+      for (let j = S.wks.length - 1; j >= 0; j--) if (S.wks[j] + 7 * 86400000 <= T) { w = S.rW[j]; break; } return { d, w }; };
+    const h = pick(HTF.h, T), bt = pick(HTF.b, T), xs = [h, bt];
+    const os = xs.some(x => (x.d != null && x.d < 30) || (x.w != null && x.w < 35)), ob = xs.some(x => (x.d != null && x.d > 70) || (x.w != null && x.w > 65));
+    return { os, ob, txt: `RSI napi/heti HYPE ${h.d?.toFixed(0)}/${h.w?.toFixed(0)}, BTC ${bt.d?.toFixed(0)}/${bt.w?.toFixed(0)}` }; }
   var MERI = null;   // var: a fő ciklus korábban fut, mint ez a sor (TDZ)
   function merMul(dir, P, T) { if (!V.mer) return 1; const H4 = cfg.bars4h; if (!H4 || H4.length < 50) return 1;
     if (!MERI) { const t = [], mx = [], mn = []; let M = -Infinity, N = Infinity; for (const x of H4) { M = Math.max(M, x.h); N = Math.min(N, x.l); t.push(x.t + 14400000); mx.push(M); mn.push(N); } MERI = { t, mx, mn }; }
@@ -1345,6 +1385,8 @@ export function* simulateSBGen(bars, cfg) {
     if (!sub) return null;
     // V.merSolo: a meridiános nagyítás csak akkor, ha a számlán nincs másik azonos irányú nyitott kör (nem halmozódik)
     if (V.mer && (!V.merSolo || liveSub(sub, dir) === 0)) frac *= merMul(dir, e, b.t + 300000);
+    if (V.szSize) { const m = szSizeMul(dir, e, b.t + 300000); frac *= m.mul; if (m.why) why += " · " + m.why; }
+    if (V.htf && !V.htfAll) { const c = htfCaution(dir, b.t + 300000); if (c <= 0) return null; if (c < 1) { frac *= c; why += ` · óvatos méret (${dir < 0 ? "túladott" : "túlvett"} nagy idősíkon)`; } }
     const T = b.t + 300000, pool = [...(cfg.ob1dAt ? cfg.ob1dAt(T, dir) : []), ...(cfg.userLines ? cfg.userLines(T).map(x => x.p) : []), ...(V.vobDca ? vobAlive(T, dir).map(o => o.poc) : [])], legs = [{ p: e, why: "entry", units: U0 }];
     for (let q = 1; q < 4; q++) { const prev = legs[q - 1].p, st = stepD(prev, 4), g = pool.filter(p => dir * (prev - p) >= st).sort((x, y) => dir * (y - x))[0];
       legs.push({ p: g ?? prev - dir * st, why: g != null ? `DCA${q} (1d order blokk / rajzolt vonal, ≥ 4 $)` : DP ? `DCA${q} (${Math.round(DP * 1000) / 10} %)` : `DCA${q} (4 $)`, units: LU[q] }); }
@@ -1354,7 +1396,7 @@ export function* simulateSBGen(bars, cfg) {
     const t = { id: ++id, acc: "SB", sub, rk: true, dir, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window,
       wkey: "rx" + b.t + dir + window, fvg: null, target: null, L: null, atr: atrv, fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true, why };
     const x0 = rkTp(dir, e, lines || [], T); setTp(t, x0.p, x0.why, b);
-    trades.push(t); logs.push({ key: t.wkey, idx: -2, t: b.t, fvg: null, placed: {}, miss: {}, log: [`${window} ${side(dir)} → ${sub} (${why}), belépő ${f3(e)}, TP ${f3(t.tp.p)}`] });
+    trades.push(htfAdj(t, b)); logs.push({ key: t.wkey, idx: -2, t: b.t, fvg: null, placed: {}, miss: {}, log: [`${window} ${side(dir)} → ${sub} (${why}), belépő ${f3(e)}, TP ${f3(t.tp.p)}`] });
     fill(t, 0, b, fee ?? TAKER_); return t;
   }
   // kísérlet (V.mag; Zsófi, 2026-12-03 – „a reversal kereskedések oda vissza szoktak menni”): a reverse kör célja az első „mágnes”
@@ -1411,7 +1453,7 @@ export function* simulateSBGen(bars, cfg) {
         wkey: "rk" + T + dir, fvg: null, target: null, L: null, atr: at15[k], fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true,
         why: `15m RSI ${Math.round(r15[k])}, J ${Math.round(J15[k])}, 1h chartminta${boost > 1 ? `, egyirányú volumendivergencia → ×${VDB} méret` : ""}` };
       const x0 = rkTp(dir, e, lines, T); setTp(t, x0.p, x0.why, b);
-      trades.push(t); logs.push({ key: t.wkey, idx: -2, t: b.t, fvg: null, placed: {}, miss: {}, log: [`RSI-KDJ + alakzat ${side(dir)} → ${sub} számla (${t.why}), belépő ${f3(e)}, TP ${f3(t.tp.p)} (${x0.why})`] });
+      trades.push(htfAdj(t, b)); logs.push({ key: t.wkey, idx: -2, t: b.t, fvg: null, placed: {}, miss: {}, log: [`RSI-KDJ + alakzat ${side(dir)} → ${sub} számla (${t.why}), belépő ${f3(e)}, TP ${f3(t.tp.p)} (${x0.why})`] });
       fill(t, 0, b, TAKER_);
     }
   }
