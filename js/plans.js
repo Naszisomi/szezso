@@ -572,7 +572,7 @@ export class PlanManager {
         const color = row.done ? COL.done : row.color || base, text = row.text + (row.done ? " ✓" : "");
         if (!row.noLine) items.push({ type: "line", t1, p1: row.y, t2, p2: row.y, color, width: row.width, style: row.style });
         const lt = t.dir > 0 ? t1 + shift * 9 * bs : t2 - shift * 9 * bs;
-        items.push({ type: "label", t: lt, p: row.y, text, color, size: 12, align: t.dir > 0 ? "left" : "right", vAlign: "above", bold: row.width > 2, bg: "rgba(255,255,255,0.85)" });
+        items.push({ type: "label", t: lt, p: row.y, text, color, size: 12, align: t.dir > 0 ? "left" : "right", vAlign: "above", bold: row.width > 2, bg: "rgba(255,255,255,0.85)", prio: 3 });   // prio: a kereskedés szintjei elsőbbséget kapnak a feliratok közül
       }
     }
     return items;

@@ -271,11 +271,11 @@ export function structsLayer(bars, barSec, res, keep = 8) {
   for (const h of pick) { const col = h.dir > 0 ? "#089981" : "#F23645", st = h.state === "kitört" ? "solid" : "dashed";
     for (const [t1, p1, t2, p2] of h.lines) items.push({ type: "line", t1, p1, t2, p2, color: col, width: TFW[h.tf] >= 2 ? 2 : 1, style: st });
     items.push({ type: "line", t1: h.lines[h.lines.length - 1][2], p1: h.target, t2: lastT, p2: h.target, color: col, width: 1, style: "dotted" });
-    items.push({ type: "label", t: lastT, p: h.target, text: `${h.tf} ${h.name} (${h.state}) → ${f2(h.target)}${h.target2 != null ? " / " + f2(h.target2) : ""}${h.note ? " · " + h.note : ""}`, color: col, size: 10, align: "left", vAlign: "middle" }); }
+    items.push({ type: "label", t: lastT, p: h.target, text: `${h.tf} ${h.name} (${h.state}) → ${f2(h.target)}${h.target2 != null ? " / " + f2(h.target2) : ""}${h.note ? "\n" + h.note : ""}`, color: col, size: 10, align: "left", vAlign: "middle", prio: 1 }); }
   const s = res.sum; if (s) { const t = B[B.length - 1].t, hi = Math.max(...B.slice(-80).map(b => b.h));
-    items.push({ type: "label", t, p: hi, text: `Szerkezetek (${s.n} értelmezés): bika ${s.bull.toFixed(1)} · medve ${s.bear.toFixed(1)} → ${s.dir > 0 ? "FEL" : s.dir < 0 ? "LE" : "vegyes"}` +
-      `${s.extUp != null ? ` · legextrémebb cél ↑ ${f2(s.extUp)}` : ""}${s.extDn != null ? ` · ↓ ${f2(s.extDn)}` : ""}${s.clUp ? ` · egybeesés ↑ ${f2(s.clUp.p)} (${s.clUp.n})` : ""}${s.clDn ? ` · ↓ ${f2(s.clDn.p)} (${s.clDn.n})` : ""}`,
-      color: "#2962FF", size: 11, bold: true, align: "right", vAlign: "above" }); }
+    items.push({ type: "label", t, p: hi, text: `Szerkezetek (${s.n} értelmezés): bika ${s.bull.toFixed(1)} · medve ${s.bear.toFixed(1)} → ${s.dir > 0 ? "FEL" : s.dir < 0 ? "LE" : "vegyes"}\n` +
+      `${s.extUp != null ? `legextrémebb cél ↑ ${f2(s.extUp)}` : ""}${s.extDn != null ? ` · ↓ ${f2(s.extDn)}` : ""}${s.clUp ? ` · egybeesés ↑ ${f2(s.clUp.p)} (${s.clUp.n})` : ""}${s.clDn ? ` · ↓ ${f2(s.clDn.p)} (${s.clDn.n})` : ""}`,
+      color: "#2962FF", size: 11, bold: true, align: "right", vAlign: "above", prio: 2 }); }
   return items;
 }
 

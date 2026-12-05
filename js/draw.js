@@ -68,9 +68,15 @@ export class SceneLayer {
         const order = { box: 0, vline: 1, line: 1, hline: 1, poly: 2, label: 3, dot: 4 };
         const isBack = it => it.type === "box" || it.type === "vline";
         const all = [...scene.items].sort((a, b) => order[a.type] - order[b.type]);
-        scene._sorted = { back: all.filter(isBack), front: all.filter(it => !isBack(it)) };
+        // a feliratok közül előbb a fontosabbak (kiemelt, nagyobb betű) kapnak helyet; az azonos rangúak sorrendje marad
+        const rk = it => it.type === "label" ? (it.prio ?? 0) * 1000 + (it.bold ? 100 : 0) + (it.size || 0) : 0;   // prio: a réteg kérhet elsőbbséget
+        const front = all.filter(it => !isBack(it)).map((it, k) => [it, k]).sort((x, y) => x[0].type === "label" && y[0].type === "label" ? rk(y[0]) - rk(x[0]) || x[1] - y[1] : 0).map(x => x[0]);
+        scene._sorted = { back: all.filter(isBack), front };
       }
       const items = back ? scene._sorted.back : scene._sorted.front;
+      // a feliratok ütközés-kerüléséhez: képkockánként egy közös lista (a háttér- és az előtér-rajzolás is ide jegyez)
+      if (!this._frame) { this._frame = true; this._placed = []; queueMicrotask(() => { this._frame = false; }); }
+      this._W = mediaSize.width; this._H = mediaSize.height;
       for (const it of items) {
         try { this[it.type](ctx, it, mediaSize); } catch { /* egy hibás elem ne állítsa meg a többit */ }
       }
@@ -94,8 +100,9 @@ export class SceneLayer {
     ctx.strokeStyle = it.color; ctx.lineWidth = it.width || 1; ctx.setLineDash(DASH[it.style || "solid"]);
     ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(size.width, y); ctx.stroke();
     if (it.text) {
-      ctx.font = `${MIN_FONT}px system-ui, sans-serif`; ctx.fillStyle = it.color; ctx.textAlign = "right"; ctx.textBaseline = "bottom";
-      ctx.fillText(it.text, size.width - 6, y - 3);
+      ctx.font = `${MIN_FONT}px system-ui, sans-serif`; ctx.fillStyle = it.color; ctx.textAlign = "left"; ctx.textBaseline = "top";
+      const w = ctx.measureText(it.text).width, h = MIN_FONT * 1.25, r = this.place(size.width - 6 - w, y - 3 - h, w, h);
+      if (r.ok) ctx.fillText(it.text, r.left, r.top);
     }
     ctx.restore();
   }
@@ -153,10 +160,25 @@ export class SceneLayer {
       ctx.fillStyle = it.textColor; ctx.textBaseline = "middle";
       const a = it.hAlign || "right";
       ctx.textAlign = a;
-      const tx = a === "left" ? l + 4 : a === "center" ? l + w / 2 : l + w - 4;
-      ctx.fillText(it.text, tx, t + h / 2);
+      const tx = a === "left" ? l + 4 : a === "center" ? l + w / 2 : l + w - 4, tw = ctx.measureText(it.text).width, fs = Math.max(MIN_FONT, it.textSize || MIN_FONT) * 1.25;
+      const rl = a === "left" ? tx : a === "center" ? tx - tw / 2 : tx - tw, rt = t + h / 2 - fs / 2, P = this._placed || (this._placed = []);
+      // a doboz felirata a helyén marad (különben elszakadna a dobozától); ha egy másikra esne, kimarad
+      if (!P.some(q => rl < q.l + q.w && rl + tw > q.l && rt < q.t + q.h && rt + fs > q.t)) { P.push({ l: rl, t: rt, w: tw, h: fs }); ctx.fillText(it.text, tx, t + h / 2); }
     }
     ctx.restore();
+  }
+
+  // feliratok elhelyezése (Zsófi, 2026-12-05 – „az összecsúszott feliratok zavarnak”): a már kirakott feliratokkal nem fedhet;
+  //  ha fedne, váltakozva lejjebb / feljebb tolja egy sornyi lépésekben (legfeljebb 4 sornyit), a képernyőn belül tartva;
+  //  ha így sincs hely, nem rajzolja ki (nagyításkor előjön)
+  place(left, top, w, h) {
+    const W = this._W || 1e9, H = this._H || 1e9, P = this._placed || (this._placed = []);
+    if (left + w > W - 2) left = Math.max(2, W - 2 - w); if (left < 2) left = 2;
+    const hit = t => P.some(q => left < q.l + q.w && left + w > q.l && t < q.t + q.h && t + h > q.t);
+    const step = h + 1;
+    for (let k = 0; k <= 8; k++) { const off = k === 0 ? 0 : (k % 2 ? 1 : -1) * Math.ceil(k / 2) * step, t = Math.min(Math.max(2, top + off), H - h - 2);
+      if (!hit(t)) { P.push({ l: left, t, w, h }); return { ok: true, left, top: t, moved: Math.abs(t - top) > 1 }; } }
+    return { ok: false, left, top, moved: false };   // a helye közelében (±4 sor) nincs hely: inkább nem rajzolja ki, mint hogy rácsússzon
   }
 
   label(ctx, it) {
@@ -172,6 +194,10 @@ export class SceneLayer {
     let left = a === "left" ? x + 4 : a === "right" ? x - 4 - w - 2 * pad : x - w / 2 - pad;
     const va = it.vAlign || "middle";
     let top = va === "above" ? y - h - 2 * pad - 2 : va === "below" ? y + 2 : y - h / 2 - pad;
+    const r = this.place(left, top, w + 2 * pad, h + 2 * pad); if (!r.ok) { ctx.restore(); return; }
+    if (r.moved) { ctx.strokeStyle = it.color; ctx.globalAlpha = 0.5; ctx.lineWidth = 1; ctx.setLineDash([]); ctx.beginPath();
+      ctx.moveTo(x, y); ctx.lineTo(r.left < x ? Math.min(x, r.left + w + 2 * pad) : r.left, r.top + (h + 2 * pad) / 2); ctx.stroke(); ctx.globalAlpha = 1; }
+    left = r.left; top = r.top;
     if (it.bg) { ctx.fillStyle = it.bg; ctx.fillRect(left, top, w + 2 * pad, h + 2 * pad); }
     ctx.fillStyle = it.color; ctx.textBaseline = "top"; ctx.textAlign = "left";
     lines.forEach((s, i) => ctx.fillText(s, left + pad, top + pad + i * lh + (lh - size) / 2));
