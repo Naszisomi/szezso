@@ -36,6 +36,17 @@
   #tabs button.multi.on { border-style: solid; }
   #views { flex: 1; display: flex; min-height: 0; }
   body.nochart #layers, body.nochart #drawbar, body.nochart #tfs ~ .sep { display: none; }
+  /* keskeny képernyőn (telefon) a Rétegek, a Rajz és a fülek egy-egy vízszintesen görgethető sor (Zsófi, 2026-12-05 – ne vegyék el a fél képernyőt) */
+  @media (max-width: 760px) {
+    #layers, #drawbar, #drawbar > .group, #tabs { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+    #layers, #drawbar, #tabs { flex-basis: 100%; max-width: 100%; }
+    #layers::-webkit-scrollbar, #drawbar::-webkit-scrollbar, #drawbar > .group::-webkit-scrollbar, #tabs::-webkit-scrollbar { display: none; }
+    #layers button, #drawbar button, #tabs button { flex-shrink: 0; white-space: nowrap; }
+    #drawbar > .group { flex-shrink: 0; }
+    #drawbar .colors { flex-shrink: 0; }
+    #drawbar .drawlist { flex-basis: auto; min-width: 260px; }
+    #tfs ~ .sep { display: none; }
+  }
   .view { flex: 1; display: grid; min-height: 0; min-width: 0; gap: 1px; background: #e5e5e5; }
   .cell { position: relative; min-width: 0; min-height: 0; background: #fff; }
   .view.single { grid-template: 1fr / 1fr; }
