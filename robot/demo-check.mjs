@@ -23,12 +23,13 @@ for (const [name, cred] of demo) {
   try {
     const [c] = await o.get("/api/v5/account/config");
     console.log(`Számlamód: ${c.acctLv} = ${MODE[c.acctLv] || "?"} · pozíciómód: ${c.posMode} · jogok: ${c.perm}`);
+    console.log(`Fiók: UID ${c.uid} · ${c.mainUid && c.uid !== c.mainUid ? "ALSZÁMLA (fő: " + c.mainUid + ")" : "FŐSZÁMLA"}`);
   } catch (e) { console.log("Számlamód: HIBA –", e.message); }
   try {
     const [b] = await o.get("/api/v5/account/balance");
     console.log(`Trading-számla: összesen ${n(b.totalEq)} $ · fedezetként beszámított (adjEq): ${b.adjEq ? n(b.adjEq) + " $" : "– (egyvalutás módban nincs)"}`);
     for (const d of (b.details || []).filter(d => +d.eqUsd > 1).sort((x, y) => y.eqUsd - x.eqUsd))
-      console.log(`   ${d.ccy.padEnd(6)} ${n(d.eq).padStart(14)}  (~${n(d.eqUsd)} $)${d.disEq && d.disEq !== d.eqUsd ? `  fedezetként: ${n(d.disEq)} $` : ""}`);
+      console.log(`   ${d.ccy.padEnd(6)} ${n(d.eq).padStart(14)}  (~${n(d.eqUsd)} $)`);
   } catch (e) { console.log("Trading-számla: HIBA –", e.message); }
   try {
     const f = await o.get("/api/v5/asset/balances");
