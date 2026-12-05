@@ -58,9 +58,14 @@ export async function makeEngine(cfg, f = okx) {
       d.bars5 = await series(f, id, "5m", baseEnd - 86400000); d.bars15 = await series(f, id, "15m", baseEnd - 86400000);
       d.bars = await series(f, id, "1h", baseEnd - 7 * 86400000); d.bars4 = await series(f, id, "4h", baseEnd - 30 * 86400000);
       d.daily = await f.fetchLatest(id, "1D");
+      // (2026-12-05) a stratégia CSAK lezárt gyertyákat lát – a backtest is gyertyazáráskor dönt. Korábban a futó (pár másodperces)
+      //  5m gyertya is bekerült, így pl. 13:55:29-kor a 13:55-ös, 29 mp-es gyertyát a rendszer lezártnak vette, és az „1h záráskor”
+      //  feltételt 4,5 perccel korábban, félkész adaton értékelte (a jel aztán eltűnhetett). Az aktuális ár a futó gyertyából marad.
+      const live = d.bars5[d.bars5.length - 1];
+      for (const k of ["bars5", "bars15", "bars", "bars4", "daily"]) d[k] = (d[k] || []).filter(b => b.done !== false);
       const last = d.bars5[d.bars5.length - 1];
       const sim = await pm._prepOssz("HYPE", "elo", true);
-      return { sim, lastBar: last ? last.t : 0, price: last ? last.c : null };
+      return { sim, lastBar: last ? last.t : 0, price: live ? live.c : last ? last.c : null };
     },
   };
 }

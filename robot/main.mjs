@@ -124,7 +124,7 @@ async function cycle() {
   try {
     if (fs.existsSync(path.join(DATA_DIR, "STOP"))) { if (!S.halt) { S.halt = true; saveState(); log("vészleállító", "STOP fájl – minden függő megbízás törlése, új nem nyílik"); } }
     const { sim, lastBar, price } = await eng.run(); status.lastBar = lastBar; status.price = price;
-    const stale = Date.now() - (lastBar + 300000) > cfg.staleMs;
+    const stale = Date.now() - (lastBar + 300000) > cfg.staleMs + 300000;   // lastBar = az utolsó LEZÁRT 5m gyertya (2026-12-05): egy gyertyányi csúszás belefér
     // szünetben csak a szünet előtt nyílt körök és az engedett (esés-alji long) típusok számítanak; a többi kört a robot nem nyitja meg
     const want = desiredState(sim, { rkSplit: 0.5, keep: S.paused ? t => (t.fills[0] && t.fills[0].t < (S.pausedAt || 0)) || PAUSE_OK.test(t.window || "") : null }); status.actions = [];
     for (const sub of Object.keys(cfg.accounts)) {
