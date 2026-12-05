@@ -45,15 +45,30 @@ function ask(q) { return new Promise(res => { const rl = readline.createInterfac
 const pin = process.env.SZEZSO_PIN || await ask("PIN: ");
 const keys = loadKeys(pin), demo = cfg.mode === "demo";
 const ex = {}; for (const sub of Object.keys(cfg.accounts)) { const k = keys[sub + (demo ? ":demo" : "")]; if (k) ex[sub] = new Okx(k, { demo, name: sub }); }
+// a kereskedett szerződés (2026-12-05): élesben a beállított (cfg.instId). DEMÓBAN az OKX demó saját, AZONOS CSALÁDÚ
+//  szerződése – a demóban más a lejárati kód (pl. HYPE-USD_UM_XPERP-310801 a valós …-310523 helyett), a valós azonosító ott
+//  „nem létezik”. A gyertyák/árak továbbra is a valós szerződésről jönnek. Ha nincs egyező demó-szerződés: a robot NEM indul.
+let TRADE_ID = cfg.instId, demoInst = null;
+if (demo && Object.keys(ex).length) {
+  const fam = cfg.instId.replace(/-\d+$/, "");
+  let list = [];
+  try { list = (await Object.values(ex)[0].get("/api/v5/public/instruments?instType=FUTURES")).filter(i => i.instId === cfg.instId || i.instId.startsWith(fam + "-")); }
+  catch (e) { log("hiba", "demó-terméklista: " + e.message); }
+  const live = list.filter(i => i.state === "live"), pick = live.find(i => i.instId === cfg.instId) || live[0];
+  if (!pick) { log("hiba", `A demóban nincs ${fam} családú szerződés – a robot demó módban NEM indul.`); process.exit(1); }
+  if (live.length > 1 && pick.instId !== cfg.instId) log("figyelmeztetés", `több demó-szerződés is van (${live.map(i => i.instId).join(", ")}) – ezt használom: ${pick.instId}`);
+  TRADE_ID = pick.instId; demoInst = { ctVal: +pick.ctVal, lotSz: +pick.lotSz, minSz: +pick.minSz, tickSz: +pick.tickSz };
+  log("indulás", `demó-szerződés: ${TRADE_ID} (a valós: ${cfg.instId}; árak a valósról)`);
+}
 if (cfg.mode !== "dry") for (const [sub, o] of Object.entries(ex)) { const c = await o.checkPerm(); log("indulás", `${sub}: jogok ${c.perm}, pozíció-mód ${c.posMode}`);
   if (c.posMode !== "long_short_mode") { await o.setPosMode("long_short_mode"); log("beállítás", `${sub}: pozíció-mód → long/short`); }
-  for (const ps of ["long", "short"]) await o.setLeverage(cfg.instId, cfg.lever, ps).catch(e => log("figyelmeztetés", `${sub} tőkeáttétel: ${e.message}`)); }
+  for (const ps of ["long", "short"]) await o.setLeverage(TRADE_ID, cfg.lever, ps).catch(e => log("figyelmeztetés", `${sub} tőkeáttétel: ${e.message}`)); }
 if (cfg.mode !== "dry" && !Object.keys(ex).length) { console.log("Nincs kulcs a számlákhoz – node robot/keys.mjs add Fő" + (demo ? " demo" : "")); process.exit(1); }
 // termékadatok (kontraktusméret, lépésköz) – NEM találgatunk: régen hiba esetén ctVal = 1 lett (a valós 0.1 helyett → 10× méret).
 //  5 próbálkozás; ha nincs érvényes adat, demó/éles módban a robot NEM indul, száraz futásban megy tovább (ott nem használja).
 async function loadInst() {
   for (let k = 1; k <= 5; k++) {
-    try { const i = await instrument(cfg.instId), v = { ctVal: +i.ctVal, lotSz: +i.lotSz, minSz: +i.minSz, tickSz: +i.tickSz };
+    try { const i = demoInst || await instrument(cfg.instId), v = { ctVal: +i.ctVal, lotSz: +i.lotSz, minSz: +i.minSz, tickSz: +i.tickSz };
       if (Object.values(v).every(x => Number.isFinite(x) && x > 0)) return v; throw new Error("hiányos termékadat: " + JSON.stringify(v)); }
     catch (e) { log("figyelmeztetés", `termékadat ${cfg.instId} (${k}/5): ${e.message}`); if (k < 5) await new Promise(r => setTimeout(r, 5000)); }
   }
@@ -64,7 +79,7 @@ if (!inst) {
   if (cfg.mode !== "dry") { log("hiba", `Nincs érvényes termékadat (${cfg.instId}) – a robot NEM indul, mert nem tudja biztosan a kontraktusméretet. Ellenőrizd az internetet, és indítsd újra.`); process.exit(1); }
   inst = { ctVal: NaN, lotSz: NaN, minSz: NaN, tickSz: NaN }; log("figyelmeztetés", "száraz futás termékadat nélkül (megbízás úgysem megy ki)");
 }
-log("indulás", `szezso robot, mód: ${cfg.mode}, OKX: ${REST}, szabályok v${RULES.v.toFixed(2)}, számlák: ${Object.keys(cfg.accounts).join(", ")}, termék ${cfg.instId} (kontraktus ${inst.ctVal} HYPE)`);
+log("indulás", `szezso robot, mód: ${cfg.mode}, OKX: ${REST}, szabályok v${RULES.v.toFixed(2)}, számlák: ${Object.keys(cfg.accounts).join(", ")}, termék ${TRADE_ID}${TRADE_ID !== cfg.instId ? ` (árak: ${cfg.instId})` : ""} (kontraktus ${inst.ctVal} HYPE)`);
 
 const eng = await makeEngine({ instId: cfg.instId, start: cfg.start, bal: cfg.accounts });
 const status = { mode: cfg.mode, rules: RULES.v, started: Date.now(), last: null, lastBar: null, price: null, accounts: {}, actions: [], paused: S.paused, halt: S.halt, errors: 0 };
@@ -89,7 +104,7 @@ if (keys.google) { try { drive = new Drive(loadClient(), keys.google.refresh); l
   catch (e) { log("figyelmeztetés", "Drive: " + e.message); } }
 async function pushDrive() {
   if (!drive) return;
-  try { await drive.put("szezso-robot-allapot.json", { v: 1, t: Date.now(), ...status, capital: cfg.accounts, start: cfg.start, instId: cfg.instId, log: recent.slice(-40) });
+  try { await drive.put("szezso-robot-allapot.json", { v: 1, t: Date.now(), ...status, capital: cfg.accounts, start: cfg.start, instId: TRADE_ID, log: recent.slice(-40) });
     if (driveErr) { log("Drive", "a feltöltés újra működik"); driveErr = null; } }
   catch (e) { if (!driveErr) log("figyelmeztetés", "Drive-feltöltés sikertelen (a kereskedést nem érinti): " + e.message); driveErr = e.message; }
 }
@@ -106,12 +121,12 @@ async function cycle() {
     for (const sub of Object.keys(cfg.accounts)) {
       const d = want[sub] || { pos: { long: 0, short: 0 }, orders: [] };
       if (cfg.mode === "dry" || !ex[sub]) { status.accounts[sub] = { want: d.pos, orders: d.orders.length, note: "száraz futás" }; status.actions.push({ sub, plan: d.orders.map(o => `${o.kind} ${o.side} ${o.px.toFixed(3)} × ${o.qty.toFixed(1)} – ${o.why}`) }); continue; }
-      const o = ex[sub], act = await readActual(o, cfg.instId);
+      const o = ex[sub], act = await readActual(o, TRADE_ID);
       const [bal] = await o.balance(); const eq = +bal.totalEq; guard(sub, eq);
       let acts = plan(d, act, inst, { price });
       if (S.halt) acts = acts.filter(a => a.type.startsWith("cancel")).concat(act.orders.filter(x => (x.clOrdId || "").startsWith("sz")).map(x => ({ type: "cancel", clOrdId: x.clOrdId, why: "vészleállító" })));
       if (stale) { acts = acts.filter(a => a.type.startsWith("cancel")); log("figyelmeztetés", `${sub}: elavult adat – új megbízás nem megy ki`); }
-      const res = await execute(o, cfg.instId, acts, inst);
+      const res = await execute(o, TRADE_ID, acts, inst);
       for (const r of res) log(r.ok ? "megbízás" : "elutasítva", `${sub}: ${r.type} ${r.side || ""} ${r.posSide || ""} ${r.px || ""} × ${r.sz || ""} – ${r.why}${r.ok ? "" : " – " + r.err}`);
       const bad = res.filter(r => !r.ok).length; rejects = bad ? rejects + bad : 0;
       if (rejects >= 6 && !S.paused) { S.paused = true; S.pausedAt = Date.now(); saveState(); notify("szezso – SZÜNET", "ismétlődő OKX-elutasítás – nézd meg a naplót"); }
@@ -144,10 +159,10 @@ http.createServer((req, res) => {
     if (!okPin) return r(403, "Hibás PIN.");
     if (req.url === "/resume") { S.paused = false; S.halt = false; S.warned = {}; try { fs.unlinkSync(path.join(DATA_DIR, "STOP")); } catch {} saveState(); log("folytatás", "a Robot fülről (PIN)"); cycle(); return r(200, "Folytatás."); }
     if (req.url === "/closeall") { S.halt = true; saveState(); log("mindent lezár", "a Robot fülről (PIN, dupla megerősítés)");
-      for (const [sub, o] of Object.entries(ex)) { try { const a = await readActual(o, cfg.instId); const acts = a.orders.filter(x => (x.clOrdId || "").startsWith("sz")).map(x => ({ type: "cancel", clOrdId: x.clOrdId, why: "mindent lezár" }))
+      for (const [sub, o] of Object.entries(ex)) { try { const a = await readActual(o, TRADE_ID); const acts = a.orders.filter(x => (x.clOrdId || "").startsWith("sz")).map(x => ({ type: "cancel", clOrdId: x.clOrdId, why: "mindent lezár" }))
           .concat(a.algos.filter(x => (x.algoClOrdId || "").startsWith("sz")).map(x => ({ type: "cancelAlgo", algoId: x.algoId, why: "mindent lezár" })))
           .concat(["long", "short"].filter(ps => a.pos[ps] > 0).map(ps => ({ type: "market", posSide: ps, side: ps === "long" ? "sell" : "buy", reduceOnly: true, sz: a.pos[ps], why: "mindent lezár" })));
-        for (const x of await execute(o, cfg.instId, acts, inst)) log(x.ok ? "megbízás" : "elutasítva", `${sub}: ${x.type} ${x.posSide || ""} ${x.sz || ""} – ${x.why}${x.ok ? "" : " – " + x.err}`); } catch (e) { log("hiba", sub + ": " + e.message); } }
+        for (const x of await execute(o, TRADE_ID, acts, inst)) log(x.ok ? "megbízás" : "elutasítva", `${sub}: ${x.type} ${x.posSide || ""} ${x.sz || ""} – ${x.why}${x.ok ? "" : " – " + x.err}`); } catch (e) { log("hiba", sub + ": " + e.message); } }
       return r(200, "Minden pozíció zárva, megbízások törölve, a robot leállítva (folytatás PIN-nel)."); }
     r(404, "?"); }); return; }
   res.statusCode = 404; res.end();

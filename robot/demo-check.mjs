@@ -21,6 +21,10 @@ const keys = loadKeys(process.env.SZEZSO_PIN || await ask("PIN: "));
 const demo = Object.entries(keys).filter(([k]) => k.endsWith(":demo"));
 if (!demo.length) { console.log("Nincs elmentett DEMÓ kulcs – előbb add-demo-key.cmd (Fo, Al1)."); process.exit(1); }
 console.log(`OKX: ${REST} (demó)\n`);
+// a demóban a valós szerződés azonosítója nem létezik – az azonos családú demó-szerződéssel próbálunk (mint a robot)
+let PROBE = INST;
+try { const fam = INST.replace(/-\d+$/, ""), l = (await new Okx(demo[0][1], { demo: true }).get("/api/v5/public/instruments?instType=FUTURES")).filter(i => i.state === "live" && (i.instId === INST || i.instId.startsWith(fam + "-")));
+  PROBE = (l.find(i => i.instId === INST) || l[0] || {}).instId || INST; if (PROBE !== INST) console.log(`Demó-szerződés a próbához: ${PROBE} (a valós: ${INST})\n`); } catch {}
 for (const [name, cred] of demo) {
   const o = new Okx(cred, { demo: true, name });
   console.log(`=== ${name.replace(":demo", "")} ===`);
@@ -37,10 +41,10 @@ for (const [name, cred] of demo) {
   } catch (e) { console.log("Trading-számla: HIBA –", e.message); }
   // fedezet-próba (csak olvasás): mennyit nyithatna most ebből a szerződésből – ha 0, az OKX nem fogadja el a mostani fedezetet
   try {
-    const [m] = await o.get(`/api/v5/account/max-avail-size?instId=${encodeURIComponent(INST)}&tdMode=cross`);
-    const [z] = await o.get(`/api/v5/account/max-size?instId=${encodeURIComponent(INST)}&tdMode=cross`);
+    const [m] = await o.get(`/api/v5/account/max-avail-size?instId=${encodeURIComponent(PROBE)}&tdMode=cross`);
+    const [z] = await o.get(`/api/v5/account/max-size?instId=${encodeURIComponent(PROBE)}&tdMode=cross`);
     const ok = +(m && m.availBuy) > 0 || +(m && m.availSell) > 0;
-    console.log(`Fedezet-próba (${INST}): nyitható most: long ${n(m && m.availBuy)} / short ${n(m && m.availSell)} (USD) · max kontraktus: ${n(z && z.maxBuy)} / ${n(z && z.maxSell)} → ${ok ? "ELFOGADJA a mostani fedezetet" : "NEM fogad el fedezetet – nincs mivel kötni!"}`);
+    console.log(`Fedezet-próba (${PROBE}): nyitható most: long ${n(m && m.availBuy)} / short ${n(m && m.availSell)} (USD) · max kontraktus: ${n(z && z.maxBuy)} / ${n(z && z.maxSell)} → ${ok ? "ELFOGADJA a mostani fedezetet" : "NEM fogad el fedezetet – nincs mivel kötni!"}`);
   } catch (e) { console.log("Fedezet-próba: HIBA –", e.message); }
   try {
     const f = await o.get("/api/v5/asset/balances");
