@@ -1,0 +1,21 @@
+Forgatókönyv-teszt (2026-12-05): v4.75 Zsófi heti Wyckoff-disztribúciós rajzán (teszt/forgatokonyv.py; a fordulópontok
+között a valódi HYPE 5m-es mozgása, egyenes sodródással). 2 × 51 000 $ (Fő, Al1), KIND=elo, LIVE = a kezdés.
+
+A – a rajz (AR 47,9 · ST 108,2 · SOW 59,2 · UT 116,7 · LPSY 58,9 / 90,7 / 74,4 · markdown 23,9), indulás 2026-12-05
+  realizált 2027-05-15-ig +40 516 $, 2027-08-27 +77 508, 2028-01-02 +110 951, 2028-09-05 +128 730 $ (likvidáció nélkül)
+  a végső markdownban (74,4 → 23,9, −68 % egy hónap alatt) mindkét számla LIKVIDÁLVA 2028-09-25:
+    RSI-KDJ long 68,3-tól (2028-09-06), 4 láb, átlag 51,1 – a kanóc ~33-ig, az első lábtól −52 % (a próba −50 %-ra méretez)
+  vége: −99 020 $
+B – SOW 25, UT 150, indulás 2026-12-05: mindkét számla LIKVIDÁLVA 2027-08-07 / 08-16 a SOW felé (96 → 25, −74 % két hónap alatt):
+    V-visszapattanás long 82,2-től (átlag 64,8), Volumatic OB 1D long 75,4-től (átlag 58,4). Vége −100 146 $ – az UT utáni ág már nem számít.
+B, friss tőkével a SOW után (2027-08-28-tól): LIKVIDÁLVA 2027-09-16 / 09-19 – reverse/szerkezet short 30 körül, a 25 → 76,8
+    emelkedésben (+200 % egy hónap alatt). Mindkét ágban ugyanaz.
+B, friss tőkével az UT után (2028-01-02-tól):
+  disztribúciós ág (150 → 58,9 → 90,7 → 47,3 → 74,4 → 23,9): −49 555 $, Al1 LIKVIDÁLVA 2028-03-04
+    (Gapzárás DCA long 111,3-tól, 11 láb (!), átlag 85,2); a Fő legkisebb tőkéje 47 %
+  re-akkumulációs ág (150 → LPS 110 → 170 → LPS 135 → 200 → 240): +8 042 $, likvidáció nincs, legkisebb tőke 46 % / 46 %
+
+Tanulság: a rendszer ott hal meg, ahol a mozgás túlmegy az összeomlás-próbán (long −50 % / short +30 % az első lábtól):
+−68 %, −74 % és +200 % egy-két hónap alatt. A zuhanásőr (6 % / 1 óra) a lassú, napokig tartó esésben nem kapcsol be.
+Fenntartás: kitalált pálya (egyenes sodródás a fordulópontok között, a valóságban több a visszapattanás), a fordulópontok a
+képről leolvasva, a BTC semleges; a B mozgásai szélsőségesek.
