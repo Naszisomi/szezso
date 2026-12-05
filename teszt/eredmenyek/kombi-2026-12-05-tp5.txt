@@ -1,0 +1,87 @@
+
+=== LONG  (alap: bármikor belépve 53 % éri el a +5 %-ot 72 órán belül)
+                                                               kombináció  n  talalat   f1   f2  mae_med  mae_p90  mae_max  ora_med
+                       RSI-KDJ 15m + volumencsúcs kanóccal + 0,786-on túl 19     0.84 1.00 0.80     0.01     0.06     0.15    13.50
+                        napi/heti RSI szélső + gyakori ár ≥5 % a cél felé 42     0.79 0.78 0.80     0.03     0.15     0.25    10.00
+                       RSI-KDJ 15m + 1h RSI szélső + napi/heti RSI szélső 13     0.77 0.78 0.75     0.04     0.12     0.15     6.00
+                  RSI-KDJ 15m + napi/heti RSI szélső + RSI-divergencia 1h 12     0.75 0.75 0.75     0.04     0.18     0.22    10.00
+         napi/heti RSI szélső + söprés + visszazárás + RSI-divergencia 1h 16     0.75 0.75 0.75     0.04     0.18     0.22    10.00
+                 napi/heti RSI szélső + RSI-divergencia 1h + 0,786-on túl 20     0.75 0.75 0.75     0.05     0.16     0.19     9.00
+        volumencsúcs kanóccal + 0,786-on túl + gyakori ár ≥5 % a cél felé 19     0.79 1.00 0.73     0.03     0.09     0.18    16.00
+          likvidációs zóna söpörve + volumencsúcs kanóccal + 0,786-on túl 22     0.77 1.00 0.72     0.02     0.12     0.18    16.00
+   napi/heti RSI szélső + RSI-divergencia 1h + gyakori ár ≥5 % a cél felé 22     0.73 0.72 0.75     0.05     0.16     0.25     8.50
+                  heti OB + RSI-divergencia 1h + korrekciós doboz 0,6–0,7 18     0.78 0.71 1.00     0.05     0.10     0.12    24.50
+  volumencsúcs kanóccal + RSI-divergencia 1h + gyakori ár ≥5 % a cél felé 25     0.72 0.75 0.71     0.03     0.11     0.16    15.50
+                                     volumencsúcs kanóccal + 0,786-on túl 24     0.75 1.00 0.70     0.03     0.11     0.18    19.00
+                heti OB + söprés + visszazárás + korrekciós doboz 0,6–0,7 15     0.73 0.70 0.80     0.05     0.10     0.11    24.00
+                                      napi/heti RSI szélső + 0,786-on túl 41     0.71 0.69 0.80     0.05     0.16     0.21    12.00
+                         RSI-KDJ 15m + heti OB + korrekciós doboz 0,6–0,7 17     0.71 0.69 0.75     0.05     0.10     0.12    18.00
+     napi/heti RSI szélső + likvidációs zóna söpörve + RSI-divergencia 1h 17     0.71 0.69 0.75     0.05     0.18     0.22     9.50
+         napi/heti RSI szélső + 0,786-on túl + gyakori ár ≥5 % a cél felé 40     0.70 0.69 0.80     0.05     0.16     0.21    11.50
+                                                     napi/heti RSI szélső 49     0.69 0.68 0.80     0.04     0.18     0.26    10.50
+söprés + visszazárás + volumencsúcs kanóccal + gyakori ár ≥5 % a cél felé 26     0.73 0.67 0.76     0.03     0.08     0.16    22.00
+                       RSI-KDJ 15m + heti OB + gyakori ár ≥5 % a cél felé 51     0.73 0.78 0.67     0.02     0.09     0.51    27.00
+                     1h RSI szélső + heti OB + gyakori ár ≥5 % a cél felé 28     0.71 0.77 0.67     0.02     0.11     0.49    17.00
+                                     1h RSI szélső + napi/heti RSI szélső 13     0.69 0.67 0.75     0.07     0.12     0.15     7.00
+          1h RSI szélső + napi/heti RSI szélső + likvidációs zóna söpörve 13     0.69 0.67 0.75     0.07     0.12     0.15     7.00
+                1h RSI szélső + napi/heti RSI szélső + RSI-divergencia 1h 13     0.69 0.67 0.75     0.06     0.12     0.17     8.00
+        1h RSI szélső + napi/heti RSI szélső + gyakori ár ≥5 % a cél felé 13     0.69 0.67 0.75     0.07     0.12     0.15     7.00
+-- egyedül:
+                kombináció   n  talalat   f1   f2  mae_med  mae_p90  mae_max
+      napi/heti RSI szélső  49     0.69 0.68 0.80     0.04     0.18     0.26
+  ellenmozgás ≥15 % / 24 h  13     0.69 0.70 0.67     0.05     0.13     0.16
+  korrekciós doboz 0,6–0,7  73     0.63 0.62 0.67     0.04     0.12     0.54
+     volumencsúcs kanóccal 101     0.61 0.62 0.61     0.04     0.12     0.18
+             1h RSI szélső 115     0.60 0.63 0.58     0.04     0.12     0.52
+               RSI-KDJ 15m 296     0.57 0.59 0.57     0.04     0.15     0.52
+                   heti OB 177     0.57 0.58 0.53     0.04     0.11     0.54
+  likvidációs zóna söpörve 451     0.55 0.60 0.52     0.04     0.14     0.54
+      söprés + visszazárás 206     0.55 0.58 0.53     0.04     0.14     0.53
+              0,786-on túl 145     0.54 0.71 0.47     0.04     0.16     0.52
+        RSI-divergencia 1h 253     0.54 0.58 0.50     0.04     0.14     0.53
+gyakori ár ≥5 % a cél felé 257     0.53 0.65 0.44     0.04     0.14     0.51
+                   napi OB 327     0.49 0.54 0.46     0.04     0.14     0.55
+
+=== SHORT  (alap: bármikor belépve 51 % éri el a +5 %-ot 72 órán belül)
+                                                                      kombináció  n  talalat   f1   f2  mae_med  mae_p90  mae_max  ora_med
+                                              heti OB + korrekciós doboz 0,6–0,7 21     0.76 0.83 0.73     0.05     0.15     0.28    18.00
+                                                        ellenmozgás ≥20 % / 24 h 14     0.71 0.71 0.71     0.06     0.24     0.30     9.50
+                             likvidációs zóna söpörve + ellenmozgás ≥20 % / 24 h 14     0.71 0.71 0.71     0.06     0.24     0.30     9.50
+                             ellenmozgás ≥15 % / 24 h + ellenmozgás ≥20 % / 24 h 14     0.71 0.71 0.71     0.06     0.24     0.30     9.50
+  likvidációs zóna söpörve + ellenmozgás ≥15 % / 24 h + ellenmozgás ≥20 % / 24 h 14     0.71 0.71 0.71     0.06     0.24     0.30     9.50
+                    RSI-divergencia 1h + ellenmozgás ≥15 % / 24 h + 0,786-on túl 14     0.71 0.71 0.71     0.04     0.15     0.22    16.50
+likvidációs zóna söpörve + korrekciós doboz 0,6–0,7 + gyakori ár ≥5 % a cél felé 31     0.71 0.71 0.71     0.03     0.14     0.28    20.50
+                   heti OB + likvidációs zóna söpörve + korrekciós doboz 0,6–0,7 14     0.71 0.75 0.70     0.06     0.18     0.28    25.50
+                                                        ellenmozgás ≥15 % / 24 h 36     0.67 0.65 0.69     0.05     0.19     0.38    15.00
+                             likvidációs zóna söpörve + ellenmozgás ≥15 % / 24 h 36     0.67 0.65 0.69     0.05     0.19     0.38    15.00
+      napi/heti RSI szélső + likvidációs zóna söpörve + korrekciós doboz 0,6–0,7 20     0.65 0.67 0.64     0.02     0.09     0.27    10.00
+                                         ellenmozgás ≥15 % / 24 h + 0,786-on túl 18     0.72 0.62 0.80     0.04     0.16     0.23    22.00
+                           RSI-KDJ 15m + ellenmozgás ≥15 % / 24 h + 0,786-on túl 18     0.72 0.62 0.80     0.04     0.16     0.23    14.00
+              likvidációs zóna söpörve + ellenmozgás ≥15 % / 24 h + 0,786-on túl 18     0.72 0.62 0.80     0.04     0.16     0.23    22.00
+            ellenmozgás ≥15 % / 24 h + 0,786-on túl + gyakori ár ≥5 % a cél felé 18     0.72 0.62 0.80     0.04     0.16     0.23    22.00
+             RSI-KDJ 15m + korrekciós doboz 0,6–0,7 + gyakori ár ≥5 % a cél felé 17     0.71 0.78 0.62     0.03     0.15     0.21    20.00
+                         1h RSI szélső + ellenmozgás ≥15 % / 24 h + 0,786-on túl 17     0.71 0.62 0.78     0.05     0.16     0.23    18.00
+          napi/heti RSI szélső + RSI-divergencia 1h + gyakori ár ≥5 % a cél felé 51     0.67 0.74 0.62     0.04     0.13     0.22    29.50
+      RSI-divergencia 1h + ellenmozgás ≥15 % / 24 h + gyakori ár ≥5 % a cél felé 19     0.63 0.64 0.62     0.05     0.17     0.26    12.00
+                   RSI-KDJ 15m + napi/heti RSI szélső + likvidációs zóna söpörve 66     0.62 0.62 0.62     0.04     0.15     0.31    32.00
+                           ellenmozgás ≥15 % / 24 h + gyakori ár ≥5 % a cél felé 25     0.68 0.62 0.75     0.05     0.17     0.27    19.00
+likvidációs zóna söpörve + ellenmozgás ≥15 % / 24 h + gyakori ár ≥5 % a cél felé 25     0.68 0.62 0.75     0.04     0.17     0.27    19.00
+                                        1h RSI szélső + ellenmozgás ≥15 % / 24 h 24     0.62 0.62 0.64     0.06     0.20     0.38    22.00
+                          RSI-KDJ 15m + 1h RSI szélső + ellenmozgás ≥15 % / 24 h 24     0.62 0.62 0.64     0.06     0.20     0.38    22.00
+             1h RSI szélső + likvidációs zóna söpörve + ellenmozgás ≥15 % / 24 h 24     0.62 0.62 0.64     0.06     0.20     0.38    22.00
+-- egyedül:
+                kombináció   n  talalat   f1   f2  mae_med  mae_p90  mae_max
+  ellenmozgás ≥20 % / 24 h  14     0.71 0.71 0.71     0.06     0.24     0.30
+  ellenmozgás ≥15 % / 24 h  36     0.67 0.65 0.69     0.05     0.19     0.38
+      napi/heti RSI szélső 146     0.57 0.69 0.51     0.04     0.15     0.33
+  likvidációs zóna söpörve 461     0.56 0.61 0.51     0.04     0.15     0.56
+                   heti OB 102     0.55 0.64 0.47     0.05     0.25     0.49
+gyakori ár ≥5 % a cél felé 292     0.55 0.59 0.49     0.04     0.15     0.44
+      söprés + visszazárás 214     0.52 0.56 0.49     0.04     0.15     0.45
+              0,786-on túl 213     0.52 0.58 0.47     0.04     0.15     0.42
+  korrekciós doboz 0,6–0,7 126     0.51 0.46 0.54     0.05     0.14     0.28
+               RSI-KDJ 15m 308     0.50 0.56 0.45     0.04     0.16     0.49
+     volumencsúcs kanóccal  80     0.50 0.53 0.49     0.04     0.16     0.55
+        RSI-divergencia 1h 271     0.49 0.51 0.48     0.04     0.17     0.40
+                   napi OB 310     0.48 0.55 0.43     0.04     0.19     0.45
+             1h RSI szélső 118     0.47 0.53 0.42     0.05     0.18     0.49
