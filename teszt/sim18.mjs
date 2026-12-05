@@ -33,7 +33,7 @@ const s = SIM.sb, tr = s.trades.filter(t => t.fills.length);
 const net = s.events.reduce((x, e) => x + e.pnl, 0), by = {};
 for (const t of tr) { const k = (t.hg ? 'kísérő short' : t.rec ? 'tripla long' : t.pt ? 'Mintacél-forduló' : t.ido ? 'Gyors esés long' : t.idoD ? 'Gyors esés DCA' : t.pe ? 'Minta-belépő' : t.bnc ? (t.dir < 0 ? 'Sell the first bounce' : 'Buy the first dip') : t.rk ? 'RSI-KDJ' : t.safe ? 'Biztos' : 'SB-rács') + '@' + t.sub, g = by[k] = by[k] || { n: 0, net: 0, vesztes: 0 }, p = t.realized - t.fees + (t.unreal || 0); g.n++; g.net += p; if (p < 0) g.vesztes++; }
 for (const g of Object.values(by)) g.net = Math.round(g.net);
-console.log('nettó', Math.round(net), '$'); console.log('típusonként', JSON.stringify(by)); console.log('likvidációk', JSON.stringify(s.liqs || []));
+console.log('nettó', Math.round(net), '$'); console.log('típusonként', JSON.stringify(by)); console.log('likvidációk', JSON.stringify(s.liqs || [])); console.log('vészfék', JSON.stringify((s.floorHits || []).map(x => ({ t: new Date(x.t).toISOString().slice(0, 16), sub: x.sub, eq: Math.round(x.eq), eq0: Math.round(x.eq0), px: +x.px.toFixed(2) }))));
 if (s.wob) console.log('1W OB', JSON.stringify(s.wob));
 const cr = tr.filter(t => (t.legs || []).some(l => l.crash)); console.log('zuhanás-módú körök', cr.length, 'nettó', Math.round(cr.reduce((x, t) => x + t.realized - t.fees + (t.unreal || 0), 0)));
 if (s.fundSum) console.log('funding összesen (fizetett +):', Math.round(s.fundSum));
