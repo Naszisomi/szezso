@@ -16,7 +16,7 @@ export function desiredState(sim, { rkSplit = 0.5, keep = null } = {}) {
     a.pos[side] += open;
     // következő láb (limit)
     const k = t.filled || 0, L = t.legs && t.legs[k];
-    if (L && L.p > 0 && t.unit > 0 && k < 4 && !t.tp1Hit) a.orders.push({ tid: t.id, kind: "L" + k, side, reduce: false, px: L.p, qty: (L.units || 1) * t.unit, why: `${t.window || "kör"} – ${L.why || "láb " + k}` });
+    if (L && !L.off && L.p > 0 && t.unit > 0 && k < 4 && !t.tp1Hit) a.orders.push({ tid: t.id, kind: "L" + k, side, reduce: false, px: L.p, qty: (L.units || 1) * t.unit, why: `${t.window || "kör"} – ${L.why || "láb " + k}` });
     if (open > 0) {
       const tp = t.tp && t.tp.p, part = t.rk && rkSplit && !t.splitDone && !t.ptp ? rkSplit : 1;
       if (tp > 0) a.orders.push({ tid: t.id, kind: "T", side, reduce: true, px: tp, qty: open * part, why: `${t.window || "kör"} – TP${part < 1 ? " (rész)" : ""}: ${t.tp.why || ""}` });
