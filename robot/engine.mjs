@@ -52,6 +52,8 @@ export async function makeEngine(cfg, f = okx) {
   const base = JSON.parse(fs.readFileSync(path.join(ROOT, "data/h24-hype.json"), "utf8")), baseEnd = base.until || base.b5[base.b5.length - 1][0];
   return {
     pm,
+    // (2026-12-05) be- és kifizetés: a stratégia a pénzmozgás pillanatától számol vele (paper.transfers, mint a Papír fülön)
+    setFlows(list) { localStorage.setItem("szezso.paper.transfers", JSON.stringify((list || []).map(f => ({ t: f.t, from: f.from, to: f.to, amt: f.amt })))); },
     // friss gyertyák és a stratégia futtatása; visszaadja a szimulációt (sim.sb.trades, events…) és az adat frissességét
     async run() {
       const d = pm.data.get("HYPE"), id = cfg.instId;

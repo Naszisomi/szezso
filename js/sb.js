@@ -835,7 +835,8 @@ export function* simulateSBGen(bars, cfg) {
     // a fiók saját tőkéje az előző gyertya végén (a rács becsült görbéjével együtt); 20 % esés → vészfék
     { const pc = bars[i - 1].c; let eq = real; for (const t of [...live(), ...liveExt()]) if (t.state === "aktív") eq += t.dir * (pc - t.avg) * t.open;
       curve.push([bars[i - 1].t, eq]);
-      const tot = START + eq + (cfg.extEq ? cfg.extEq(bars[i - 1].t) : 0), h = tot < START * (1 - (cfg.halt ?? 0.2));
+      // (2026-12-05) be- és kifizetés: a vészfék alapja a kezdőtőke + az addigi külső pénzmozgás (cfg.xferExt), így egy kivét nem „esés”
+      const st0 = START + (cfg.xferExt ? cfg.xferExt(bars[i - 1].t) : 0), tot = st0 + eq + (cfg.extEq ? cfg.extEq(bars[i - 1].t) : 0), h = tot < st0 * (1 - (cfg.halt ?? 0.2));
       if (h !== halted) { halted = h; halts.push({ t: b.t, on: h, eq: tot }); } }
     for (const [k, mm, monday] of OPENS) if (m === mm && (!monday || wd === 0)) lv[k] = (lvPrev[k] = lv[k] || lvPrev[k], { open: b.o, t: b.t, i15: m15.length + (c15 && c15.t !== Math.floor(b.t / 900000) * 900000 ? 1 : 0), fvg: null });
     // 15m gyertyák az 5m-ből; a nyitások első 15m FVG-je (a Milana szerint: a nyitógyertyával kezdődő is számít)

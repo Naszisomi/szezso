@@ -40,6 +40,8 @@ export class Okx {
     return { perm, posMode: c.posMode, acctLv: c.acctLv, uid: c.uid, mainUid: c.mainUid };
   }
   balance() { return this.get("/api/v5/account/balance"); }
+  // (2026-12-05) pénzmozgás: a kereskedési számla átvezetései (type=1: be a fundingból/alszámláról, ki oda) – csak olvasás
+  bills(begin) { return this.get(`/api/v5/account/bills?type=1&limit=100${begin ? "&begin=" + begin : ""}`); }
   positions(instId) { return this.get(`/api/v5/account/positions?instId=${encodeURIComponent(instId)}`); }
   pending(instId) { return this.get(`/api/v5/trade/orders-pending?instId=${encodeURIComponent(instId)}`); }
   algoPending(instId) { return this.get(`/api/v5/trade/orders-algo-pending?ordType=conditional&instId=${encodeURIComponent(instId)}`); }

@@ -40,6 +40,10 @@ S.peak = S.peak || {}; S.warned = S.warned || {}; S.paused = !!S.paused; S.halt 
 const EQ_BASIS = "margin-v1:" + [].concat(cfg.marginCcy || ["USDC", "USD"]).join(",");
 let PEAK_RESET = false;
 if (S.eqBasis !== EQ_BASIS) { PEAK_RESET = Object.keys(S.peak).length > 0; S.peak = {}; S.warned = {}; S.eqBasis = EQ_BASIS; }
+// be- és kifizetés (2026-12-05): a felismert / kézzel rögzített pénzmozgások. A stratégia a mozgás pillanatától számol vele
+//  (a nyitott körök változatlanok, az újak az új tőkéhez méreteződnek); a csúcs is igazodik, így egy kivét nem „visszaesés”.
+//  Csak a funkció bekapcsolása UTÁNI mozgás számít (a kezdőtőke a beállításban van) → flowSince.
+S.flows = S.flows || []; S.flowSince = S.flowSince || Date.now(); S.billSeen = S.billSeen || [];
 const saveState = () => fs.writeFileSync(STATE_F, JSON.stringify(S));
 const recent = [];
 function log(kind, msg, extra = {}) { const e = { t: Date.now(), kind, msg, ...extra }; recent.push(e); if (recent.length > 300) recent.shift(); fs.appendFileSync(LOG_F, JSON.stringify(e) + "\n"); console.log(new Date(e.t).toLocaleString("hu-HU"), kind, msg); }
@@ -117,12 +121,40 @@ async function pushDrive() {
   catch (e) { if (!driveErr) log("figyelmeztetés", "Drive-feltöltés sikertelen (a kereskedést nem érinti): " + e.message); driveErr = e.message; }
 }
 
+// egy pénzmozgás rögzítése: a stratégia (Külső → számla = befizetés, számla → Külső = kivét) és a csúcs igazítása
+function addFlow(sub, amt, src, t = Date.now(), billId = null) {
+  if (!(Math.abs(amt) > 0.005)) return;
+  const f = amt > 0 ? { t, from: "Külső", to: sub, amt: +amt.toFixed(2) } : { t, from: sub, to: "Külső", amt: +(-amt).toFixed(2) };
+  S.flows.push({ ...f, src, billId }); if (billId) S.billSeen = [...S.billSeen, billId].slice(-500);
+  if (S.peak[sub] != null) S.peak[sub] = Math.max(0, S.peak[sub] + amt);
+  saveState(); eng.setFlows(S.flows);
+  log("pénzmozgás", `${sub}: ${amt > 0 ? "befizetés" : "kivét"} ${Math.abs(amt).toFixed(2)} $ (${src}) – a stratégia innentől ezzel számol, a nyitott körök változatlanok`);
+}
+// a kereskedési számla átvezetései (OKX bills, type=1) a megfigyelés kezdete óta
+let billErr = {};
+async function scanFlows(sub, o, MC) {
+  try { const rows = await o.bills(S.flowSince); billErr[sub] = null;
+    for (const b of [...rows].sort((x, y) => +x.ts - +y.ts)) {
+      if (!MC.includes(b.ccy) || +b.ts < S.flowSince || S.billSeen.includes(b.billId)) continue;
+      addFlow(sub, +b.balChg, "OKX-kivonat", +b.ts, b.billId); }
+  } catch (e) { if (!billErr[sub]) log("figyelmeztetés", `${sub}: a számlakivonat (pénzmozgás) nem olvasható – ${e.message}. Kézzel a Robot fülön rögzíthető.`); billErr[sub] = e.message; }
+}
+// biztonságosan kivehető összeg: a mostani pozíciók + a kitett ellenirányú-töltő megbízások egy összeomlást (long −50 %, short +30 %,
+//  mint a stratégia összeomlás-korlátja) a tőke 90 %-án belül vészeljenek át – a stratégia ugyanezzel a szabállyal méretez
+function safeWithdraw(eq, act, price, ctVal) {
+  if (!(price > 0)) return null;
+  const pL = price * 0.5, pS = price * 1.3, avgOf = ps => { const x = (act.raw.pos || []).find(p => p.posSide === ps); return x && +x.avgPx > 0 ? +x.avgPx : price; };
+  let loss = act.pos.long * ctVal * Math.max(0, avgOf("long") - pL) + act.pos.short * ctVal * Math.max(0, pS - avgOf("short"));
+  for (const o of act.orders) { if (o.posSide === "long" && o.px < price && o.px > pL) loss += o.sz * ctVal * (o.px - pL); if (o.posSide === "short" && o.px > price && o.px < pS) loss += o.sz * ctVal * (pS - o.px); }
+  return { safe: Math.max(0, eq - loss / 0.9), crashLoss: loss };
+}
 let rejects = 0, running = false;
 let lastWhyT = null;
 async function cycle() {
   if (running) return; running = true; const t0 = Date.now();
   try {
     if (fs.existsSync(path.join(DATA_DIR, "STOP"))) { if (!S.halt) { S.halt = true; saveState(); log("vészleállító", "STOP fájl – minden függő megbízás törlése, új nem nyílik"); } }
+    eng.setFlows(S.flows);
     const { sim, lastBar, price } = await eng.run(); status.lastBar = lastBar; status.price = price;
     const stale = Date.now() - (lastBar + 300000) > cfg.staleMs + 300000;   // lastBar = az utolsó LEZÁRT 5m gyertya (2026-12-05): egy gyertyányi csúszás belefér
     // szünetben csak a szünet előtt nyílt körök és az engedett (esés-alji long) típusok számítanak; a többi kört a robot nem nyitja meg
@@ -132,7 +164,8 @@ async function cycle() {
       if (cfg.mode === "dry" || !ex[sub]) { status.accounts[sub] = { want: d.pos, orders: d.orders.length, note: "száraz futás" }; status.actions.push({ sub, plan: d.orders.map(o => `${o.kind} ${o.side} ${o.px.toFixed(3)} × ${o.qty.toFixed(1)} – ${o.why}`) }); continue; }
       const o = ex[sub], act = await readActual(o, TRADE_ID);
       const [bal] = await o.balance(), MC = [].concat(cfg.marginCcy || ["USDC", "USD"]);
-      const eq = (bal.details || []).filter(d => MC.includes(d.ccy)).reduce((t, d) => t + (+d.eqUsd || +d.eq || 0), 0); guard(sub, eq);
+      const eq = (bal.details || []).filter(d => MC.includes(d.ccy)).reduce((t, d) => t + (+d.eqUsd || +d.eq || 0), 0);
+      await scanFlows(sub, o, MC); guard(sub, eq);
       let acts = plan(d, act, inst, { price });
       if (S.halt) acts = acts.filter(a => a.type.startsWith("cancel")).concat(act.orders.filter(x => (x.clOrdId || "").startsWith("sz")).map(x => ({ type: "cancel", clOrdId: x.clOrdId, why: "vészleállító" })));
       if (stale) { acts = acts.filter(a => a.type.startsWith("cancel")); log("figyelmeztetés", `${sub}: elavult adat – új megbízás nem megy ki`); }
@@ -140,13 +173,19 @@ async function cycle() {
       for (const r of res) log(r.ok ? "megbízás" : "elutasítva", `${sub}: ${r.type} ${r.side || ""} ${r.posSide || ""} ${r.px || ""} × ${r.sz || ""} – ${r.why}${r.ok ? "" : " – " + r.err}`);
       const bad = res.filter(r => !r.ok).length; rejects = bad ? rejects + bad : 0;
       if (rejects >= 6 && !S.paused) { S.paused = true; S.pausedAt = Date.now(); saveState(); notify("szezso – SZÜNET", "ismétlődő OKX-elutasítás – nézd meg a naplót"); }
-      status.accounts[sub] = { eq, peak: S.peak[sub], want: d.pos, have: act.pos, orders: act.orders.length, algos: act.algos.length, acts: res.length };
+      const sw = safeWithdraw(eq, act, price, inst.ctVal);
+      // ha (pl. egy kivét után) a mostani pozíciók egy összeomlást már nem vészelnének át a tőke 90 %-án belül: egyszer jelez
+      const over = sw && sw.crashLoss > 0.9 * eq; if (over && !S.wdWarn?.[sub]) { S.wdWarn = { ...(S.wdWarn || {}), [sub]: true }; saveState();
+        notify("szezso – túl kevés tőke a pozíciókhoz", `${sub}: a nyitott pozíciók egy összeomlásnál ~${Math.round(sw.crashLoss)} $-t veszítenének, a tőke ${Math.round(eq)} $ – ne vegyél ki többet, vagy tegyél vissza`); }
+      else if (!over && S.wdWarn?.[sub]) { S.wdWarn[sub] = false; saveState(); }
+      status.accounts[sub] = { eq, peak: S.peak[sub], want: d.pos, have: act.pos, orders: act.orders.length, algos: act.algos.length, acts: res.length, safeWd: sw && sw.safe, crashLoss: sw && sw.crashLoss };
     }
     // „miért nincs belépő” (csak kijelzés): ha egyik számla sem kér pozíciót és megbízást, a legközelebbi jelek és a hiányzó feltételek;
     //  a naplóba 15 percenként egyszer (új 15m gyertyánál), a Robot fülön minden ciklusban frissül
     const idle = Object.values(want).every(d => !d.orders.length && !d.pos.long && !d.pos.short);
     try { status.why = idle ? whyNot(DATA_DIR) : null; } catch (e) { status.why = null; }
     if (status.why && status.why.t !== lastWhyT) { lastWhyT = status.why.t; log("nincs belépő", status.why.text); }
+    status.flows = S.flows.slice(-12).map((f, k, A) => ({ ...f, idx: S.flows.length - A.length + k }));
     status.last = Date.now(); status.paused = S.paused; status.halt = S.halt; status.ms = Date.now() - t0;
     log("ciklus", `kész ${((Date.now() - t0) / 1000).toFixed(1)} mp alatt, ár ${price}, utolsó gyertya ${new Date(lastBar).toLocaleTimeString("hu-HU")}`);
   } catch (e) { status.errors++; log("hiba", e.stack || e.message); }
@@ -175,6 +214,12 @@ http.createServer((req, res) => {
       if (!WATCHED) return r(409, "A robot nem a figyelővel fut – zárd be az ablakát, és indítsd a start-robot.cmd-vel.");
       if (!status.update.available) return r(200, "Nincs új verzió.");
       requestUpdate("a Robot oldalról (PIN)"); return r(200, "Frissítés: a robot a mostani ciklus után újraindul az új verzióval (kb. 1 perc)."); }
+    // be-/kifizetés kézi rögzítése (ha a kivonatból nem ismerte fel) és egy téves tétel törlése – PIN-nel
+    if (req.url === "/flow") { const sub = String(j.acc || ""), amt = +j.amt; if (!cfg.accounts[sub]) return r(400, "Ismeretlen számla.");
+      if (!isFinite(amt) || amt === 0) return r(400, "Az összeg nem lehet 0 (befizetés: pozitív, kivét: negatív)."); addFlow(sub, amt, "kézi"); return r(200, "Rögzítve."); }
+    if (req.url === "/flowdel") { const k = +j.idx, f = S.flows[k]; if (!f) return r(404, "Nincs ilyen tétel.");
+      S.flows.splice(k, 1); const sub = f.to === "Külső" ? f.from : f.to, amt = f.to === "Külső" ? f.amt : -f.amt; if (S.peak[sub] != null) S.peak[sub] = Math.max(0, S.peak[sub] + amt);
+      saveState(); eng.setFlows(S.flows); log("pénzmozgás", `törölve: ${f.from} → ${f.to} ${f.amt} $ (${f.src})`); return r(200, "Törölve."); }
     if (req.url === "/resume") { S.paused = false; S.halt = false; S.warned = {}; try { fs.unlinkSync(path.join(DATA_DIR, "STOP")); } catch {} saveState(); log("folytatás", "a Robot fülről (PIN)"); cycle(); return r(200, "Folytatás."); }
     if (req.url === "/closeall") { S.halt = true; saveState(); log("mindent lezár", "a Robot fülről (PIN, dupla megerősítés)");
       for (const [sub, o] of Object.entries(ex)) { try { const a = await readActual(o, TRADE_ID); const acts = a.orders.filter(x => (x.clOrdId || "").startsWith("sz")).map(x => ({ type: "cancel", clOrdId: x.clOrdId, why: "mindent lezár" }))

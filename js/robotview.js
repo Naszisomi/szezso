@@ -31,9 +31,14 @@ function draw(el) {
       + `<br><span class="muted" style="font-size:12px">${u.commits.map(esc).join("<br>")}</span></div>`);
     if (u && u.skipped) o.push(`<p style="color:#b71c1c">A legújabb verzió nem indult el, a robot visszaállt az előzőre, és azt futtatja – javítás kell.</p>`);
     o.push(`<p><button data-r="stop" style="background:#b71c1c;color:#fff">Vészleállító</button> <button data-r="pause">Szünet</button> <button data-r="resume">Folytatás (PIN)</button> <button data-r="closeall">Mindent lezár (PIN)</button></p>`);
-    o.push(`<div style="overflow-x:auto"><table><tr><th>Számla</th><th>Tőke</th><th>Csúcs</th><th>Kívánt long / short</th><th>Valós long / short</th><th>Megbízás / stop</th></tr>`);
-    for (const [a, x] of Object.entries(s.accounts || {})) o.push(`<tr><td>${esc(a)}</td><td>${fmt(x.eq)}</td><td>${fmt(x.peak)}${x.eq && x.peak ? ` (${Math.round(x.eq / x.peak * 100)} %)` : ""}</td><td>${fmt(x.want?.long)} / ${fmt(x.want?.short)}</td><td>${fmt(x.have?.long)} / ${fmt(x.have?.short)}</td><td>${x.orders ?? "–"} / ${x.algos ?? "–"}${x.note ? " · " + esc(x.note) : ""}</td></tr>`);
+    o.push(`<div style="overflow-x:auto"><table><tr><th>Számla</th><th>Tőke</th><th>Csúcs</th><th>Kívánt long / short</th><th>Valós long / short</th><th>Megbízás / stop</th><th>Biztonságosan kivehető</th></tr>`);
+    for (const [a, x] of Object.entries(s.accounts || {})) o.push(`<tr><td>${esc(a)}</td><td>${fmt(x.eq)}</td><td>${fmt(x.peak)}${x.eq && x.peak ? ` (${Math.round(x.eq / x.peak * 100)} %)` : ""}</td><td>${fmt(x.want?.long)} / ${fmt(x.want?.short)}</td><td>${fmt(x.have?.long)} / ${fmt(x.have?.short)}</td><td>${x.orders ?? "–"} / ${x.algos ?? "–"}${x.note ? " · " + esc(x.note) : ""}</td><td>${x.safeWd != null ? fmt(x.safeWd) + " $" : "–"}</td></tr>`);
     o.push(`</table></div>`);
+    // be- és kifizetés (2026-12-05): a robot az OKX-kivonatból magától felismeri; ha nem, itt rögzíthető (PIN)
+    { const F = s.flows || [];
+      o.push(`<h3>Befizetés, kivét</h3><p class="muted" style="margin:.2em 0">A robot az OKX-számlakivonatból 5 percen belül magától felismeri, és innentől az új tőkével méretez (a nyitott körök változatlanok). „Biztonságosan kivehető”: ennyi vehető ki úgy, hogy a mostani pozíciók egy összeomlást (−50 % / +30 %) a tőke 90 %-án belül átvészeljenek. Kivenni a lezárt nyereségből érdemes, amikor kevés a nyitott kör.</p>`
+        + (F.length ? `<div style="overflow-x:auto"><table><tr><th>Mikor</th><th>Számla</th><th>Mozgás</th><th>Forrás</th><th></th></tr>${F.slice().reverse().map(f => `<tr><td>${tm(f.t)}</td><td>${esc(f.to === "Külső" ? f.from : f.to)}</td><td>${f.to === "Külső" ? "kivét −" : "befizetés +"}${fmt(f.amt)} $</td><td>${esc(f.src || "")}</td><td><button data-fdel="${f.idx}">törlés (PIN)</button></td></tr>`).join("")}</table></div>` : `<p class="muted">Még nincs rögzített pénzmozgás.</p>`)
+        + `<p><button data-r="flow">Kézi rögzítés (PIN)</button> <span class="muted">csak ha 10 percen belül nem jelent meg magától</span></p>`); }
     if (s.mode === "dry") for (const a of s.actions || []) o.push(`<p class="muted"><b>${esc(a.sub)}</b> – kitenné: ${a.plan.length ? a.plan.map(esc).join("<br>") : "semmit"}</p>`);
     o.push(`<h3>Napló</h3><div style="font:12px monospace;max-height:50vh;overflow:auto">${(s.log || []).slice().reverse().map(e => `<div style="color:${/hiba|elutasítva|vész/.test(e.kind) ? "#b71c1c" : /figyelm|szünet/.test(e.kind) ? "#e65100" : "#333"}">${tm(e.t)} · ${esc(e.kind)} · ${esc(e.msg)}</div>`).join("")}</div>`);
   }
@@ -43,10 +48,14 @@ function draw(el) {
     const r = robots(); r.push({ name, url: url.trim(), token: token.trim() }); saveRobots(r); cur = r.length - 1; poll(el); };
   const del = el.querySelector("[data-del]"); if (del) del.onclick = () => { if (!confirm(`„${R().name}” törlése a listából?`)) return; const r = robots(); r.splice(cur, 1); saveRobots(r); cur = 0; poll(el); };
   const tk = el.querySelector("[data-tok]"); if (tk) tk.onclick = () => { const t = prompt(`Hozzáférési kód a(z) „${R().name}” robothoz:`, R().token || ""); if (t == null) return; const r = robots(); r[cur] = { ...R(), token: t.trim() }; saveRobots(r); poll(el); };
+  el.querySelectorAll("[data-fdel]").forEach(b => b.onclick = () => { if (!confirm("Ez a pénzmozgás téves volt, törlöd?")) return; const pin = prompt("PIN:"); if (pin) post(el, "/flowdel", { pin, idx: +b.dataset.fdel }); });
   el.querySelectorAll("[data-r]").forEach(b => b.onclick = () => { const k = b.dataset.r;
     if (k === "stop") { if (confirm("Vészleállító: minden függő megbízás törlése, új nem nyílik (a pozíciók maradnak). Mehet?")) post(el, "/stop"); }
     else if (k === "pause") post(el, "/pause");
     else if (k === "update") { if (!confirm("Az új verzió telepítése: a robot a mostani ciklus után újraindul (kb. 1 perc). Mehet?")) return; const pin = prompt("PIN a frissítéshez:"); if (pin) post(el, "/update", { pin }); }
+    else if (k === "flow") { const accs = Object.keys((last && last.accounts) || {}); const acc = prompt(`Melyik számla? (${accs.join(", ")})`, accs[0] || ""); if (!acc) return;
+      const amt = prompt("Összeg dollárban – befizetés: pozitív (pl. 500), kivét: negatív (pl. -300):"); if (amt == null || !isFinite(+amt) || +amt === 0) return;
+      if (!confirm(`${acc}: ${+amt > 0 ? "befizetés" : "kivét"} ${Math.abs(+amt)} $ rögzítése. Mehet?`)) return; const pin = prompt("PIN:"); if (pin) post(el, "/flow", { pin, acc: acc.trim(), amt: +amt }); }
     else if (k === "resume") { const pin = prompt("PIN a folytatáshoz:"); if (pin) post(el, "/resume", { pin }); }
     else if (k === "closeall") { if (!confirm("MINDEN pozíció piaci zárása és a robot leállítása. Biztos?")) return; if (!confirm("Tényleg? Ez nem vonható vissza.")) return; const pin = prompt("PIN:"); if (pin) post(el, "/closeall", { pin }); } });
 }

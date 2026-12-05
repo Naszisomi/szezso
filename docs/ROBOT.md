@@ -56,3 +56,13 @@ Cél: dec. 12-től éles kereskedés az OKX EU-n (102 000 $, Fő + alszámlák),
 - Következik: telepítés a tabletre, száraz futás 1–2 napig (a Robot fülön látszik, mit tenne), majd demó.
 - Nyitott: az OKX lépcsőzetes fenntartási letétje (MMR) a 102 000 $-os méretnél – a demó első napján a valós
   `account/positions` adatokból (mmr, liqPx) ellenőrizzük; a kezdő kockázati szint (teljes vagy fél).
+
+## Befizetés, kivét (2026-12-05)
+- A robot minden ciklusban olvassa az OKX-számlakivonat átvezetéseit (`/api/v5/account/bills?type=1`, csak olvasás) a funkció
+  bekapcsolása óta (`flowSince`). Befizetés: Külső → számla, kivét: számla → Külső (`paper.transfers`, mint a Papír fülön).
+- A stratégia a mozgás pillanatától számol vele: az új körök az új tőkéhez méreteződnek, a nyitott körök változatlanok; a vészfék
+  alapja is igazodik. A csúcs (riasztás, szünet) a mozgással együtt korrigálódik, így egy kivét nem „visszaesés”.
+- Robot fül: „Biztonságosan kivehető” = a tőke mínusz a mostani pozíciók és ellenirányban töltő megbízások összeomlás-vesztesége
+  (long −50 %, short +30 %) / 0,9 – ugyanaz a szabály, amivel a stratégia méretez. Ha egy kivét után ez negatív lenne, értesít.
+- Kézi rögzítés és téves tétel törlése PIN-nel (`/flow`, `/flowdel`), ha a kivonat nem olvasható (pl. demóban).
+- Mérés: kivét/befizetés nélkül a visszateszt változatlan (2 év 2 450k = S4).
