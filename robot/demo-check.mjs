@@ -3,6 +3,9 @@
 import readline from "readline";
 import { loadKeys, hasKeys } from "./keystore.mjs";
 import { Okx, REST } from "./okx.mjs";
+import fs from "fs";
+import path from "path";
+import { DATA_DIR } from "./keystore.mjs";
 
 function ask(q) {
   return new Promise(res => { const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
@@ -10,6 +13,7 @@ function ask(q) {
     rl.question(q, a => { rl.close(); res(a.trim()); }); });
 }
 const MODE = { 1: "egyszerű (spot)", 2: "egyvalutás fedezet (futures mode) – csak az elszámolási valuta fedez", 3: "TÖBBVALUTÁS fedezet – a többi coin is fedezet!", 4: "portfólió-fedezet – a többi coin is fedezet!" };
+const INST = (() => { try { return JSON.parse(fs.readFileSync(path.join(DATA_DIR, "config.json"), "utf8")).instId; } catch { return null; } })() || "HYPE-USD_UM_XPERP-310523";
 const n = x => x == null || x === "" ? "–" : (+x).toLocaleString("hu-HU", { maximumFractionDigits: 2 });
 
 if (!hasKeys()) { console.log("Még nincs elmentett kulcs (keys.enc) – előbb add-demo-key.cmd."); process.exit(1); }
@@ -31,6 +35,13 @@ for (const [name, cred] of demo) {
     for (const d of (b.details || []).filter(d => +d.eqUsd > 1).sort((x, y) => y.eqUsd - x.eqUsd))
       console.log(`   ${d.ccy.padEnd(6)} ${n(d.eq).padStart(14)}  (~${n(d.eqUsd)} $)`);
   } catch (e) { console.log("Trading-számla: HIBA –", e.message); }
+  // fedezet-próba (csak olvasás): mennyit nyithatna most ebből a szerződésből – ha 0, az OKX nem fogadja el a mostani fedezetet
+  try {
+    const [m] = await o.get(`/api/v5/account/max-avail-size?instId=${encodeURIComponent(INST)}&tdMode=cross`);
+    const [z] = await o.get(`/api/v5/account/max-size?instId=${encodeURIComponent(INST)}&tdMode=cross`);
+    const ok = +(m && m.availBuy) > 0 || +(m && m.availSell) > 0;
+    console.log(`Fedezet-próba (${INST}): nyitható most: long ${n(m && m.availBuy)} / short ${n(m && m.availSell)} (USD) · max kontraktus: ${n(z && z.maxBuy)} / ${n(z && z.maxSell)} → ${ok ? "ELFOGADJA a mostani fedezetet" : "NEM fogad el fedezetet – nincs mivel kötni!"}`);
+  } catch (e) { console.log("Fedezet-próba: HIBA –", e.message); }
   try {
     const f = await o.get("/api/v5/asset/balances");
     console.log(`Funding-számla: ${f.length ? f.filter(x => +x.bal > 0).map(x => `${x.ccy} ${n(x.bal)}`).join(", ") || "létezik, üres" : "létezik, üres"} → átvezetés valószínűleg működik`);
