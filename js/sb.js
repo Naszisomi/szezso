@@ -1348,13 +1348,27 @@ export function* simulateSBGen(bars, cfg) {
   // a két méretjel: (A) meridián / fib – a kör iránya szerint a teljes vagy a 60 napos tartomány 0,618-on túli mélysége;
   //  (B) kimerülési zóna – egy ellenirányú 4h+ minta mért célja az elmúlt 3 napban teljesült, és az ár a cél 3 %-án belül van.
   //  Egy jel: V.szSizeA (1,15×), mindkettő: V.szSizeB (1,4×)
+  var BEARC = null; function bearAt(T) { if (!szNow || szNow.trend !== -1) return false; if (V.bear === "hype") return true;
+    const B = cfg.btc1h || globalThis.szezsoBtc1h || []; if (!BEARC) BEARC = { bt: B.map(x => x.t), bc: B.map(x => x.c), H4: cfg.bars4h || [] };
+    const at = (ts, cs, t) => { let lo = 0, hi = ts.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (ts[m] <= t) { k = m; lo = m + 1; } else hi = m - 1; } return k < 0 ? null : cs[k]; };
+    const H4 = BEARC.H4, h4t = BEARC.h4t || (BEARC.h4t = H4.map(x => x.t + 14400000)), h4c = BEARC.h4c || (BEARC.h4c = H4.map(x => x.c));
+    if (V.bear === "dec") { const h0 = at(h4t, h4c, T - 30 * 86400000), h1 = at(h4t, h4c, T), b0 = at(BEARC.bt, BEARC.bc, T - 30 * 86400000 - 3600000), b1 = at(BEARC.bt, BEARC.bc, T - 3600000);
+      if (!h0 || !h1 || !b0 || !b1) return true; return (h1 / h0) / (b1 / b0) - 1 < (V.bearDec ?? 0.15); }
+    if (V.bear === "btc") { let sm = 0, c = 0; for (let d = 1; d <= 50; d++) { const x = at(BEARC.bt, BEARC.bc, T - d * 86400000 - 3600000); if (x) { sm += x; c++; } }
+      const b1 = at(BEARC.bt, BEARC.bc, T - 3600000); return c > 30 && b1 != null && b1 < sm / c; }
+    return true; }
   function szSizeMul(dir, P, T) { let A = false, Bf = false, nm = "";
     const H4 = cfg.bars4h; if (H4 && H4.length > 50) { let mx = -Infinity, mn = Infinity, mx60 = -Infinity, mn60 = Infinity;
       for (const x of H4) { if (x.t + 14400000 > T) break; mx = Math.max(mx, x.h); mn = Math.min(mn, x.l); if (x.t >= T - 60 * 86400000) { mx60 = Math.max(mx60, x.h); mn60 = Math.min(mn60, x.l); } }
       const r = (H, L) => H > L ? (dir > 0 ? (H - P) / (H - L) : (P - L) / (H - L)) : 0; A = r(mx, mn) >= 0.618 || r(mx60, mn60) >= 0.618; }
     const g = szTg.find(g => g.dir === -dir && g.hit && T - g.hit <= 3 * 86400000 && Math.abs(P / g.p - 1) <= 0.03); if (g) { Bf = true; nm = g.name; }
     let C = false; if (V.htf) { const x = htfAt(T); C = dir > 0 ? x.os : x.ob; }
-    const n = (A ? 1 : 0) + (Bf ? 1 : 0) + (C ? 1 : 0), MUL = V.szSizeM || [1, 1.15, 1.3, 1.5], mul = MUL[n];
+    const n = (A ? 1 : 0) + (Bf ? 1 : 0) + (C ? 1 : 0), MUL = V.szSizeM || [1, 1.15, 1.3, 1.5];
+    // kísérlet (V.bear, Zsófi 2026-12-05 – medvepiaci fék): megerősített medvepiacban a long nem kap méretnövelést; a mérvadó a HYPE
+    //  saját nagy szerkezete (heti/napi folyosó esik). "dec": nem fékez, ha a HYPE 30 nap alatt V.bearDec-kel (15 %) erősebb volt a
+    //  BTC-nél (elszakadás = altszezon); "btc": csak ha a BTC is a napi 50-es átlaga alatt van. V.bearX: a long alapmérete is ennyiszeres.
+    let mul = MUL[n], br = false; if (dir > 0 && V.bear && bearAt(T)) { br = true; mul = Math.min(mul, 1) * (V.bearX ?? 1); }
+    if (br) return { mul, why: `medvepiaci fék (a HYPE nagy szerkezete esik)${mul < 1 ? " – kisebb long" : ""}` };
     return { mul, why: mul > 1 ? `méret ${mul}× (${[A ? "fib/meridián mélyen" : "", Bf ? "kimerülési zóna: " + nm + " célja teljesült" : "", C ? (dir > 0 ? "nagy idősíkon túladott" : "nagy idősíkon túlvett") : ""].filter(Boolean).join(" + ")})` : "" }; }
   // ellenirányú óvatosság: túladott piacon a short, túlvett piacon a long kisebb (vagy nem nyílik)
   // V.htfAll: az óvatosság MINDEN új körre (rács, jelre nyíló, felpattanás, gyors emelkedés, minta…) egy helyen, a létrehozáskor

@@ -29,3 +29,10 @@ Zsófi kérése (2026-12-04): ugyanazt a szerkezetet egyszerre több mintaként 
 - A grafikon Szerkezetek rétege mutatja. A szimulátor alapból NEM használja (`szWy`, `szSpring` kapcsolók, alapból ki).
 - Mérés (v4.74 alapon, nyitottakkal): kereskedésbe véve 2 év +99k, de stressz −143k, tükör −9k, 18 hó −2k → vegyes, nem élesítve.
   Önálló spring-belépő: 2 év −2k, 18 hó −9k, tükör −57k, mélypont 28 % → elvetve.
+
+## Medvepiaci fék (2026-12-05, kísérlet, kapcsoló: `bear`, alapból ki)
+- Megerősített medvepiacban (a HYPE heti/napi nagy folyosója esik) a long nem kap méretnövelést.
+- "hype": 2 év = , 18 hó −3k, tükör +42k, de a tükörben új mélypont 33 % (Fő számla, 2026-09) → elvetve.
+- "dec" (nem fékez, ha a HYPE 30 nap alatt ≥15 %-kal erősebb a BTC-nél): 2 év =, 18 hó =, tükör +4k → semleges.
+- "btc" (a BTC is a napi 50-es átlaga alatt): 2 év =, 18 hó −3k, tükör −1k → semleges.
+- Stressz (−71 %): mindhárom változatlan. A valódi adatban 2 év alatt csak 8-szor fogott volna.
