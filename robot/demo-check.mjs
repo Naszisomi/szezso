@@ -48,4 +48,13 @@ for (const [name, cred] of demo) {
   } catch (e) { console.log(`Funding-számla: nem elérhető a demóban (${e.code || ""} ${String(e.message).slice(0, 120)}) → átvezetés NEM fog menni`); }
   console.log("");
 }
+// milyen HYPE-szerződések vannak a DEMÓBAN (nyilvános terméklista, demó-fejléccel) – ha a robot szerződése nincs köztük
+{ const o = new Okx(demo[0][1], { demo: true, name: "lista" });
+  console.log(`HYPE-szerződések a demóban (a robot szerződése: ${INST}):`);
+  for (const t of ["SWAP", "FUTURES"]) {
+    try { const l = (await o.get(`/api/v5/public/instruments?instType=${t}`)).filter(i => /^HYPE-/.test(i.instId));
+      console.log(`  ${t}: ` + (l.length ? l.map(i => `${i.instId} (elszámolás ${i.settleCcy}, kontraktus ${i.ctVal} ${i.ctValCcy || ""}, ${i.state})`).join("; ") : "nincs"));
+    } catch (e) { console.log(`  ${t}: HIBA – ${e.message}`); }
+  }
+  console.log(""); }
 console.log("Kész – semmit nem változtattam. Küldd el Claude-nak ezt az ablakot (kulcs nincs benne).");
