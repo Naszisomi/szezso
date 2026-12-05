@@ -25,7 +25,7 @@ const PUBLIC = { "/": [path.join(HERE, "panel.html"), "text/html; charset=utf-8"
   "/icon-192.png": [path.join(ICONS, "icon-192.png"), "image/png"], "/icon-512.png": [path.join(ICONS, "icon-512.png"), "image/png"] };
 const CFG_F = path.join(DATA_DIR, "config.json"), STATE_F = path.join(DATA_DIR, "state.json"), LOG_F = path.join(DATA_DIR, "log.jsonl");
 const DEF = { mode: "dry", instId: "HYPE-USD_UM_XPERP-310523", start: Date.now(), accounts: { "Fő": 51000, "Al1": 51000 }, lever: 10,
-  warnPct: 0.70, pausePct: 0.50, staleMs: 120000, port: 8787, deadman: 900, locked: false, token: null };
+  warnPct: 0.70, pausePct: 0.50, staleMs: 120000, port: 8787, deadman: 120, locked: false, token: null };
 const cfg = { ...DEF, ...(() => { try { return JSON.parse(fs.readFileSync(CFG_F, "utf8")); } catch { return {}; } })() };
 fs.mkdirSync(DATA_DIR, { recursive: true });
 // hozzáférési kód a távoli nézéshez (Zsófi tabletje → Soma gépe, Tailscale-en): nélküle az állapot sem látszik
@@ -130,7 +130,6 @@ async function cycle() {
       for (const r of res) log(r.ok ? "megbízás" : "elutasítva", `${sub}: ${r.type} ${r.side || ""} ${r.posSide || ""} ${r.px || ""} × ${r.sz || ""} – ${r.why}${r.ok ? "" : " – " + r.err}`);
       const bad = res.filter(r => !r.ok).length; rejects = bad ? rejects + bad : 0;
       if (rejects >= 6 && !S.paused) { S.paused = true; S.pausedAt = Date.now(); saveState(); notify("szezso – SZÜNET", "ismétlődő OKX-elutasítás – nézd meg a naplót"); }
-      if (!S.halt) await o.cancelAllAfter(cfg.deadman).catch(e => log("figyelmeztetés", "életjel: " + e.message));
       status.accounts[sub] = { eq, peak: S.peak[sub], want: d.pos, have: act.pos, orders: act.orders.length, algos: act.algos.length, acts: res.length };
     }
     status.last = Date.now(); status.paused = S.paused; status.halt = S.halt; status.ms = Date.now() - t0;
@@ -167,6 +166,20 @@ http.createServer((req, res) => {
     r(404, "?"); }); return; }
   res.statusCode = 404; res.end();
 }).listen(cfg.port, "127.0.0.1", () => { log("indulás", `állapot: http://127.0.0.1:${cfg.port}/status`); console.log(`\nHozzáférési kód a Robot fülhöz: ${cfg.token}\n(a robot/data/config.json-ban is megvan; távoli nézéshez: tailscale serve --bg ${cfg.port})\n`); });
+
+// életjel (dead man's switch, 2026-12-05): az OKX cancel-all-after csak 0 vagy 10–120 mp-et fogad el (a régi 900 mp-et
+//  elutasította, így a védelem nem működött). Most 30 mp-enként 120 mp-es visszaszámlálás, külön időzítővel: ha a robot
+//  több mint 2 percig nem frissíti (leáll, alszik a gép, nincs net), az OKX törli a függő (limit) megbízásait; a következő
+//  ciklus visszarakja a jókat. Száraz futásban és vészleállításkor nem fut. Hibát számlánként csak egyszer naplóz.
+const DEADMAN = Math.min(120, Math.max(10, Math.round(+cfg.deadman) || 120)), dmErr = {};
+async function heartbeat() {
+  if (cfg.mode === "dry" || S.halt) return;
+  for (const [sub, o] of Object.entries(ex)) {
+    try { await o.cancelAllAfter(DEADMAN); if (dmErr[sub]) { log("életjel", `${sub}: újra működik`); dmErr[sub] = null; } }
+    catch (e) { if (!dmErr[sub]) log("figyelmeztetés", `${sub} életjel: ${e.message}`); dmErr[sub] = e.message; }
+  }
+}
+if (cfg.mode !== "dry") { log("indulás", `életjel: ${DEADMAN} mp-es visszaszámlálás, 30 mp-enként frissítve`); await heartbeat(); setInterval(heartbeat, 30000); }
 
 // ütemezés: minden 5 perces gyertyazárás után 20 mp-cel
 const next = () => { const now = Date.now(), t = Math.ceil((now - 20000) / 300000) * 300000 + 20000; setTimeout(async () => { await cycle(); next(); }, Math.max(1000, t - now)); };
