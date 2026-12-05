@@ -20,3 +20,15 @@ csak SB-rács ("sb")                     +4 321 743 $ nincs         55 % / 41 % 
 Következtetés: a reverse-nél a korai (meg nem erősített) címke véd – ott marad. Zsófi szabálya szerint (legnagyobb nyereség,
 legalább 40 % tőke mindig marad) a "rsi" változat felel meg: +22 % (18 hó) / +32 % (2 év), a legkisebb tőke nem romlik.
 Az "sb" és az "sb,rsi" többet hoz, de 18 hónapon a Fő 31–32 %-ig esik. Élesítés: Zsófi jóváhagyásával.
+
+Stresszpróbák (2 év), v4.74 (wyConf ki) ↔ v4.75 (wyConf "rsi")
+mélyebb zuhanás (teszt/stressz.py, m = 1,19: 2025.10.10. −51 % helyett −61 %)
+  v4.74   +2 361 429 $   likvidáció nincs   legkisebb tőke Al1 41 % / Fő 45 %   legrosszabb nyitott −683 349 $
+  v4.75   +3 204 583 $   likvidáció nincs   legkisebb tőke Al1 39 % / Fő 45 %   legrosszabb nyitott −992 396 $
+tükrözött piac (teszt/tukor.py: p → pmin·pmax / p, a HYPE és a BTC is; ugyanaz az ártartomány)
+  v4.74   +423 334 $     Fő likvidálva 2025-09-25   legkisebb tőke Fő 5 % / Al1 56 %
+  v4.75   +740 926 $     Fő likvidálva 2025-09-25   legkisebb tőke Fő 5 % / Al1 52 %
+  A likvidáció MINDKÉT változatban ugyanaz: RSI-KDJ short a Fő-n (2025-09-19, 16,08-tól 4 lábbal 18,06-ig), a tükrözött
+  2025. szeptember végi mozgás (a valóságban ~−33 % egy hét alatt) a tükörben ~+50 %-os emelkedés – túl az összeomlás-próba
+  +30 %-os short-határán. Nem a v4.75 okozza. Megjegyzés: a korábbi (v4.74-es jegyzetben szereplő, „tükör 32 %”) tükör
+  szkriptje nincs a repóban, ez az új tükör vele nem azonos.
