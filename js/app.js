@@ -551,6 +551,8 @@ function renderInfoTab(key) {
 function showTab(id) {
   current = id; setPref("tab", id);
   const tab = TABS.find(t => t.id === id);
+  // grafikon nélküli fülön (adat, Papír, Robot) a Rétegek és a Rajz sáv nem látszik (Zsófi, 2026-12-05 – telefonon a fél képernyőt elfoglalta)
+  document.body.classList.toggle("nochart", tab.layout === "data"); window.dispatchEvent(new Event("resize"));
   if (!views.has(id)) views.set(id, buildView(tab));
   for (const [vid, v] of views) v.el.style.display = vid === id ? "" : "none";
   const v = views.get(id);
