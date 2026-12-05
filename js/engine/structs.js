@@ -129,6 +129,28 @@ function bullReads(Q, i, a, px, add, trend = 0) {
     if ((px - bot.p) / depth < 0.38 || px >= R0.p) continue;
     add({ name: "Forgatókönyv: csésze, a jobb oldal épül", dir: 1, state: "forgatókönyv", trigger: R0.p, target: R0.p + 0.5 * depth, target2: R0.p + depth, stop: bot.p - 0.3 * a,
       lines: [[R0.i, R0.p, bot.i, bot.p], [bot.i, bot.p, i, px], [R0.i, R0.p, i, R0.p]], key: "bal perem", note: `szélső pont ${Math.abs(bot.p).toFixed(1)}, a jobb oldal ${Math.round((px - bot.p) / depth * 100)} %-nál` }); break; }
+  // 11) Wyckoff-akkumuláció eseményekkel (Zsófi sémái, 2026-12-05): esés után SC (eladási csúcspont, a mély), AR (automatikus
+  //   rally, az utána következő csúcs = ellenállás), ST (másodlagos teszt az SC közelében) → sáv. C fázis: SPRING = söprés a támasz
+  //   alá (legfeljebb a sávmagasság 40 %-áig és 10 %-ig), majd vissza fölé; TESZT = utána magasabb alj a támasz közelében.
+  //   D fázis: SOS = zárás az AR fölött, LPS = visszahúzás. Cél: TP1 az AR (a sáv teteje), TP2 az AR + sávmagasság (kitörési táv).
+  //   Érvénytelen, ha az ár a spring-határ alá esik (ott már nem akkumuláció, hanem markdown). A tükör: disztribúció (BC, AR, ST, UTAD).
+  for (let j = Math.max(1, n - 12); j <= n - 3; j++) { const SC = Q[j]; if (SC.hi) continue;
+    const prevH = Q.slice(Math.max(0, j - 4), j).filter(q => q.hi); if (!prevH.length) continue; const top = Math.max(...prevH.map(q => q.p));
+    const AR = Q[j + 1]; if (!AR || !AR.hi) continue; const hgt = AR.p - SC.p; if (hgt < 3 * a || top - SC.p < 1.5 * hgt) continue;   // előtte esés (legalább másfél sávnyi)
+    const after = Q.slice(j + 2); if (after.length < 2) continue;
+    if (after.some(q => q.hi && q.p > AR.p + 0.25 * hgt && q.i < (after.find(x => !x.hi && x.p < SC.p - 0.1 * a) || { i: Infinity }).i)) continue;   // a sáv nem tört ki a spring előtt
+    const ST = after.find(q => !q.hi && q.p >= SC.p - 0.5 * a && q.p <= SC.p + 0.2 * hgt); if (!ST) continue;
+    const sup = Math.min(SC.p, ST.p), lim = Math.max(sup - 0.4 * hgt, sup * 0.9);
+    const sp = after.filter(q => !q.hi && q.i > ST.i && q.p < sup - 0.1 * a).reduce((m, q) => !m || q.p < m.p ? q : m, null);
+    if (sp && sp.p < lim) continue;                                                                 // túl mély: nem spring, hanem letörés
+    const test = sp ? after.find(q => !q.hi && q.i > sp.i && q.p > sp.p && q.p <= sup + 0.15 * hgt) : null;
+    const ev = [`SC ${Math.abs(SC.p).toFixed(1)}`, `AR ${Math.abs(AR.p).toFixed(1)}`, `ST ${Math.abs(ST.p).toFixed(1)}`].concat(sp ? [`spring ${Math.abs(sp.p).toFixed(1)}`] : []).concat(test ? [`teszt ${Math.abs(test.p).toFixed(1)}`] : []);
+    const base = { dir: 1, target: AR.p, target2: AR.p + hgt, lines: [[SC.i, AR.p, i, AR.p], [SC.i, sup, i, sup]], note: ev.join(" · "), wy: true };
+    if (px > AR.p) add({ ...base, name: "Wyckoff-akkumuláció – SOS (kitörés az AR fölé)", state: "kitört", trigger: AR.p, target: AR.p + hgt, target2: null, stop: AR.p - 0.5 * hgt, key: "AR (ellenállás)" });
+    else if (sp && px > sup) add({ ...base, name: test ? "Wyckoff-akkumuláció – spring + teszt megvolt" : "Wyckoff-akkumuláció – spring megvolt", state: "kitört", trigger: sup, stop: sp.p - 0.3 * a, key: "támasz (a spring után vissza fölé)", spring: true });
+    else if (px <= sup && px >= lim) add({ ...base, name: "Wyckoff-akkumuláció – spring folyamatban", state: "alakul", trigger: sup, stop: lim, key: "támasz (vissza kell zárnia fölé)" });
+    else add({ ...base, name: "Wyckoff-akkumuláció – C fázis jöhet (spring a támasz alá)", state: "forgatókönyv", trigger: sup, stop: lim, key: `támasz; a spring határa ${Math.abs(lim).toFixed(1)}` });
+    break; }
   // 6) Elliott 1–5: p0 alj, p1 csúcs, p2 alj, p3 csúcs, p4 alj, (p5 csúcs)
   for (const len of [6, 5]) { if (n < len) continue; const P = Q.slice(n - len); if (P[0].hi) continue;
     const [p0, p1, p2, p3, p4, p5] = P; const w1 = p1.p - p0.p, w3 = p3.p - p2.p;
@@ -174,7 +196,7 @@ export function readAt(B, A, piv, i, tf, scale = "", trend = 0, cache = null) {
       // irreális cél ki: egy idősík mintája legfeljebb ennyit mozdíthat (1h 20 %, 4h 40 %, 1D 80 %)
       if (Math.abs(s * h.target / px - 1) > (REACH[tf] || 0.8)) return;
       out.push({ tf, name: nm, dir: d, state: h.state, trigger: s * h.trigger, target: s * h.target, target2: h.target2 != null ? s * h.target2 : null, stop: s * h.stop, key: h.key ? mirrorKey(h.key, s) : "", note: h.note || "",
-        ex: h.ex != null ? s * h.ex : null, lines: h.lines.map(([i1, p1, i2, p2]) => [B[Math.max(0, i1)].t, s * p1, B[Math.min(B.length - 1, i2)].t, s * p2]) }); };
+        ex: h.ex != null ? s * h.ex : null, spring: !!h.spring, wy: !!h.wy, lines: h.lines.map(([i1, p1, i2, p2]) => [B[Math.max(0, i1)].t, s * p1, B[Math.min(B.length - 1, i2)].t, s * p2]) }); };
     bullReads(M, i, a, s * px, addF, trend * s);
     retestReads(PPm, Cm, i, a, s * px, addF, cache, tf + scale + s);
   }
@@ -196,7 +218,7 @@ const MN = [["Fordított fej-váll", "Fej-váll"], ["Dupla alj", "Dupla csúcs"]
   ["Inverz Ádám & Éva (söprés a csésze alja alatt)", "Inverz Ádám & Éva (söprés a fordított csésze teteje fölött)"], ["Eső ék", "Emelkedő ék"], ["Eső csatorna – kitörés felfelé", "Emelkedő csatorna – kitörés lefelé"],
   ["Eső csatorna – alsó szélről", "Emelkedő csatorna – felső szélről"], ["Emelkedő csatorna – alsó szélről", "Eső csatorna – felső szélről"], ["Emelkedő háromszög", "Eső háromszög"],
   ["Szimmetrikus háromszög – kitörés felfelé", "Szimmetrikus háromszög – kitörés lefelé"], ["Bikás zászlócska (szűkülő)", "Medvés zászlócska (szűkülő)"], ["Bikás zászló", "Medvés zászló"], ["Tripla alj", "Tripla csúcs"], ["Eső táguló ék", "Emelkedő táguló ék"], ["Táguló forma – alsó szélről", "Táguló forma – felső szélről"], ["Reakkumuláció (rugó megvolt)", "Redisztribúció (felfelé söprés megvolt)"], ["Reakkumuláció", "Redisztribúció"], ["Reakkumuláció a nagy emelkedő folyosóban", "Redisztribúció a nagy eső folyosóban"], ["Reakkumuláció (rugó megvolt) a nagy emelkedő folyosóban", "Redisztribúció (felfelé söprés megvolt) a nagy eső folyosóban"],
-  ["Elliott 5. hullám", "Elliott 5. hullám (lefelé)"], ["Forgatókönyv: fordított fej-váll, ha a bal váll alá söpör", "Forgatókönyv: fej-váll, ha a bal váll fölé söpör"], ["Forgatókönyv: csésze, a jobb oldal épül", "Forgatókönyv: fordított csésze, a jobb oldal épül"], ["Elhagyott szűkülő ék retesztje (fölülről)", "Elhagyott szűkülő ék retesztje (alulról)"], ["Elhagyott háromszög retesztje (fölülről)", "Elhagyott háromszög retesztje (alulról)"], ["Elhagyott folyosó retesztje (fölülről)", "Elhagyott folyosó retesztje (alulról)"], ["Elliott 1–5 kész → ABC-korrekció", "Elliott 1–5 lefelé kész → ABC-korrekció felfelé"]];
+  ["Elliott 5. hullám", "Elliott 5. hullám (lefelé)"], ["Wyckoff-akkumuláció – SOS (kitörés az AR fölé)", "Wyckoff-disztribúció – SOW (letörés az AR alá)"], ["Wyckoff-akkumuláció – spring + teszt megvolt", "Wyckoff-disztribúció – UTAD + teszt megvolt"], ["Wyckoff-akkumuláció – spring megvolt", "Wyckoff-disztribúció – UTAD megvolt"], ["Wyckoff-akkumuláció – spring folyamatban", "Wyckoff-disztribúció – UTAD folyamatban"], ["Wyckoff-akkumuláció – C fázis jöhet (spring a támasz alá)", "Wyckoff-disztribúció – C fázis jöhet (UTAD az ellenállás fölé)"], ["Forgatókönyv: fordított fej-váll, ha a bal váll alá söpör", "Forgatókönyv: fej-váll, ha a bal váll fölé söpör"], ["Forgatókönyv: csésze, a jobb oldal épül", "Forgatókönyv: fordított csésze, a jobb oldal épül"], ["Elhagyott szűkülő ék retesztje (fölülről)", "Elhagyott szűkülő ék retesztje (alulról)"], ["Elhagyott háromszög retesztje (fölülről)", "Elhagyott háromszög retesztje (alulról)"], ["Elhagyott folyosó retesztje (fölülről)", "Elhagyott folyosó retesztje (alulról)"], ["Elliott 1–5 kész → ABC-korrekció", "Elliott 1–5 lefelé kész → ABC-korrekció felfelé"]];
 const mirrorName = nm => { const m = MN.find(x => x[0] === nm); return m ? m[1] : nm + " (tükör)"; };
 const mirrorKey = (k, s) => s > 0 ? k : k.replace("felső", "@").replace("alsó", "felső").replace("@", "alsó").replace("alja", "teteje");
 
@@ -259,7 +281,9 @@ export function structsLayer(bars, barSec, res, keep = 8) {
 
 // a szimulációnak: lezárt órás gyertyákból (H1) 4h / 1D / 1W, előre kiszámolt pivotokkal; at(T) = a T időpontban LEZÁRT gyertyákig látható
 //  értelmezések + összesítés (előretekintés nélkül: csak a T előtt megerősített pivotok, a folyosó is ezekből)
-export function makeSz(H1) {
+// opt.wy: a Wyckoff-olvasatok (wy) a szimulátornak is – alapból NEM (v4.74-en mérve: 2 év +99k, de stressz −143k, tükör −9k);
+//  a grafikon rétege (structsLayer) mindig mutatja őket
+export function makeSz(H1, opt = {}) {
   const D = aggregate(H1, 86400), W = aggregateWeek(D), sets = [["1h", H1, 3600], ["4h", aggregate(H1, 14400), 14400], ["1D", D, 86400], ["1W", W, 604800]].map(([tf, X, sec]) => {
     const A = atrW(X); return { tf, X, sec, A, p2: zigPivots(X, A, 2), p5: zigPivots(X, A, 5), cache: new Map(), ends: X.map(b => b.t + sec * 1000) }; });
   const last = (S, T) => { let lo = 0, hi = S.ends.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (S.ends[m] <= T) { k = m; lo = m + 1; } else hi = m - 1; } return k; };
@@ -271,5 +295,6 @@ export function makeSz(H1) {
     for (const S of sets.slice(0, 3)) { const j = last(S, T); if (j < 40) continue;
       hyps.push(...readAt(S.X, S.A, S.p2, j, S.tf, "", trend, S.cache), ...readAt(S.X, S.A, S.p5, j, S.tf, "nagy", trend, S.cache)); }
     const S4 = sets[1], j4 = last(S4, T), px = H1[last(sets[0], T)]?.c;
+    if (!opt.wy) for (let q = hyps.length - 1; q >= 0; q--) if (hyps[q].wy) hyps.splice(q, 1);
     return { hyps, sum: px != null ? combine(hyps, px, j4 >= 0 ? S4.A[j4] : 1) : null, trend }; } };
 }

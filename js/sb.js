@@ -450,7 +450,7 @@ export function* simulateSBGen(bars, cfg) {
   //  nyilvántartjuk (szTg); ha az ár elérte a célt (a rúd / az ék szélessége lefutott), az a zóna 3 napig „kimerülési zóna” a
   //  mozgással SZEMBENI köröknek – ott a méret nagyobb lehet (openRk / SB-rács, V.szSizeA/B)
   const szTg = [];
-  function szStep(i, b) { const T = b.t + 300000; if (T % 14400000 !== 0) return; if (!SZS) SZS = makeSz(fltPrep().H); szNow = SZS.at(T);
+  function szStep(i, b) { const T = b.t + 300000; if (T % 14400000 !== 0) return; if (!SZS) SZS = makeSz(fltPrep().H, { wy: V.szWy || V.szSpring }); szNow = SZS.at(T);
     if (V.szSize) { const H4 = cfg.bars4h || [], x = H4.find(q => q.t + 14400000 === T) || null;
       for (const h of szNow.hyps) if (h.state === "kitört" && h.tf !== "1h" && !szTg.some(g => g.dir === h.dir && Math.abs(g.p / h.target - 1) < 0.01)) szTg.push({ dir: h.dir, p: h.target, t: T, hit: null, name: h.tf + " " + h.name });
       for (const g of szTg) if (!g.hit && x && (g.dir > 0 ? x.h >= g.p : x.l <= g.p)) g.hit = T;
@@ -459,7 +459,12 @@ export function* simulateSBGen(bars, cfg) {
     for (const h of szNow.hyps) { const w = { "4h": 2, "1D": 3 }[h.tf] || 1, edge = h.state === "a vonalon";
       if (!(h.state === "kitört" && w >= 2) && !(edge && V.szEdge && w >= 2)) continue;
       const key = h.tf + h.name + Math.round(h.trigger * 10); if (szSeen.has(key)) continue; szSeen.add(key);
-      if (Math.abs(b.c / h.trigger - 1) > 0.015 || (sm && sm.dir === -h.dir) || h.dir * (h.target - b.c) <= 0) continue;
+      // V.szWy: a Wyckoff-olvasatok a kereskedésbe is (alapból ki – lásd makeSz); V.szSpring (Zsófi, 2026-12-05 – Wyckoff): a spring (UTAD) utáni visszazárás saját belépő – az összesítés egyetértése nélkül is,
+      //  V.szSpringX mérettel; a cél az AR (a sáv teteje), a maradék a kitörési távig (AR + sávmagasság)
+      const spr = V.szSpring && h.spring;
+      if (Math.abs(b.c / h.trigger - 1) > 0.015 || (!spr && sm && sm.dir === -h.dir) || h.dir * (h.target - b.c) <= 0) continue;
+      if (spr) { const r = openRk(h.dir, b, b.c, null, V.szSpringX ?? 1, `Wyckoff ${h.dir > 0 ? "spring long" : "UTAD short"}`, `${h.tf} ${h.name} – ${h.note} → cél ${f3(h.target)} / ${f3(h.target2)}`, atr[i], TAKER_, curLines);
+        if (r) { setTp(r, h.target, "Wyckoff: az AR (a sáv teteje)", b); r.tpB2 = h.target2; } break; }
       // V.szOnly: "trend" = csak a nagy (heti/napi folyosó) irányába, "agree" = csak ha az összesítés is erre mutat, 1 = csak long
       if (V.szOnly === "trend" && szNow.trend !== h.dir) continue; if (V.szOnly === "agree" && !(sm && sm.dir === h.dir)) continue; if ((V.szOnly === 1 || V.szLong) && h.dir < 0) continue;
       // V.szConf (Zsófi: „a volumatic OB és a prémium/diszkont sokszor egybeesik a forma hatótávjával”): egybeesések – (1) longnál az
@@ -1416,6 +1421,12 @@ export function* simulateSBGen(bars, cfg) {
       const ok = out.filter(g => { if (g.n < NN) return false; const dd = dir * (px - g.p) / px; if (dd < 0.02 || dd > 0.08) return false;
         for (let z = g.last + 1; z <= k; z++) if (dir > 0 ? H[z].l < g.p - 0.05 * a : H[z].h > g.p + 0.05 * a) return false; return true; }).sort((x, y) => y.n - x.n || dir * (y.p - x.p));
       const g = ok[0]; if (!g) continue; const e = g.p * (1 + dir * (V.liqLimOff ?? 0.002));
+      // V.liqLimGate: csak bikás (shortnál medvés) nagyobb képben – a szerkezet-összesítés egyetért, vagy reakkumuláció (redisztribúció)
+      //  van az értelmezések között; V.liqLimTf: kiegészítésként az idősíkok (1h / 4h / 1D) közül legalább kettőn az ár az EMA20 fölött (alatt)
+      if (V.liqLimGate) { const sm = szNow && szNow.sum, rk = szNow && szNow.hyps.some(h => h.dir === dir && /Reakkumuláció|Redisztribúció/.test(h.name)); if (!((sm && sm.dir === dir) || rk)) continue; }
+      if (V.liqLimTf) { const em = (arr, n) => { let e2 = null; const a2 = 2 / (n + 1); for (const x of arr) e2 = e2 == null ? x.c : e2 + a2 * (x.c - e2); return e2; };
+        const H4 = (cfg.bars4h || []).filter(x => x.t + 14400000 <= T), D1 = []; for (const x of H4) { const kk = x.t - x.t % 86400000; if (!D1.length || D1[D1.length - 1].t !== kk) D1.push({ t: kk, c: x.c }); else D1[D1.length - 1].c = x.c; }
+        const green = [H.slice(Math.max(0, k - 200), k), H4.slice(-200), D1.slice(-200)].filter(a2 => a2.length > 20 && dir * (px - em(a2, 20)) > 0).length; if (green < 2) continue; }
       const r = openRk(dir, b, e, null, V.liqLimX ?? 0.5, dir > 0 ? "Likviditás-limit long" : "Likviditás-limit short", `előre kitett limit ${f3(e)} – ${g.n}× ${dir > 0 ? "egyenlő alj" : "egyenlő csúcs"} ${f3(g.p)} fölött`, atr[i], "LIMIT", curLines);
       if (r) setTp(r, e * (1 + dir * (V.liqLimTp ?? 0.03)), `likviditás-limit: +${Math.round((V.liqLimTp ?? 0.03) * 100)} %`, b); } }
   // kísérlet (V.mag; Zsófi, 2026-12-03 – „a reversal kereskedések oda vissza szoktak menni”): a reverse kör célja az első „mágnes”

@@ -23,3 +23,9 @@ Zsófi kérése (2026-12-04): ugyanazt a szerkezetet egyszerre több mintaként 
 
 ## Teszt
 `node /tmp/st.mjs <ISO-dátum>` mintájára: az adatfájl 1h/4h/1D gyertyáin egy adott pillanat értelmezései.
+
+## Wyckoff (2026-12-05)
+- Olvasó: akkumuláció SC → AR → ST → spring → teszt → SOS (tükörben disztribúció: BC, AR, ST, UTAD, SOW). Cél: TP1 az AR, TP2 AR + sávmagasság.
+- A grafikon Szerkezetek rétege mutatja. A szimulátor alapból NEM használja (`szWy`, `szSpring` kapcsolók, alapból ki).
+- Mérés (v4.74 alapon, nyitottakkal): kereskedésbe véve 2 év +99k, de stressz −143k, tükör −9k, 18 hó −2k → vegyes, nem élesítve.
+  Önálló spring-belépő: 2 év −2k, 18 hó −9k, tükör −57k, mélypont 28 % → elvetve.
