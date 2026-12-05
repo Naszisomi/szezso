@@ -18,7 +18,7 @@ const S = [
   ['B2: az UT után, re-akkumuláció', { DATA: 'data/stressz/fk-b2.json', BTCF: 'data/stressz/fk-b2-btc.json', KIND: 'elo', LIVE: String(T('2028-01-02')) }],
 ];
 const name = process.argv[2] || 'x', out = [];
-const run = ([label, env]) => new Promise(res => { let o = ''; const p = spawn('node', ['--max-old-space-size=3000', 'teszt/sim18.mjs'], { env: { ...process.env, ...env } });
+const run = ([label, env]) => new Promise(res => { let o = ''; const dump = process.env.CSOMAG_DUMP ? { DUMP: `${process.env.CSOMAG_DUMP}/${label.replace(/[^A-Za-z0-9]+/g, '_')}.json` } : {}; const p = spawn('node', ['--max-old-space-size=3000', 'teszt/sim18.mjs'], { env: { ...process.env, ...env, ...dump } });
   p.stdout.on('data', d => o += d); p.stderr.on('data', d => o += d);
   p.on('close', () => { const g = re => (o.match(re) || [])[1];
     const r = { label, net: +g(/^nettó (-?\d+)/m), liqs: JSON.parse(g(/^likvidációk (.*)$/m) || '[]').length, floors: JSON.parse(g(/^vészfék (.*)$/m) || '[]'),
