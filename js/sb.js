@@ -51,7 +51,7 @@ const OPENS = [["TWO", 18 * 60, true], ["TDO", 0], ["TAO", 20 * 60 + 30], ["TLO"
 //  felület darabolva tudja futtatni (simulateSB = egyben, a régi módon)
 export function simulateSB(bars, cfg) { const g = simulateSBGen(bars, cfg); let r = g.next(); while (!r.done) r = g.next(); return r.value; }
 export function* simulateSBGen(bars, cfg) {
-  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["rkKX", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace", "sigVbDir", "ts", "lsw", "lswN", "sbL4u", "cupX", "cmeOne", "sz", "szOnly", "szX", "szExt", "szConf"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
+  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["rkKX", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace", "sigVbDir", "ts", "lsw", "lswN", "sbL4u", "cupX", "cmeOne", "sz", "szOnly", "szX", "szExt", "szConf", "szSize", "htf"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
   // kísérlet (V.dcaPct, pl. 0.05): a DCA-lábak távolsága az előző láb árának %-a a fix 3 $ / 4 $ helyett (árszinthez igazodik)
   const DP = V.dcaPct ?? cfg.dcaPct;   // v4.53: alapból 6 % (Zsófi jóváhagyásával, 2026-12-02)
   const stepD = (prev, usd) => DP ? prev * DP : usd;
@@ -1110,6 +1110,7 @@ export function* simulateSBGen(bars, cfg) {
     if ((V.sigRs || V.sigVb) && S4) sigStep(i, b);
     if (V.ts && S4) tsStep(i, b);
     if (V.lsw && S4) lswStep(i, b);
+    if (V.liqLim && S4) liqLimStep(i, b);
     if ((V.sz || V.szTp) && S4) szStep(i, b);
     if (V.cupGap && S4 && (V.cupAE || V.cupBO)) cgScenStep(i, b);
     if (V.d1Tgt && IDO && S4) d1Step(i, b);
@@ -1397,8 +1398,26 @@ export function* simulateSBGen(bars, cfg) {
       wkey: "rx" + b.t + dir + window, fvg: null, target: null, L: null, atr: atrv, fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true, why };
     const x0 = rkTp(dir, e, lines || [], T); setTp(t, x0.p, x0.why, b);
     trades.push(htfAdj(t, b)); logs.push({ key: t.wkey, idx: -2, t: b.t, fvg: null, placed: {}, miss: {}, log: [`${window} ${side(dir)} → ${sub} (${why}), belépő ${f3(e)}, TP ${f3(t.tp.p)}`] });
+    if (fee === "LIMIT") { t.limExp = b.t + (V.liqLimH ?? 4) * 3600000; t.liqLim = true; return t; }   // előre kitett limit: a láb-kitöltő tölti, ha az ár odaér
     fill(t, 0, b, fee ?? TAKER_); return t;
   }
+  // kísérlet (V.liqLim, Zsófi, 2026-12-05 – az éjszakai kanóc, amit gyertyazáráskor egyetlen jel sem látott): óránként egy előre
+  //  kitett vételi (és tükörben eladási) limit az ár alatti legerősebb likviditási zsebhez (egyenlő aljak, ≥ V.liqLimN pivot, még ki
+  //  nem söpörve, 2–8 %-ra az ártól), V.liqLimOff-fal a zseb fölé (a söprés gyakran előtte megáll); TP V.liqLimTp (3 %), utána a
+  //  szokásos DCA-létra. A régi, ki nem töltött limitet minden órában lecseréli.
+  function liqLimStep(i, b) { const T = b.t + 300000; if (T % 3600000 !== 0 || halted || V.noSB || sbDead) return; const F = fltPrep(), k = F.idx.get(T); if (k == null || k < 650) return; const H = F.H;
+    if (!LSW) lswStep(i, b);   // a zseb-előkészítés (LSW) egyszeri
+    if (!LSW) return; const a = LSW.a[k - 1], NN = V.liqLimN ?? 2, px = b.c;
+    for (const dir of (V.liqLim === "long" ? [1] : [1, -1])) {
+      for (const t of trades) if (t.liqLim && t.dir === dir && t.state === "vár") { t.state = "lejárt"; t.closeT = b.t; }
+      const idx = dir > 0 ? LSW.lo : LSW.hi, out = [];
+      for (const q of idx) { if (q < k - 600 || q > k - 6) continue; const p = dir > 0 ? H[q].l : H[q].h, g = out.find(o => Math.abs(o.p - p) <= 0.15 * a);
+        if (g) { g.n++; g.p = dir > 0 ? Math.min(g.p, p) : Math.max(g.p, p); g.last = q; } else out.push({ p, n: 1, last: q }); }
+      const ok = out.filter(g => { if (g.n < NN) return false; const dd = dir * (px - g.p) / px; if (dd < 0.02 || dd > 0.08) return false;
+        for (let z = g.last + 1; z <= k; z++) if (dir > 0 ? H[z].l < g.p - 0.05 * a : H[z].h > g.p + 0.05 * a) return false; return true; }).sort((x, y) => y.n - x.n || dir * (y.p - x.p));
+      const g = ok[0]; if (!g) continue; const e = g.p * (1 + dir * (V.liqLimOff ?? 0.002));
+      const r = openRk(dir, b, e, null, V.liqLimX ?? 0.5, dir > 0 ? "Likviditás-limit long" : "Likviditás-limit short", `előre kitett limit ${f3(e)} – ${g.n}× ${dir > 0 ? "egyenlő alj" : "egyenlő csúcs"} ${f3(g.p)} fölött`, atr[i], "LIMIT", curLines);
+      if (r) setTp(r, e * (1 + dir * (V.liqLimTp ?? 0.03)), `likviditás-limit: +${Math.round((V.liqLimTp ?? 0.03) * 100)} %`, b); } }
   // kísérlet (V.mag; Zsófi, 2026-12-03 – „a reversal kereskedések oda vissza szoktak menni”): a reverse kör célja az első „mágnes”
   // a nyitás irányában, legalább 0,5 %-ra: V.mag tartalmazza, mely forrásokat nézzük – "R" nyitott 1h rések (≥ 0,2 ATR, a Rések réteg
   // szerint), "K" kerek (lélektani) árak (V.magStep, alapból 5 $), "F" az utolsó 5 nap 4h swingjének fib szintjei (0,382–0,786),
