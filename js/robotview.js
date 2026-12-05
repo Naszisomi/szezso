@@ -23,6 +23,12 @@ function draw(el) {
     o.push(`<p><b style="color:${ok ? "#089981" : "#F23645"}">● ${ok ? "él" : "nincs friss ciklus"}</b> · mód: <b>${esc(s.mode === "dry" ? "száraz futás" : s.mode === "demo" ? "DEMÓ" : "ÉLES")}</b> · szabályok v${Number(s.rules).toFixed(2)}
       · utolsó ciklus: ${tm(s.last)} (${age ?? "–"} mp) · utolsó gyertya: ${tm(s.lastBar)} · ár: ${fmt(s.price)} · hibák: ${s.errors}
       ${s.paused ? ' · <b style="color:#e65100">SZÜNET</b>' : ""}${s.halt ? ' · <b style="color:#b71c1c">VÉSZLEÁLLÍTVA</b>' : ""}</p>`);
+    const u = s.update;   // frissítés (2026-12-05): a robot jelzi, ha a GitHubon újabb verzió van
+    if (u && u.version) o.push(`<p class="muted">verzió: ${esc(u.version)}${u.checked ? ` · utolsó ellenőrzés: ${tm(u.checked)}` : ""}</p>`);
+    if (u && u.available) o.push(`<div style="background:#fff8e1;border:1px solid #ffcc80;border-radius:6px;padding:6px 8px;margin:6px 0">🔄 <b>Új verzió elérhető</b> (${u.commits.length} változás)`
+      + (u.auto && u.watched ? " – a robot a következő ciklus után magától telepíti." : ` <button data-r="update">Frissítés (PIN)</button>${u.watched ? "" : " <span class=\"muted\">(a figyelő nélkül csak kézi újraindítással)</span>"}`)
+      + `<br><span class="muted" style="font-size:12px">${u.commits.map(esc).join("<br>")}</span></div>`);
+    if (u && u.skipped) o.push(`<p style="color:#b71c1c">A legújabb verzió nem indult el, a robot visszaállt az előzőre, és azt futtatja – javítás kell.</p>`);
     o.push(`<p><button data-r="stop" style="background:#b71c1c;color:#fff">Vészleállító</button> <button data-r="pause">Szünet</button> <button data-r="resume">Folytatás (PIN)</button> <button data-r="closeall">Mindent lezár (PIN)</button></p>`);
     o.push(`<div style="overflow-x:auto"><table><tr><th>Számla</th><th>Tőke</th><th>Csúcs</th><th>Kívánt long / short</th><th>Valós long / short</th><th>Megbízás / stop</th></tr>`);
     for (const [a, x] of Object.entries(s.accounts || {})) o.push(`<tr><td>${esc(a)}</td><td>${fmt(x.eq)}</td><td>${fmt(x.peak)}${x.eq && x.peak ? ` (${Math.round(x.eq / x.peak * 100)} %)` : ""}</td><td>${fmt(x.want?.long)} / ${fmt(x.want?.short)}</td><td>${fmt(x.have?.long)} / ${fmt(x.have?.short)}</td><td>${x.orders ?? "–"} / ${x.algos ?? "–"}${x.note ? " · " + esc(x.note) : ""}</td></tr>`);
@@ -39,6 +45,7 @@ function draw(el) {
   el.querySelectorAll("[data-r]").forEach(b => b.onclick = () => { const k = b.dataset.r;
     if (k === "stop") { if (confirm("Vészleállító: minden függő megbízás törlése, új nem nyílik (a pozíciók maradnak). Mehet?")) post(el, "/stop"); }
     else if (k === "pause") post(el, "/pause");
+    else if (k === "update") { if (!confirm("Az új verzió telepítése: a robot a mostani ciklus után újraindul (kb. 1 perc). Mehet?")) return; const pin = prompt("PIN a frissítéshez:"); if (pin) post(el, "/update", { pin }); }
     else if (k === "resume") { const pin = prompt("PIN a folytatáshoz:"); if (pin) post(el, "/resume", { pin }); }
     else if (k === "closeall") { if (!confirm("MINDEN pozíció piaci zárása és a robot leállítása. Biztos?")) return; if (!confirm("Tényleg? Ez nem vonható vissza.")) return; const pin = prompt("PIN:"); if (pin) post(el, "/closeall", { pin }); } });
 }

@@ -25,7 +25,7 @@ const PUBLIC = { "/": [path.join(HERE, "panel.html"), "text/html; charset=utf-8"
   "/icon-192.png": [path.join(ICONS, "icon-192.png"), "image/png"], "/icon-512.png": [path.join(ICONS, "icon-512.png"), "image/png"] };
 const CFG_F = path.join(DATA_DIR, "config.json"), STATE_F = path.join(DATA_DIR, "state.json"), LOG_F = path.join(DATA_DIR, "log.jsonl");
 const DEF = { mode: "dry", instId: "HYPE-USD_UM_XPERP-310523", start: Date.now(), accounts: { "Fő": 51000, "Al1": 51000 }, lever: 10,
-  warnPct: 0.70, pausePct: 0.50, staleMs: 120000, port: 8787, deadman: 120, marginCcy: ["USDC", "USD"], locked: false, token: null };
+  warnPct: 0.70, pausePct: 0.50, staleMs: 120000, port: 8787, deadman: 120, marginCcy: ["USDC", "USD"], autoUpdate: "demo", locked: false, token: null };
 const cfg = { ...DEF, ...(() => { try { return JSON.parse(fs.readFileSync(CFG_F, "utf8")); } catch { return {}; } })() };
 fs.mkdirSync(DATA_DIR, { recursive: true });
 // hozzáférési kód a távoli nézéshez (Zsófi tabletje → Soma gépe, Tailscale-en): nélküle az állapot sem látszik
@@ -143,7 +143,7 @@ async function cycle() {
     status.last = Date.now(); status.paused = S.paused; status.halt = S.halt; status.ms = Date.now() - t0;
     log("ciklus", `kész ${((Date.now() - t0) / 1000).toFixed(1)} mp alatt, ár ${price}, utolsó gyertya ${new Date(lastBar).toLocaleTimeString("hu-HU")}`);
   } catch (e) { status.errors++; log("hiba", e.stack || e.message); }
-  finally { running = false; pushDrive(); }
+  finally { running = false; if (updWant && WATCHED) doUpdate(); else pushDrive(); }
 }
 
 // állapot a Robot fülnek (csak a tableten belül: 127.0.0.1)
@@ -164,6 +164,10 @@ http.createServer((req, res) => {
     if (req.url === "/stop") { S.halt = true; saveState(); log("vészleállító", "a Robot fülről – minden függő megbízás törlése, új nem nyílik"); cycle(); return r(200, "Vészleállító bekapcsolva."); }
     if (req.url === "/pause") { S.paused = true; S.pausedAt = Date.now(); saveState(); status.paused = true; log("szünet", "a Robot fülről"); pushDrive(); return r(200, "Szünet."); }
     if (!okPin) return r(403, "Hibás PIN.");
+    if (req.url === "/update") {
+      if (!WATCHED) return r(409, "A robot nem a figyelővel fut – zárd be az ablakát, és indítsd a start-robot.cmd-vel.");
+      if (!status.update.available) return r(200, "Nincs új verzió.");
+      requestUpdate("a Robot oldalról (PIN)"); return r(200, "Frissítés: a robot a mostani ciklus után újraindul az új verzióval (kb. 1 perc)."); }
     if (req.url === "/resume") { S.paused = false; S.halt = false; S.warned = {}; try { fs.unlinkSync(path.join(DATA_DIR, "STOP")); } catch {} saveState(); log("folytatás", "a Robot fülről (PIN)"); cycle(); return r(200, "Folytatás."); }
     if (req.url === "/closeall") { S.halt = true; saveState(); log("mindent lezár", "a Robot fülről (PIN, dupla megerősítés)");
       for (const [sub, o] of Object.entries(ex)) { try { const a = await readActual(o, TRADE_ID); const acts = a.orders.filter(x => (x.clOrdId || "").startsWith("sz")).map(x => ({ type: "cancel", clOrdId: x.clOrdId, why: "mindent lezár" }))
@@ -188,6 +192,31 @@ async function heartbeat() {
   }
 }
 if (cfg.mode !== "dry") { log("indulás", `életjel: ${DEADMAN} mp-es visszaszámlálás, 30 mp-enként frissítve`); await heartbeat(); setInterval(heartbeat, 30000); }
+
+// frissítés (2026-12-05): 15 percenként megnézi a GitHubot (git fetch). Ha van új verzió: száraz futásban és demóban
+//  (autoUpdate: "demo", az alap) a következő ciklus UTÁN kilép 75-ös kóddal, és a figyelő (run.mjs, start-robot.cmd) letölti,
+//  ellenőrzi és újraindítja a PIN-nel; élesben csak jelzi, és a Robot oldalon „Frissítés (PIN)” gombbal lehet telepíteni.
+//  autoUpdate: "always" = élesben is magától, "off" = soha magától (csak gombbal). Figyelő nélkül csak jelez.
+const ROOT_DIR = path.resolve(HERE, ".."), WATCHED = process.env.SZEZSO_WATCHER === "1", SKIP = process.env.SZEZSO_SKIP || "";
+const AUTO = cfg.autoUpdate === "always" || ((cfg.autoUpdate ?? "demo") === "demo" && cfg.mode !== "live");
+const git = (...a) => new Promise(res => execFile("git", ["-C", ROOT_DIR, ...a], { timeout: 60000, windowsHide: true }, (e, out) => res(e ? null : String(out).trim())));
+let updWant = false;
+status.update = { available: false, auto: AUTO, watched: WATCHED, commits: [], checked: null, version: null };
+async function checkUpdate() {
+  const br = await git("rev-parse", "--abbrev-ref", "HEAD"); status.update.version = await git("rev-parse", "--short", "HEAD");
+  if (!br || br === "HEAD" || (await git("fetch", "-q", "origin", br)) === null) { status.update.checked = Date.now(); return; }
+  const tip = await git("rev-parse", "--short", `origin/${br}`), l = await git("log", "--format=%h %s", `HEAD..origin/${br}`);
+  const was = status.update.available, list = l ? l.split("\n").slice(0, 10) : [];
+  status.update.checked = Date.now(); status.update.skipped = !!(SKIP && tip && SKIP.startsWith(tip));
+  status.update.commits = list; status.update.available = list.length > 0 && !status.update.skipped;
+  if (status.update.available && !was) log("frissítés", `új verzió elérhető (${list.length} változás): ${list[0]}` + (AUTO && WATCHED ? " – a következő ciklus után telepítem"
+    : AUTO ? " – a magától frissítéshez a start-robot.cmd (figyelő) kell" : " – telepítés: Robot oldal → „Frissítés (PIN)”"));
+  if (status.update.available && AUTO && WATCHED) requestUpdate("automatikus");
+}
+function requestUpdate(why) { updWant = why; if (!running) setTimeout(doUpdate, 500); }
+function doUpdate() { if (!updWant || !WATCHED) return; log("frissítés", `újraindulás az új verzióval (${updWant})`); updWant = false; pushDrive().finally(() => process.exit(75)); }
+const UPD_MS = +process.env.SZEZSO_UPDATE_MS || 15 * 60000;   // (a környezeti változó csak tesztekhez)
+setTimeout(checkUpdate, Math.min(60000, UPD_MS)); setInterval(checkUpdate, UPD_MS);
 
 // ütemezés: minden 5 perces gyertyazárás után 20 mp-cel
 const next = () => { const now = Date.now(), t = Math.ceil((now - 20000) / 300000) * 300000 + 20000; setTimeout(async () => { await cycle(); next(); }, Math.max(1000, t - now)); };

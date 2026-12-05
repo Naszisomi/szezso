@@ -491,7 +491,7 @@ function robotBar() {
   const age = Math.round((Date.now() - d.t) / 60000), fresh = age <= 10;
   const mode = d.mode === "dry" ? "száraz futás (semmit nem küld)" : d.mode === "demo" ? "DEMÓ (játékpénz)" : "ÉLES";
   h += `<br><b style="color:${fresh ? "#089981" : "#F23645"}">● ${fresh ? "friss" : "nem frissül"}</b> · utolsó állapot: ${t(d.t)} (${age} perce)${fresh ? "" : " – Soma gépe ki van kapcsolva, vagy a robot áll"}
-    · mód: <b>${esc(mode)}</b> · ár: ${n(d.price)}${d.paused ? ' · <b style="color:#e65100">SZÜNET</b>' : ""}${d.halt ? ' · <b style="color:#b71c1c">VÉSZLEÁLLÍTVA</b>' : ""}${d.errors ? ` · hibák: ${d.errors}` : ""}`;
+    · mód: <b>${esc(mode)}</b> · ár: ${n(d.price)}${d.paused ? ' · <b style="color:#e65100">SZÜNET</b>' : ""}${d.halt ? ' · <b style="color:#b71c1c">VÉSZLEÁLLÍTVA</b>' : ""}${d.errors ? ` · hibák: ${d.errors}` : ""}${d.update && d.update.available ? ` · 🔄 új verzió elérhető${d.update.auto ? " (magától települ)" : " (Robot oldal → Frissítés)"}` : ""}`;
   const accs = Object.entries(d.accounts || {});
   if (accs.length) h += `<div style="overflow-x:auto"><table><tr><th>Számla</th><th>Beállított tőke</th><th>Tőke most</th><th>Csúcs</th><th>Kívánt long / short</th><th>Valós long / short</th><th>Megbízás / stop</th></tr>` +
     accs.map(([a, x]) => `<tr><td>${esc(a)}</td><td>${n(d.capital && d.capital[a])}</td><td>${n(x.eq)}</td><td>${n(x.peak)}${x.eq && x.peak ? ` (${Math.round(x.eq / x.peak * 100)} %)` : ""}</td><td>${n(x.want && x.want.long)} / ${n(x.want && x.want.short)}</td><td>${n(x.have && x.have.long)} / ${n(x.have && x.have.short)}</td><td>${x.orders ?? "–"} / ${x.algos ?? "–"}${x.note ? " · " + esc(x.note) : ""}</td></tr>`).join("") + `</table></div>`;
