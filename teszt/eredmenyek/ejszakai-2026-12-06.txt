@@ -1,0 +1,18 @@
+Éjszakai mérés (2026-12-06), javított kód (a független ellenőrző mind a tíz piacon eltérés nélkül), 2 × 51 000 $
+nettó ezer $; likv = likvidációk; min = a legmélyebb számla
+vált.  likv min%      18hó       2év     mélyz     tükör         A         B        B2       SOW      B-UT     B2-UT
+F0       10    1      581k     2952k     2861k      765k      -99k     -100k     -100k     -100k      -46k        5k
+F9        0   15      116k      336k      321k      180k       45k       34k       21k        5k        4k        4k
+F12       0    6      119k      297k      282k      173k       48k       35k       27k       13k       10k        4k
+(K1/K2/K5/K6/K7/K10/K11: a két utolsó javítás előtti kóddal)
+vált.  likv min%      18hó       2év     mélyz     tükör         A         B        B2       SOW      B-UT     B2-UT
+K1       10    1      403k     1228k     1323k      418k      -99k     -101k     -101k     -100k      -47k       12k
+K2       10    1      290k      723k      728k      275k     -100k     -101k     -101k     -100k      -47k       13k
+K5       10    1      302k      669k      681k      204k     -100k     -101k     -101k     -100k      -46k       16k
+K6        2    2      126k      387k      370k      234k       39k       24k       17k     -101k        0k        4k
+K7        2    2      131k      352k      337k      224k       27k       19k       15k     -101k        1k        7k
+K10       0   23       91k      248k      238k      136k       37k       26k       22k        3k        1k        4k
+K11       0   12      119k      296k      282k      163k       27k       21k       15k        3k        3k        7k
+F0 = v4.75 (javítva); F9 = crashDn 0.75 + crashUp 1.0 + noShortZ 0.3; F12 = F9 + trimStr 0.2 + trimNoRe
+K1 = tisztítás (blockT London long, Volumatic 1D long) + trimStr 0.2 + trimNoRe + zoneN 2; K2 = K1 + vote 0.2; K5 = K2 + mom; K6 = crash 0.75/1.0; K7 = K6 + mom; K10 = crash 0.8/1.5 + noShortZ; K11 = K9 + mom
+5 számlás v5 (körkörös DCA, stink bid; K3, K4, K8): rontott és likvidált; egy likvidált számla ismételt likvidálása hibát mutat → javítandó, mielőtt újra mérhető
