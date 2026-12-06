@@ -1,0 +1,98 @@
+1: nem – Eleve előtte egy bikás zászlóból lépett ki, azért ment fel, itt nem okos longolni, a volumen is apad, csésze jobb oldala is leht
+2: igen – Dca long, kiszedi alulról a likviditást, aztán felpattan
+3: igen – Lassan megvan az alja, dca long
+4: nem – Ez egy bearflagnek néz ki
+5: talán – Egy tágabb dcaval kijön, mert ez az alja lehet egy csészének
+6: igen – Nem tesztelte az ár az fvgt
+7: nem – Max a leszúrásig megy, de ez inkább dca long
+8: nem – Az ár most teszteli vissza az obt, fvgt, inkább dca long, de szerintem várni kellene
+9: igen – Ez aztán biztosan short, bart, minimum az utolsó 4h obig lemegy
+10: igen – Csésze, a fület csinálják, vagy head and shoulders váll, a nyakvonalat teszteli vissza
+11: igen – Dca long lesz, épp az fvgt teszteli az ár
+12: talán – 4h long, a 15m esés, long dca
+13: nem – Erós gyertya fel, meg kellene várni, hogy meddig megy
+14: igen – Ez mindenképpen short 4h order blockig minimum
+15: igen – Eső ék, a távjáig long
+16: talán – Ez még eshet a zöld kanóc aljáig
+18: igen – Dca, a 4h mindjárt likviditást söpör, a 15m egy mini bearflag, de nem nagy táv, próbálják megfordítani a trendet
+19: igen – Ez mintha már lett volna
+20: nem – Ez is volt szerintem, itt fordul a trend, gömbölyű az alja
+21: nem – 4h erős esés, kivár
+22: nem – 15m csésze, a kinyúló zöld kanóc volt a tpje a longnak alulról
+23: igen – Dca short, vol fogy, order block reteszt
+24: igen – Bearflag, lenyúló kanóc
+25: talán – 4h order block reteszt, gapet zárhat, aztán short, 15m order block reteszt
+26: igen – Eddigi emelkedés korrekciója fibbel
+27: igen – Semmit nemntesztelt vissza az ár, magasan vannak
+28: igen – 4h lehet harmadik gyertya, ha short, akkor az előző gyertya tetejéig
+29: nem – Ez még esikmegy adagotnelvileg 4hn
+30: talán – Jobb lett volna a trendvonal átlépésekor
+31: talán – 15m közeledik az aljához, de 4hn alacsonyabbra mehet, bearflag
+32: nem – Ez akkumuláció lehet
+33: igen – De csakmaz order blockig
+34: nem – 4h eve and adam
+35: igen – 4h short, még kicsit mehet fel, de aztán fvg, ob reteszt
+36: igen – Ha az ob megtartja
+37: igen – 3 gyertya megvan, poz sl élhet
+38: igen – 15m ék, 4h lefelé csatornából fel
+39: igen – 4h long, még egyet rugózhat le, de szépen visszatolták
+40: igen – Dca 15m obig visszacsekkolhat, de a 4h kilőheti fel
+41: nem – Bearflag
+42: nem – Túl nagyotbesett az ár eddig
+43: igen – Ez is volt már
+44: nem – Bár a 4h erős gyertya le, az eggyel azalatti ob megfoghatja
+45: nem – Ob megfoghatja, eleget ment le
+46: nem – Hulló kés
+47: talán – 4h lehet bearish, az aljat is kisöpörheti, dcaban igen
+48: talán – 4h csésze pici füllel
+49: talán – 15m trendvonaltörés, nem rugózik vissza az ár 4hn, kivár
+50: igen – Dca, gapet zarhat 4hn
+51: talán – Trendvonalátlépés 15m, 4h mindjárt ob, fellökheti
+52: nem – 4h emelkedés reteszt
+53: igen – Dca, alsó likvidet kisöpörte
+54: igen – Gaper zár, 4h reakkumuláció tpn van, még egyet mehet fel, de korrigálni fog
+55: talán – 4h potenciális hamadik gyertya le
+56: igen – A cél kicsit alacsonyan van, bár a 4h bal oldalá tetejeig shortolni lehet
+57: nem – Megvárni a trendvonalas kitörést
+58: igen – Ezbegyértelmű, gapzár
+59: talán – Túl erős 4h gyertya le, átlépte a trendvonalat, azt majd visszateszteli
+60: igen – De dca
+61: nem – Erős 4h gyertya le, ha tart az fvg, akkor long
+62: talán – Dca, 15 m short, de 4h long, csak a forma közepét visszateszteli
+63: talán – Dca, lemeget az obig (ob az order block)
+64: nem – Alul kellett volna trendvonal elhagyásnál beszállni
+65: igen – Dca, kanócot kiszedi, aztán megy fel
+66: nem
+67: nem – 4h kitörés lehet
+68: talán – Megy még fel
+69: igen
+70: talán – Dca lehet cupféleképpen, de visszatesztelheti az obt
+71: igen – Dca, még nem fejeződött be a 4hnesés
+72: talán – 15m likvidet kiszedi, 4hn még visszacsekkolhat
+73: igen – Nagycemelkedés, lejjebb likvid 4h
+74: talán – Dca, 4h még esésben
+75: igen – Bearflag lehet
+76: talán – Zöld kanóc likvid
+77: talán – Ez lehetb4hnreakkumuláció, bezárhatja a gapet fent
+78: igen – 15m ob teteje reteszt
+79: nem – Mégbesik, de már lassan a likvidnél van
+80: talán – 4h inkább bull, 15m visszacsekkolhat azbaddigi ellenállásig
+81: nem – 4hn aljképzés
+82: talán – Long vissza bearflag alsó trendvonaláig
+83: talán – Dca 4h miatt, de 15m likvid kanóca csábító
+84: talán – Dca 4h folyamatossági gyémánt is lehet
+85: igen – Mar nem sokat esik
+86: igen – 15men lesz korrekció, de a 4h kitör majd fel
+88: nem – Sokatvesett 4h, csaknreteszt is lehet
+89: talán – 4h hulló kés, de lesz alsó trendvonal reteszt
+90: igen – 4h visszarúgózott
+91: igen – Magasság, lesz reteszt
+92: talán – Ez lehet bullflag 4hn
+93: igen – Csésze, fülshort
+94: igen – Még egyszer visszacsekkolhatva lenti likviditásért 4hn, de az meglöki majd fel
+95: nem – Közép, kivár
+96: igen – Ez dca, de a volt ellenállástvreteszteli támasuként
+97: nem – Gapzárás
+98: igen – Dca, majd az ob eldönti
+99: nem – Túl nagyotbesett eddig
+100: igen – Ellenállás támaszként reteszt
