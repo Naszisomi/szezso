@@ -23,6 +23,8 @@ if (process.env.FUND) globalThis.szezsoFund = JSON.parse(fs.readFileSync(process
 { const Bt = JSON.parse(fs.readFileSync(path.join(ROOT, BTCF), 'utf8')); globalThis.szezsoBtc1h = Bt.b1h.map(x => ({ t: x[0], c: x[4] })); }
 if (process.env.CME) globalThis.szezsoCme = JSON.parse(fs.readFileSync(process.env.CME, 'utf8'));   // a BTC CME-rései (teszt/cme: a BTC 1h gyertyákból)
 const { PlanManager, REAL_V } = await import(path.join(ROOT, 'js/plans.js'));
+// céllétra-események a V.letraTp / V.letraFlt kísérlethez (teszt/gen_letra_ev.py): LETRA_DIR/<adatfájl neve>.json
+if (process.env.LETRA_DIR) globalThis.SZ_LETRA = JSON.parse(fs.readFileSync(path.join(process.env.LETRA_DIR, path.basename(process.env.DATA || 'data/h18-hype.json', '.json') + '.json'), 'utf8'));
 Object.assign(REAL_V, JSON.parse(process.env.VJ || '{}'));
 const pm = Object.create(PlanManager.prototype);
 pm.data = new Map([["HYPE", { bars: f(dec(H.b1h)), bars4: f(dec(H.b4h)), bars15: f(agg(b5, 900000)), bars5: f(b5), daily: dec(H.d1) }]]);
