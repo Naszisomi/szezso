@@ -52,7 +52,7 @@ const OPENS = [["TWO", 18 * 60, true], ["TDO", 0], ["TAO", 20 * 60 + 30], ["TLO"
 //  felület darabolva tudja futtatni (simulateSB = egyben, a régi módon)
 export function simulateSB(bars, cfg) { const g = simulateSBGen(bars, cfg); let r = g.next(); while (!r.done) r = g.next(); return r.value; }
 export function* simulateSBGen(bars, cfg) {
-  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["rkKX", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace", "sigVbDir", "ts", "lsw", "lswN", "sbL4u", "cupX", "cmeOne", "sz", "szOnly", "szX", "szExt", "szConf", "szSize", "htf", "wyConf", "eqFloor", "noShortZ", "noLongZ", "resv", "trimStr", "xtr", "trimNoRe", "blockT", "maxDca", "dcaW", "dcaStop", "riskPct", "zoneN", "zoneWin", "zoneTol", "patFilt", "patTp", "patStop", "cdl", "vote", "voteBig", "voteX", "voteW", "circ", "circTp", "circUnload", "stink", "stinkMove", "mom", "momMove", "momRev", "momFlip", "momFrac", "swing", "vesz", "reserve", "v5Lev"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
+  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["rkKX", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace", "sigVbDir", "ts", "lsw", "lswN", "sbL4u", "cupX", "cmeOne", "sz", "szOnly", "szX", "szExt", "szConf", "szSize", "htf", "wyConf", "eqFloor", "noShortZ", "noLongZ", "resv", "trimStr", "xtr", "trimNoRe", "blockT", "boostT", "boostCap", "maxDca", "dcaW", "dcaStop", "riskPct", "zoneN", "zoneWin", "zoneTol", "patFilt", "patTp", "patStop", "cdl", "vote", "voteBig", "voteX", "voteW", "circ", "circTp", "circUnload", "stink", "stinkMove", "mom", "momMove", "momRev", "momFlip", "momFrac", "swing", "vesz", "reserve", "v5Lev"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
   // kísérlet (V.dcaPct, pl. 0.05): a DCA-lábak távolsága az előző láb árának %-a a fix 3 $ / 4 $ helyett (árszinthez igazodik)
   // V.wyConf (2026-12-05, Zsófi): a Wyckoff-tiltás csak MEGERŐSÍTETT tartományban – az UT-ig a re-akkumuláció és a disztribúció
   //  ugyanúgy néz ki (BC, AR, ST), ezért disztribúció csak UTAD + SOW után, akkumuláció csak Spring + SOS után tilt; előtte semleges.
@@ -565,6 +565,7 @@ export function* simulateSBGen(bars, cfg) {
       const eq0 = base(a, b.t) + (realSub[a] || 0), Ps = [b.l, b.h];
       for (const P of Ps) { const r = eq0 > 0 ? eqAt(a, P) / eq0 : 1; if (!minEq[a] || r < minEq[a].r) minEq[a] = { r, t: b.t, eq: eqAt(a, P), eq0 };
         if (a !== HACC) { const fr = eqAt(a, P) + eqAt(HACC, P), f0 = eq0 + base(HACC, b.t) + (realSub[HACC] || 0), k = "pool " + a + "+" + HACC; if (!minEq[k] || fr / f0 < minEq[k].r) minEq[k] = { r: fr / f0, t: b.t, eq: fr, eq0: f0 }; } }
+      if (!posOf(a).length) return false;   // 2026-12-06 javítás: nyitott pozíció nélkül nincs mit likvidálni
       const P = Ps.find(x => poolBad(a, x)); if (P == null) return false;
       for (const t of posOf(a)) { closePart(t, t.open, P, b, `LIKVIDÁLVA (a ${a} számla tőkéje az SB-vel együtt is elfogyott)`, TAKER_); wlog(t, `${a} számla likvidálva`); }
       for (const t of trades) if (!t.ext && t.sub === a && t.state === "vár") { t.state = "lejárt"; t.closeT = b.t; }
@@ -572,6 +573,7 @@ export function* simulateSBGen(bars, cfg) {
       return true;
     }
     const ts = trades.filter(t => !t.ext && t.sub === a && t.state === "aktív" && t.open > 0), w = t => t.dir > 0 ? b.l : b.h;
+    if (!ts.length) return false;   // 2026-12-06 javítás: nyitott pozíció nélkül nincs mit likvidálni (a kiürült számla minden gyertyán újra „likvidált”)
     const eq0 = base(a, b.t) + (realSub[a] || 0), eq = eq0 + ts.reduce((x, t) => x + t.dir * (w(t) - t.avg) * t.open, 0);
     // diagnosztika: a számla legkisebb tőkéje a saját (realizált) tőkéjéhez képest, 5m gyertyán (a legrosszabb áron)
     const r = eq0 > 0 ? eq / eq0 : 1; if (!minEq[a] || r < minEq[a].r) minEq[a] = { r, t: b.t, eq, eq0 };
@@ -1471,6 +1473,10 @@ export function* simulateSBGen(bars, cfg) {
   function riskAdj(t, b) {
     if (!t || t.ext || !t.legs || !t.legs.length) return;
     if (V.blockT && V.blockT.some(x => { const [w, dd] = x.split(":"); return (t.window || "").startsWith(w) && (!dd || +dd === t.dir); })) { t.state = "lejárt"; t.closeT = b.t; t.zoneBlocked = true; return; }
+    // V.boostT (Zsófi, 2026-12-06 – „a hasznos típusok a lehető maximum méretet kapják, ami belefér a korlátainkba”): { "ablak-név eleje": szorzó }
+    if (V.boostT && t.unit > 0) { for (const [w, x] of Object.entries(V.boostT)) if ((t.window || "").startsWith(w)) { const u0 = t.unit; t.unit *= x;
+      if (V.boostCap && t.sub) t.unit = Math.max(u0, Math.min(t.unit, Math.floor(crashCapUnit(t.sub, t.dir, t.legs, t.legs[0].p, sizeEq(t.sub, b.t)) * 10) / 10));   // a krach-próba fölé nem
+      t.boost = t.unit / u0; break; } }
     const d = t.dir, e = t.legs[0].p, T = b.t + 300000;
     if (V.vesz && veszRed(b.t)) { t.state = "lejárt"; t.closeT = b.t; t.zoneBlocked = true; return; }
     // V.patFilt (Zsófi, 2026-12-06 – „a kialakuló mintákat tessék komolyan venni”): nem nyílik kör egy alakuló 4h/1D minta ellen,
@@ -1627,7 +1633,8 @@ export function* simulateSBGen(bars, cfg) {
           const sm = szNow && szNow.sum; for (const g of GRP.values()) { const op = g.mem.filter(x => x.state === "aktív" && x.open > 0); if (!op.length || !sm || sm.dir !== g.d) continue;
             const avg = op.reduce((y, x) => y + x.avg * x.open, 0) / op.reduce((y, x) => y + x.open, 0); if (g.d * (avg - c) / c < 0.05) continue;
             if (T - (g.lastM || -1e18) < 86400000) continue; g.lastM = T;
-            const q = 0.5 * 0.9 * eqS / (c * (g.d > 0 ? 0.5 : 1.5)); const m = mkTrade(S, g.d, [{ p: c, why: "tömegelés (a szerkezet megfordult)", units: 1 }], q, "Tömegelés", `a #${g.id} csoport mellé`, b, atr[i]);
+            if (!(eqS > 0)) break;   // 2026-12-06 javítás: kiürült (negatív tőkéjű) számlán nem nyílik kör – a negatív méret örökké nyitva maradt
+            const q = capQty(S, g.d, c, 0.5 * 0.9 * eqS / (c * (g.d > 0 ? 0.5 : 1.5)), [{ p: c, units: 1 }]); if (!(q > 0)) break; const m = mkTrade(S, g.d, [{ p: c, why: "tömegelés (a szerkezet megfordult)", units: 1 }], q, "Tömegelés", `a #${g.id} csoport mellé`, b, atr[i]);
             setTp(m, c * (1 + g.d * 0.05), "tömegelés: +5 %", b); fill(m, 0, b, TAKER_); break; } } } }
     // trendkövető kör + intenzitás-kilépés
     if (V.mom) { const MV = V.momMove ?? 0.10, va = (() => { let s2 = 0, n2 = 0; for (let z = Math.max(0, k - 168); z < k - 4; z++) { s2 += H[z].v || 0; n2++; } return n2 ? s2 / n2 : 0; })();
