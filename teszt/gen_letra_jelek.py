@@ -6,7 +6,7 @@
 import json, sys, os, subprocess
 from collections import defaultdict
 src, nev, out = sys.argv[1:4]
-env = dict(os.environ, SRC=src)
+env = dict(os.environ, SRC=src)   # TF15=1 a környezetben: a 15m ék is (a rácsban rontott, 2026-12-06)
 subprocess.run(['python3', 'teszt/celletra.py', nev, '1.5', '3'], env=env, capture_output=True, check=True)
 subprocess.run(['node', 'teszt/ekcel.mjs'], env=dict(env, OUT=f'/tmp/ek_{nev}.json'), capture_output=True, check=True)
 subprocess.run(['python3', 'teszt/csesze2.py', '1.5'], env=dict(env, OUT=f'/tmp/cs_{nev}.json'), capture_output=True, check=True)
@@ -15,7 +15,7 @@ TFMS = {'15m': 900000, '1h': 3600000, '4h': 14400000}
 # zászló / pennant
 ev = defaultdict(list)
 for r in json.load(open(f'/tmp/celletra_{nev}.json')):
-    if r['tf'] in ('1h', '4h'): ev[(r['tf'], r['ev'])].append(r)
+    if r['tf'] in ('1h', '4h'): ev[(r['tf'], r['ev'])].append(r)   # a 15m zászló nem jobb a véletlennél – kimarad
 for v in ev.values():
     v.sort(key=lambda r: abs(r['tgt'] - r['B']))
     if len(v) < 2: continue

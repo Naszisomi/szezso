@@ -112,7 +112,7 @@ def run(tf, ms, HOR):
 
 EVN = [0]
 R = []
-for tf, ms, HOR in (('1h', 3600000, 24 * 7), ('4h', 14400000, 6 * 30), ('1D', 86400000, 90)):
+for tf, ms, HOR in ((('15m', 900000, 4 * 24 * 3),) if os.environ.get('TF15') else ()) + (('1h', 3600000, 24 * 7), ('4h', 14400000, 6 * 30), ('1D', 86400000, 90)):
     if ms >= np.median(np.diff(T0)): R += run(tf, ms, HOR)
 json.dump(R, open(f'/tmp/celletra_{eszk}.json', 'w'))
 from collections import defaultdict

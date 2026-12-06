@@ -14,7 +14,8 @@ const { patterns2 } = await import(path.join(ROOT, 'js/engine/patterns2.js'));
 const D = JSON.parse(fs.readFileSync(process.env.SRC || path.join(ROOT, 'data/h24-hype.json')));
 const dec = a => a.map(x => ({ t: x[0], o: x[1], h: x[2], l: x[3], c: x[4], v: x[5], done: true }));
 const H1 = dec(D.b1h), MID = H1[Math.floor(H1.length / 2)].t;
-const TF = { '1h': [H1, 3600], '4h': [dec(D.b4h), 14400] };
+const agg15 = a => { const m = []; for (const b of a) { const k = b.t - b.t % 900000, g = m[m.length - 1]; if (!g || g.t !== k) m.push({ ...b, t: k }); else { g.h = Math.max(g.h, b.h); g.l = Math.min(g.l, b.l); g.c = b.c; g.v += b.v; } } return m; };
+const TF = { ...(process.env.TF15 ? { '15m': [agg15(dec(D.b5)), 900] } : {}), '1h': [H1, 3600], '4h': [dec(D.b4h), 14400] };
 let seed = 11; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
 const i1h = t => { let lo = 0, hi = H1.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (H1[m].t < t) lo = m + 1; else hi = m; } return lo; };
 // eléri-e a célt az érvénytelenítés előtt (1h gyertyákon, t0-tól, legfeljebb hz órán át)
@@ -42,7 +43,7 @@ for (const [tf, [B, sec]] of Object.entries(TF)) {
     const hs = s.piv.filter(p => p[0] === 'H').sort((a, b) => a[1] - b[1]);
     if (!opp.length || !hs.length) continue;
     const tp1 = Math.abs(BP - opp[opp.length - 1][2]), tp2 = Math.abs(hs[0][2] - opp[0][2]);
-    const W = lastPiv - s.piv[0][1], hz = Math.max(24, Math.round(3 * W * sec / 3600)), t0 = B[k].t + ms, inv = s.stop;
+    const W = lastPiv - s.piv[0][1], hz = Math.max(sec < 3600 ? 6 : 24, Math.round(3 * W * sec / 3600)), t0 = B[k].t + ms, inv = s.stop;
     for (const [nm, dist] of [['TP1 kisebb átmérő', tp1], ['TP2 nagyobb átmérő', tp2]]) {
       if (!(dist > 0)) continue;
       const tgt = BP + d * dist, hit = reach(t0, d, tgt, inv, hz);
@@ -57,7 +58,7 @@ for (const [tf, [B, sec]] of Object.entries(TF)) {
 fs.writeFileSync(process.env.OUT || '/tmp/ekcel.json', JSON.stringify(rows));
 const pct = x => `${Math.round(100 * x)}%`.padStart(4);
 console.log('HYPE ék – Zsófi két átmérője, kanócos kitörés (Minták v2 felismerés)');
-for (const tf of ['1h', '4h']) for (const nm of ['TP1 kisebb átmérő', 'TP2 nagyobb átmérő']) {
+for (const tf of ['15m', '1h', '4h']) for (const nm of ['TP1 kisebb átmérő', 'TP2 nagyobb átmérő']) {
   const v = rows.filter(r => r.tf === tf && r.cel === nm); if (!v.length) continue;
   const m = (a, f) => a.length ? a.reduce((s, r) => s + f(r), 0) / a.length : NaN;
   const h1 = v.filter(r => r.half === 1), h2 = v.filter(r => r.half === 2);
