@@ -83,6 +83,7 @@ def run(tf, ms, HOR):
             for k, (_, h) in enumerate(steps): tg.append((f'lépcső {k}' if k < 3 else 'lépcső 3+', h - P1))
             tg[2] = ('stink (legmagasabb)', tg[2][1])
             # mérés
+            EVN[0] += 1
             for name, dist in tg:
                 if dist <= 0: continue
                 tgt = B - dist; inv = P2
@@ -100,9 +101,10 @@ def run(tf, ms, HOR):
                     if (s == 1 and H[i] > ci) or (s == -1 and L[i] < ci): break
                     if (s == 1 and L[i] <= ct) or (s == -1 and H[i] >= ct): hc = 1; break
                 out.append(dict(tf=tf, irany='medve' if s == 1 else 'bika', cel=name, hit=hit, ctrl=hc, dt=dt,
-                                t=int(T[bo]), B=Bp, tgt=tp, inv=ip, hor=HOR, ms=ms, felev=int(T[bo] >= T[n // 2])))
+                                ev=EVN[0], t=int(T[bo]), B=Bp, tgt=tp, inv=ip, hor=HOR, ms=ms, felev=int(T[bo] >= T[n // 2])))
     return out
 
+EVN = [0]
 R = []
 for tf, ms, HOR in (('1h', 3600000, 24 * 7), ('4h', 14400000, 6 * 30), ('1D', 86400000, 90)):
     if ms >= np.median(np.diff(T0)): R += run(tf, ms, HOR)
