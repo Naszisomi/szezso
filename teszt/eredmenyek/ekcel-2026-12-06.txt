@@ -1,0 +1,5 @@
+HYPE ék – Zsófi két átmérője, kanócos kitörés (Minták v2 felismerés)
+1h TP1 kisebb átmérő    n=191  teljesül  57%  véletlen  46%  | félévek  56%/ 44%   58%/ 49%  | medián táv 3.0%  | fordulás 0,8/1,0/1,2:  65% (118) /  64% (109) /  63% (101)
+1h TP2 nagyobb átmérő   n=191  teljesül  38%  véletlen  29%  | félévek  37%/ 30%   39%/ 29%  | medián táv 5.8%  | fordulás 0,8/1,0/1,2:  76% (92) /  63% (73) /  78% (58)
+4h TP1 kisebb átmérő    n= 52  teljesül  62%  véletlen  45%  | félévek  61%/ 40%   62%/ 48%  | medián táv 5.9%  | fordulás 0,8/1,0/1,2:  61% (36) /  56% (32) /  57% (30)
+4h TP2 nagyobb átmérő   n= 52  teljesül  40%  véletlen  26%  | félévek  48%/ 30%   34%/ 23%  | medián táv 10.3%  | fordulás 0,8/1,0/1,2:  64% (25) /  43% (21) /  74% (19)

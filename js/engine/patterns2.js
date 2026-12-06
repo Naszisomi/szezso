@@ -131,7 +131,7 @@ function detect(o, h, l, c, A) {
               if (c[j] > upj && c[j - 1] <= su * (j - 1) + bu) {
                 let stp = /háromszög| ék/.test(name) ? Math.max(loj, ls[ls.length - 1][2]) : ls[ls.length - 1][2]; stp = Math.min(stp, c[j] - 0.5 * a);
                 const ln = [[i0, su * i0 + bu, j, upj], [i0, sl * i0 + bl, j, loj]];
-                out.push({ minta: name + " – kitörés felfelé", i: j, entry: c[j], stop: stp, cel: c[j] + hmax, w: W, belepo: "kitörés", lines: ln });
+                out.push({ minta: name + " – kitörés felfelé", i: j, entry: c[j], stop: stp, cel: c[j] + hmax, w: W, belepo: "kitörés", lines: ln, piv: Q.map(p => [p[0], p[1], p[2]]) });   // piv: a vonalakat adó érintési pontok (mérésekhez, 2026-12-06)
                 for (let q = j + 1; q < Math.min(n, j + Math.max(10, W)); q++) {
                   if (l[q] <= su * q + bu + 0.1 * a) { out.push({ minta: name + " – kitörés felfelé", i: q, entry: su * q + bu + 0.1 * a, stop: stp, cel: su * q + bu + hmax, w: W, belepo: "reteszt", lines: ln }); break; }
                   if (h[q] >= c[j] + hmax) break;
@@ -221,7 +221,8 @@ export function patterns2(bars, barSec, keepBars = 150, opts = {}) { RIM = !!opt
       // Zsófi: a fordított csésze (short) fülénél csak a 0,382 – óvatosan
       if (sgn < 0 && x.fib && x.fib > 0.382) continue;
       sig.push({ name, dir: dd, t: B[x.i].t, i: x.i, entry: sgn * x.entry, stop: sgn * x.stop, target: tgt, target2: x.cel2 != null ? sgn * x.cel2 - dd * 0.1 * a : null, belepo: x.belepo, stat: statText(name, tf, x.belepo),
-        lines: (x.lines || []).map(([i1, p1, i2, p2]) => [B[Math.max(0, i1)].t, sgn * p1, B[Math.min(n - 1, i2)].t, sgn * p2]) });
+        lines: (x.lines || []).map(([i1, p1, i2, p2]) => [B[Math.max(0, i1)].t, sgn * p1, B[Math.min(n - 1, i2)].t, sgn * p2]),
+        piv: x.piv ? x.piv.map(([k, i1, p1]) => [k, i1, sgn * p1]) : undefined });
     }
     for (const f of r.forming) {
       if (f.kind === "vonal") { const name = sgn > 0 ? f.name : mirrorName(f.name), j = n - 1;
