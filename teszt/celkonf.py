@@ -3,8 +3,8 @@
 # „rés, ob, fvg, rbme, vpoc … az előtt is egy kicsivel, mert sokan pont oda céloznak”)
 # Események: celletra.py (zászló/pennant céllétra). Minden célnál, az első érintés pillanatában (előretekintés nélkül) megnézzük,
 # van-e a cél ±TOL sávjában:
-#   RÉS  – nyitott testrés (két egymás utáni gyertya teste közti űr) 1h / 4h / 1D-n; nyitott, amíg egy későbbi test teljesen át nem fedi
-#          (egyszerűsítés: bármely irányú test; a motor szabálya azonos irányú testet kér). Szín: sárga/lila = két CRT gyertya között.
+#   RÉS  – nyitott testrés (két egymás utáni gyertya teste közti űr) 1h / 4h / 1D-n; nyitott, amíg a motor szabálya szerint fel nem oldódik
+#          (azonos irányú lezárt test vagy azonos irányú testek megszakítás nélküli lánca fedi le; javítva 2026-12-06, Zsófi). Szín: sárga/lila = két CRT gyertya között.
 #   RBME – a New York-i 11:00–13:30 sáv közepe, a sáv végétől az első érintésig (a 870 perces / pénteki késleltetés nélkül)
 #   VPOC – az előző napok (NY nap) leggyakoribb ára (5m volumen árszintenként), amíg az ár újra el nem éri („meztelen” POC) – csak HYPE
 #   HATÁR – lélektani határ: az érintés előtti 120 napban ≥ 3 fordulópont (1h, ±3 gyertya) esett a ±0,4%-os sávba
@@ -29,20 +29,42 @@ def agg(ms):
         if out and out[-1][5] == k: x = out[-1]; x[2] = max(x[2], b[2]); x[3] = min(x[3], b[3]); x[4] = b[4]
         else: out.append([b[0], b[1], b[2], b[3], b[4], k])
     return out
-GAPS = []   # (lo, hi, nyílt (záráskor ms), lezárult ms vagy inf, tf, színes)
+GAPS = []   # (lo, hi, nyílt (záráskor ms), feloldva ms vagy inf, tf, sárga/lila, nagy ≥1 ATR)
+# a js/engine/gaps.js computeGaps szabálya szerint: a felfelé nyílt rést csak egy későbbi, lezárt, FELFELÉ záró test (vagy
+# egymást megszakítás nélkül követő felfelé záró testek lánca) oldja fel, ha teljesen lefedi; a lefelé nyíltat ugyanígy a lefelé zárók;
+# ellenkező irányú test vagy doji a láncot megszakítja; legfeljebb 150 nyitott rés; nagy rés: ≥ 1 ATR(14, RMA)
+def crtf(x):
+    body = abs(x[4] - x[1]); w = (x[2] - x[3]) - body
+    return (body > w and x[4] > x[1]), (body > w and x[4] < x[1])
 for tf, ms in (('1h', 3600000), ('4h', 14400000), ('1D', 86400000)):
-    A = agg(ms)
-    def crt(x, up): body = abs(x[4] - x[1]); return body > (x[2] - x[3]) - body and ((x[4] > x[1]) if up else (x[4] < x[1]))
-    for i in range(1, len(A)):
-        a, c = A[i - 1], A[i]; lo1, hi1 = sorted((a[1], a[4])); lo2, hi2 = sorted((c[1], c[4]))
-        if lo2 > hi1: lo, hi, col = hi1, lo2, crt(a, 1) and crt(c, 1)
-        elif hi2 < lo1: lo, hi, col = hi2, lo1, crt(a, 0) and crt(c, 0)
-        else: continue
-        closed = float('inf')
-        for j in range(i + 1, len(A)):
-            l3, h3 = sorted((A[j][1], A[j][4]))
-            if l3 <= lo and h3 >= hi: closed = A[j][0] + ms; break
-        GAPS.append((lo, hi, c[0] + ms, closed, tf, col))
+    A = agg(ms); n = len(A)
+    tr = [A[0][2] - A[0][3]] + [max(A[i][2] - A[i][3], abs(A[i][2] - A[i - 1][4]), abs(A[i][3] - A[i - 1][4])) for i in range(1, n)]
+    at = [float('nan')] * n; sm = 0
+    for i in range(n):
+        if i < 14: sm += tr[i]; at[i] = sm / 14 if i == 13 else float('nan')
+        else: at[i] = (at[i - 1] * 13 + tr[i]) / 14
+    op = []; up = []; dn = []
+    for i in range(1, n):
+        x = A[i]; cT, cB = max(x[1], x[4]), min(x[1], x[4])
+        if x[4] > x[1]:
+            if not up or up[-1][0] != i - 1 or cB > up[-1][2]: up = []
+            up.append((i, cB, cT)); dn = []
+        elif x[4] < x[1]:
+            if not dn or dn[-1][0] != i - 1 or cT < dn[-1][1]: dn = []
+            dn.append((i, cB, cT)); up = []
+        else: up = []; dn = []
+        for g in op[:]:
+            ch = up if g['bull'] else dn; lo, hi = float('inf'), float('-inf')
+            for (j, l_, h_) in reversed(ch):
+                if j <= g['i']: break
+                lo = min(lo, l_); hi = max(hi, h_)
+                if lo <= g['bot'] and hi >= g['top']:
+                    g['end'] = x[0] + ms; op.remove(g); break
+        pv_ = A[i - 1]; pT, pB = max(pv_[1], pv_[4]), min(pv_[1], pv_[4]); pc, cc = crtf(pv_), crtf(x)
+        if cB > pT: op.append(dict(i=i, bot=pT, top=cB, bull=True, crt=pc[0] and cc[0], big=at[i] == at[i] and cB - pT >= at[i], t=x[0] + ms, end=float('inf'), tf=tf)); GAPS.append(op[-1])
+        if cT < pB: op.append(dict(i=i, bot=cT, top=pB, bull=False, crt=pc[1] and cc[1], big=at[i] == at[i] and pB - cT >= at[i], t=x[0] + ms, end=float('inf'), tf=tf)); GAPS.append(op[-1])
+        while len(op) > 150: op.pop(0)
+GAPS = [(g['bot'], g['top'], g['t'], g['end'], g['tf'], g['crt'], g['big']) for g in GAPS]
 # ── RBME ──
 RB = []; sess = None
 for b in H1:
@@ -83,7 +105,7 @@ def feats(lvl, t):
     f = {}
     near = lambda lo, hi: lo * (1 - TOL) <= lvl <= hi * (1 + TOL)
     g = [x for x in GAPS if x[2] <= t < x[3] and near(x[0], x[1])]
-    f['rés (bármely)'] = bool(g); f['rés 4h/1D'] = any(x[4] != '1h' for x in g); f['rés sárga/lila'] = any(x[5] for x in g)
+    f['rés (bármely)'] = bool(g); f['rés 4h/1D'] = any(x[4] != '1h' for x in g); f['rés sárga/lila'] = any(x[5] for x in g); f['rés nagy (≥1 ATR)'] = any(x[6] for x in g)
     f['RBME'] = any(x[1] <= t < x[3] and abs(x[0] / lvl - 1) <= TOL for x in RB)
     if VP: f['VPOC'] = any(x[1] <= t < x[2] and abs(x[0] / lvl - 1) <= TOL for x in VP)
     k0 = bisect.bisect_left(pvt, t - 120 * 86400000); k1 = bisect.bisect_left(pvt, t)
