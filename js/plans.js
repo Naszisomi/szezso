@@ -63,7 +63,7 @@ export const WIN_BAL = { Fő: 0, Al1: 0, Al2: 0, Al3: 0, Al4: 0, SB: 102000 };
 // v4.69: az összehasonlító papír-változat a K2 = élő (K1) + meridián/fib méretezés (Zsófi: „K1 éles, K2 papír”)
 export const ALT_V = { mer: "up", merSolo: 1, merF: [1, 1, 1.1, 1.2, 1.3, 1.4], merMax: 1.5 };
 const osszBucket = (kind, t) => /^elo/.test(kind) ? Math.floor(t / 3600000) : Math.floor(t / 86400000);
-export const RULES = { v: 4.75, date: "2026-12-05", reset: 44,
+export const RULES = { v: 4.75, date: "2026-12-06", reset: 45,   // reset 45: javítás – a pozitív stop résnél a nyitóáron teljesül (a független ellenőrző találta)
   note: "felosztás (v4.55-től): Fő és Al1 51 000–51 000 $ – SB-rács, RSI-KDJ-csoport, gapzárás és reverse körök; SB és Al2–Al4 0 $. A részleteket a változásnapló sorolja fel",
   changes: [
     { v: 1, note: "napló-indító: rács + SB (London/TNY/NY AM/NY PM), szűrők, C2, vészfék 20 %, tick-átütés, csúszás" },

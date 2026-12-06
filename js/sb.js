@@ -32,6 +32,7 @@ import { makeFilter, to15 } from "./filters.js";
 import { rsi, kdj } from "./engine/osc.js";
 import { makeSz } from "./engine/structs.js";
 import { patterns2 } from "./engine/patterns2.js";
+import { candleScan, CANDLE_GOOD } from "./engine/candles2.js";
 import { computeGaps, GAP_DEFAULTS, atr as atrG } from "./engine/gaps.js";
 import { allPatterns } from "./engine/patterns.js";
 import { mostTouched } from "./engine/struct2.js";
@@ -51,7 +52,7 @@ const OPENS = [["TWO", 18 * 60, true], ["TDO", 0], ["TAO", 20 * 60 + 30], ["TLO"
 //  felület darabolva tudja futtatni (simulateSB = egyben, a régi módon)
 export function simulateSB(bars, cfg) { const g = simulateSBGen(bars, cfg); let r = g.next(); while (!r.done) r = g.next(); return r.value; }
 export function* simulateSBGen(bars, cfg) {
-  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["rkKX", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace", "sigVbDir", "ts", "lsw", "lswN", "sbL4u", "cupX", "cmeOne", "sz", "szOnly", "szX", "szExt", "szConf", "szSize", "htf", "wyConf", "eqFloor", "noShortZ", "noLongZ", "resv", "trimStr", "xtr", "trimNoRe"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
+  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["rkKX", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace", "sigVbDir", "ts", "lsw", "lswN", "sbL4u", "cupX", "cmeOne", "sz", "szOnly", "szX", "szExt", "szConf", "szSize", "htf", "wyConf", "eqFloor", "noShortZ", "noLongZ", "resv", "trimStr", "xtr", "trimNoRe", "blockT", "maxDca", "dcaW", "dcaStop", "riskPct", "zoneN", "zoneWin", "zoneTol", "patFilt", "patTp", "patStop", "cdl", "vote", "voteBig", "voteX", "voteW"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
   // kísérlet (V.dcaPct, pl. 0.05): a DCA-lábak távolsága az előző láb árának %-a a fix 3 $ / 4 $ helyett (árszinthez igazodik)
   // V.wyConf (2026-12-05, Zsófi): a Wyckoff-tiltás csak MEGERŐSÍTETT tartományban – az UT-ig a re-akkumuláció és a disztribúció
   //  ugyanúgy néz ki (BC, AR, ST), ezért disztribúció csak UTAD + SOW után, akkumuláció csak Spring + SOS után tilt; előtte semleges.
@@ -624,6 +625,9 @@ export function* simulateSBGen(bars, cfg) {
   const wlog = (t, msg) => { const w = logs.find(x => x.key === t.wkey); if (w) w.log.push(msg); };
   const side = d => d > 0 ? "long" : "short";
 
+  // JAVÍTVA 2026-12-06 (a független ellenőrző, teszt/ellenor.py találta): ha a gyertya már a stop túloldalán nyit (rés), a stop a
+  //  nyitóáron teljesül, nem a stop szintjén – eddig a pozitív stopok ilyenkor a gyertyán KÍVÜLI, kedvezőbb áron zártak
+  const gapPx = (p, d, b) => d > 0 ? Math.min(p, b.o) : Math.max(p, b.o);
   const fill = (t, k, b, rate = MAKER) => {
     if (t.zoneBlocked) return;
     const l = t.legs[k], q = l.units * t.unit, fee = q * l.p * rate;
@@ -766,7 +770,7 @@ export function* simulateSBGen(bars, cfg) {
       if (EXTBE != null && t.lastFill !== b.t) {
         // pozitív stop: amint a nyereség eléri a küszöböt (ATR15 többszöröse vagy V.extBEpct %), az átlagár + díjak szintjére; DCA után újraindul
         const atrN = at15[i15.get(Math.floor(b.t / 900000) * 900000 - 900000)] || at15[at15.length - 1], trig = V.extBEpct ? V.extBEpct * t.avg : Math.max(EXTBE * atrN, 0.3);
-        if (t.be != null && b.t > t.beT && (d > 0 ? b.l <= t.be - tk : b.h >= t.be + tk)) { extClose(t, t.be - d * SLIP, b, "pozitív stop", TAKER_); continue; }
+        if (t.be != null && b.t > t.beT && (d > 0 ? b.l <= t.be - tk : b.h >= t.be + tk)) { extClose(t, gapPx(t.be, d, b) - d * SLIP, b, "pozitív stop", TAKER_); continue; }
         if (t.be == null && d * ((d > 0 ? b.h : b.l) - t.avg) >= trig) { t.be = posStop(t.avg, d); t.beT = b.t; }
       }
       if (EXTBE != null && filled) t.be = null;
@@ -1021,6 +1025,9 @@ export function* simulateSBGen(bars, cfg) {
       // kísérlet (V.trimAge = nap, V.trimPct; Zsófi, 2026-12-02 – „tehercsökkentés”): a régóta nyitott DCA-s kör a visszapattanásoknál
       // leadja a legutóbbi DCA-lábakat (a legutóbb töltöttet először), ha az ár a láb töltési ára fölé ér V.trimPct-vel (alapból 1 %);
       // a belépő mennyisége megmarad, az a szokásos (nullszaldós / TP) célnál zár. A leadott láb nem töltődik újra.
+      if (t.hs && t.state === "aktív" && t.open > 0 && !t.ext && (d > 0 ? b.l <= t.hs : b.h >= t.hs)) {
+        const px = d > 0 ? Math.min(t.hs, b.o) : Math.max(t.hs, b.o); closePart(t, t.open, px, b, `stop a ${V.maxDca ?? 3}. DCA után (${f3(t.hs)})`, TAKER_);
+        for (const l of t.legs) { l.off = true; l.units = 0; } t.reLegs = []; continue; }
       const TRA = V.trimAge ?? cfg.trimAge;
       // V.trimStr (Zsófi, 2026-12-05 – „a tehermentesítést ne kösd időhöz, mozgáserősség alapú”): a tehermentesítés akkor is
       //  bekapcsol (és bekapcsolva marad a kör végéig), ha az ellenünk menő mozgás az utolsó V.trimWin 5m gyertyában (alap 288 = 24 óra)
@@ -1085,7 +1092,7 @@ export function* simulateSBGen(bars, cfg) {
       if (t.d1 && V.d1Inv && t.d1tgt) { const lim = t.d1tgt * (1 - d * V.d1Inv); if (d < 0 ? b.h >= lim : b.l <= lim) { closePart(t, t.open, lim + (d < 0 ? 2 : -2) * tk, b, `érvénytelenítés: az ár ${Math.round(V.d1Inv * 100)} %-kal túlment az 1D célon`, TAKER_); continue; } }
       if (t.cmeFill && V.cmeExit && b.t + 300000 >= t.cmeFill && t.state === "aktív" && (V.cmeExit === "all" || d * (b.c - t.avg) >= t.avg * (MAKER + TAKER_) * 2)) { t.cmeFill = null; closePart(t, t.open, b.c, b, "a BTC kitöltötte a CME-rést", TAKER_); continue; }
       if (t.ptp && !t.ptpDone && hit(t.ptp.p)) { closePart(t, t.open * t.ptp.share, t.ptp.p, b, t.ptp.why || "részleges TP a likviditásnál", MAKER); t.ptpDone = true; t.be2 = posStop(t.avg, d); t.be2T = b.t; t.be2F = t.lastFill; if (t.state !== "aktív") continue; }
-      else if (t.be2 != null && b.t > t.be2T && (d > 0 ? b.l <= t.be2 - tk : b.h >= t.be2 + tk)) { closePart(t, t.open, t.be2 - d * 2 * tk, b, "pozitív stop (rész-TP után)", TAKER_); continue; }
+      else if (t.be2 != null && b.t > t.be2T && (d > 0 ? b.l <= t.be2 - tk : b.h >= t.be2 + tk)) { closePart(t, t.open, gapPx(t.be2, d, b) - d * 2 * tk, b, "pozitív stop (rész-TP után)", TAKER_); continue; }
       // kísérlet (V.bnc = min. nyereség az átlagártól, pl. 0.01; Zsófi, 2026-12-03 – „mint egy dallamra táncolni”): a KDJ-csoport köre
       // a felpattanás tetején zár, ha a lezárt 15m gyertya fordulót mutat (hosszú kanóc a mi irányunkban + a test a gyertya túlsó felében,
       // vagy elnyelő gyertya), és – V.bncJ – a 15m J túlvett (long: > V.bncJ, short: < 100 − V.bncJ); V.bnc5: az 5m gyertya is fordul
@@ -1111,7 +1118,7 @@ export function* simulateSBGen(bars, cfg) {
       if (rkScope(t) && (V.rkBE != null || V.rkKX != null)) {
         if (filled) t.rkBe = null;
         if (V.rkBE != null) {
-          if (t.rkBe != null && b.t > t.rkBeT && (d > 0 ? b.l <= t.rkBe - tk : b.h >= t.rkBe + tk)) { const sub = t.sub; closePart(t, t.open, t.rkBe - d * 2 * tk, b, "pozitív stop (KDJ-kör)", TAKER_); if (V.rkRev && V.rkRevBE && kdjOpp(-d, b.t + 300000)) revOpen(t, b, V.rkRev, "Reverse (KDJ-forduló)", "pozitív stop után, KDJ fordulón"); continue; }
+          if (t.rkBe != null && b.t > t.rkBeT && (d > 0 ? b.l <= t.rkBe - tk : b.h >= t.rkBe + tk)) { const sub = t.sub; closePart(t, t.open, gapPx(t.rkBe, d, b) - d * 2 * tk, b, "pozitív stop (KDJ-kör)", TAKER_); if (V.rkRev && V.rkRevBE && kdjOpp(-d, b.t + 300000)) revOpen(t, b, V.rkRev, "Reverse (KDJ-forduló)", "pozitív stop után, KDJ fordulón"); continue; }
           if (t.rkBe == null && d * ((d > 0 ? b.h : b.l) - t.avg) >= V.rkBE * t.avg) { t.rkBe = posStop(t.avg, d) + d * (V.rkBEk || 0) * V.rkBE * t.avg; t.rkBeT = b.t; wlog(t, `${side(d)} pozitív stop → ${f3(t.rkBe)}`); }
         }
         if (V.rkKX != null && (b.t + 300000) % 900000 === 0 && d * (b.c - t.avg) >= Math.max(V.rkKX * t.avg, t.avg * (MAKER + TAKER_) * 2) && kdjOpp(d, b.t + 300000)) {
@@ -1119,12 +1126,12 @@ export function* simulateSBGen(bars, cfg) {
           if (V.rkRev) revOpen(t, b, V.rkRev, "Reverse (KDJ-forduló)", "a zárással egyszerre, KDJ ellenjelre"); continue; }
       }
       if (BE != null && !(t.d1 && V.d1Hold) && !(t.cupS && V.cupHold)) {
-        if (t.be != null && b.t > t.beT && (d > 0 ? b.l <= t.be - tk : b.h >= t.be + tk)) { closePart(t, t.open, t.be - d * 2 * tk, b, "pozitív stop", TAKER_); continue; }
+        if (t.be != null && b.t > t.beT && (d > 0 ? b.l <= t.be - tk : b.h >= t.be + tk)) { closePart(t, t.open, gapPx(t.be, d, b) - d * 2 * tk, b, "pozitív stop", TAKER_); continue; }
         if (t.be == null && d * ((d > 0 ? b.h : b.l) - t.avg) >= Math.max(BE * atr[i], FL(0.3, t.avg))) { t.be = posStop(t.avg, d); t.beT = b.t; wlog(t, `${side(d)} pozitív stop → ${f3(t.be)}`); }
       }
       if ((V.sbNoRunner || S3) && t.tp1 && !t.tp1Hit && hit(t.tp1.p)) { closePart(t, t.open, t.tp1.p, b, `TP (${t.tp1.k} FVG, egyben – nincs swing)`, MAKER); continue; }
       // a TP1 után: pozitív stop (az átlagár + a díjak), piaci zárás 2 tick csúszással
-      if (t.tp1Hit && (d > 0 ? b.l <= t.stop - tk : b.h >= t.stop + tk)) { closePart(t, t.open, t.stop - d * 2 * tk, b, "pozitív stop (TP1 után)", TAKER_); continue; }
+      if (t.tp1Hit && (d > 0 ? b.l <= t.stop - tk : b.h >= t.stop + tk)) { closePart(t, t.open, gapPx(t.stop, d, b) - d * 2 * tk, b, "pozitív stop (TP1 után)", TAKER_); continue; }
       if (t.tp1 && !t.tp1Hit && hit(t.tp1.p)) {
         closePart(t, t.open * TP1_SHARE, t.tp1.p, b, `TP1 (60 %, ${t.tp1.k} FVG)`, MAKER);
         t.tp1Hit = true; t.tpHit = [0]; t.tp = t.tp2;
@@ -1436,7 +1443,58 @@ export function* simulateSBGen(bars, cfg) {
     for (const x of H4) { if (x.t + 14400000 > T) break; M = Math.max(M, x.h); N = Math.min(N, x.l); if (x.t >= from) { H = Math.max(H, x.h); L = Math.min(L, x.l); } }
     const r = (Hh, Ll) => Hh > Ll ? (dir < 0 ? (P - Ll) / (Hh - Ll) : (Hh - P) / (Hh - Ll)) : 1;
     return V.zoneAny ? (r(M, N) < Z || r(H, L) < Z) : (r(M, N) < Z && r(H, L) < Z); }
-  function htfAdj(t, b) { if (t && !t.ext && (V.noShortZ || V.noLongZ) && t.legs && t.legs[0] && zoneBlock(t.dir, t.legs[0].p, b.t + 300000)) { t.state = "lejárt"; t.closeT = b.t; t.zoneBlocked = true; return t; }
+  // v4.8-kísérlet (Zsófi, 2026-12-06 – „max 2 DCA-val ki kell jönnie, de komolyan”): V.blockT = ["London:1", …] (ablak-név eleje:irány)
+  //  nem nyílik; V.maxDca = 2: a 3. lábtól nincs DCA; V.dcaW: a DCA-lábak távolsága a belépőtől ennyiszeres (tágabb);
+  //  V.dcaStop: az utolsó engedett láb után ennyivel (arány) stop (a régi V.hardStop „vészkijárat” mással ütközne); V.riskPct: a kör mérete úgy, hogy a teljesen kitöltött kör
+  //  vesztesége a stopnál legfeljebb a számla tőkéjének ennyi része legyen (így a tőkeáttétel szabadabb, de likvidáció nem lehet)
+  var CDL = null;   // var: a fő ciklus korábban fut, mint ez a sor (TDZ)
+  function cdlDir(T, d) {
+    if (!CDL) { CDL = []; const mk = ms => { const o = []; for (const x of bars) { const k = x.t - x.t % ms, g = o[o.length - 1]; if (!g || g.t !== k) o.push({ t: k, o: x.o, h: x.h, l: x.l, c: x.c, v: x.v || 0 }); else { g.h = Math.max(g.h, x.h); g.l = Math.min(g.l, x.l); g.c = x.c; g.v += x.v || 0; } } return o; };
+      for (const [tf, ms] of [["15m", 900000], ["1h", 3600000], ["4h", 14400000]]) { const B = mk(ms), good = CANDLE_GOOD.filter(x => x.tf === tf && x.R >= (V.cdlR ?? 0.2));
+        for (const sg of candleScan(B)) for (const [nm, dd] of [[sg.name, sg.dir], [sg.name + " (fordítva)", -sg.dir]]) { if (!dd) continue;
+          const g = good.find(x => x.name === nm && (x.f === "mind" || (x.f === "szinten" && sg.lvl) || (x.f === "volumen" && sg.vol) || (x.f === "szint+vol" && sg.strong))); if (g) CDL.push({ t: B[sg.i].t + ms, dir: dd }); } }
+      CDL.sort((a, c) => a.t - c.t); }
+    const W = (V.cdlWin ?? 4) * 3600000; let r = 0; for (let k = CDL.length - 1; k >= 0; k--) { const x = CDL[k]; if (x.t > T) continue; if (x.t < T - W) break; if (x.dir === d) return d; r = x.dir; } return r; }
+  function riskAdj(t, b) {
+    if (!t || t.ext || !t.legs || !t.legs.length) return;
+    if (V.blockT && V.blockT.some(x => { const [w, dd] = x.split(":"); return (t.window || "").startsWith(w) && (!dd || +dd === t.dir); })) { t.state = "lejárt"; t.closeT = b.t; t.zoneBlocked = true; return; }
+    const d = t.dir, e = t.legs[0].p, T = b.t + 300000;
+    // V.patFilt (Zsófi, 2026-12-06 – „a kialakuló mintákat tessék komolyan venni”): nem nyílik kör egy alakuló 4h/1D minta ellen,
+    //  amelynek célja legalább 5 %-ra van; V.patTp: a cél a legközelebbi azonos irányú (alakuló vagy kitört) 4h/1D minta célja (≥ 3 %);
+    //  V.patStop: a stop az azonos irányú minta érvénytelenítési szintje (ha a belépő mögött van, 25 %-on belül) – a mögötte lévő
+    //  DCA-lábak kimaradnak; a kör mérete ebből a kockázatból (V.riskPct)
+    const H = szNow ? szNow.hyps.filter(h => h.tf === "4h" || h.tf === "1D") : [];
+    if (V.patFilt && H.some(h => h.state === "alakul" && h.dir === -d && Math.abs(h.target / e - 1) >= 0.05)) { t.state = "lejárt"; t.closeT = b.t; t.zoneBlocked = true; return; }
+    if (V.cdl) { const c = cdlDir(T, d); if (V.cdl === "conf" && c !== d) { t.state = "lejárt"; t.closeT = b.t; t.zoneBlocked = true; return; }
+      if (V.cdl === "boost" && t.unit > 0) t.unit *= c === d ? (V.cdlX ?? 1.25) : c === -d ? 0.5 : 1; }
+    // V.vote (Zsófi, 2026-12-06 – „a belépés irányát az együttállás döntse el”): irányszavazás [−1, 1] – szerkezetolvasó (minták,
+    //  zászló, ék, Wyckoff-olvasatok; súly V.voteW[0]), volumendivergencia (cfg.vdAt), Wyckoff (megerősítve), nagy idősíkú RSI,
+    //  gyertyaformák. A többséggel szemben (≤ −V.vote) nem nyílik kör; erős egyetértésnél (≥ V.voteBig) a méret V.voteX-szeres.
+    // V.zoneN (Zsófi, 2026-12-06 – „azt a láncszemet, amit már kétszer lekereskedtek rövid időn belül, szkippelni kell”)
+    if (V.zoneN) { const W = (V.zoneWin ?? 24) * 3600000, tol = V.zoneTol ?? 0.01;
+      const n = trades.filter(x => x !== t && !x.ext && x.dir === d && x.fills && x.fills.length && x.fills[0].t >= b.t - W && Math.abs(x.fills[0].p / e - 1) <= tol).length;
+      if (n >= V.zoneN) { t.state = "lejárt"; t.closeT = b.t; t.zoneBlocked = true; return; } }
+    if (V.vote) { const W = V.voteW || [2, 1, 1, 1, 0.5]; let sc = 0, sw = 0; const add = (w, x) => { if (x == null || !isFinite(x)) return; sc += w * x; sw += w; };
+      const sm = szNow && szNow.sum; if (sm && sm.bull + sm.bear > 0) add(W[0], (sm.bull - sm.bear) / (sm.bull + sm.bear));
+      if (cfg.vdAt) add(W[1], Math.sign(cfg.vdAt(T) || 0));
+      { const { wt } = wyType(T, "vote"), w0 = cfg.wyAt ? cfg.wyAt(T) : null, ev = (w0 && w0.events) || [];
+        if (/akkumul/i.test(wt) && ev.includes("Spring") && ev.includes("SOS")) add(W[2], 1); else if (/disztrib/i.test(wt) && ev.includes("UTAD") && ev.includes("SOW")) add(W[2], -1); else add(W[2], 0); }
+      { const x = htfAt(T); add(W[3], x.os && !x.ob ? 1 : x.ob && !x.os ? -1 : 0); }
+      if (W[4]) add(W[4], cdlDir(T, d));
+      const v = sw ? sc / sw : 0; t.vote = +v.toFixed(2);
+      if (d * v <= -V.vote) { t.state = "lejárt"; t.closeT = b.t; t.zoneBlocked = true; return; }
+      if (V.voteBig && d * v >= V.voteBig && t.unit > 0) t.unit *= (V.voteX ?? 1.5); }
+    const same = H.filter(h => h.dir === d && (h.state === "alakul" || h.state === "kitört"));
+    if (V.patTp) { const c = same.map(h => h.target).filter(p => d * (p - e) / e >= 0.03).sort((x, y) => d * (x - y))[0]; if (c != null) setTp(t, c - d * 2 * tick, "minta célja (4h/1D)", b); }
+    let ps = null; if (V.patStop) { const c = same.map(h => h.stop).filter(p => p > 0 && d * (e - p) > 0 && d * (e - p) / e <= 0.25).sort((x, y) => d * (y - x))[0]; if (c != null) ps = c; }
+    if (V.dcaW && V.dcaW !== 1) for (let k = 1; k < t.legs.length; k++) t.legs[k].p = e + (t.legs[k].p - e) * V.dcaW;
+    if (V.maxDca != null) for (let k = V.maxDca + 1; k < t.legs.length; k++) { t.legs[k].units = 0; t.legs[k].off = true; t.legs[k].p = d > 0 ? -1 : 1e12; }
+    if (ps != null) for (let k = 1; k < t.legs.length; k++) if (!t.legs[k].off && d * (t.legs[k].p - ps) <= 0) { t.legs[k].units = 0; t.legs[k].off = true; t.legs[k].p = d > 0 ? -1 : 1e12; }
+    if (V.dcaStop || ps != null) { const lastK = Math.min(t.legs.length - 1, V.maxDca ?? 3); let j = lastK; while (j > 0 && t.legs[j].off) j--; t.hs = ps != null ? ps : t.legs[j].p * (1 - d * V.dcaStop);
+      if (V.riskPct && t.sub && t.unit > 0) { let lossU = 0; for (let k = 0; k <= j; k++) lossU += (t.legs[k].units || 0) * d * (t.legs[k].p - t.hs);
+        const eqR = sizeEq(t.sub, b.t); if (lossU > 0) { const cap = V.riskPct * eqR / lossU; if (t.unit > cap) t.unit = Math.max(0.0001, cap); } } }
+  }
+  function htfAdj(t, b) { riskAdj(t, b); if (t && t.zoneBlocked) return t; if (t && !t.ext && (V.noShortZ || V.noLongZ) && t.legs && t.legs[0] && zoneBlock(t.dir, t.legs[0].p, b.t + 300000)) { t.state = "lejárt"; t.closeT = b.t; t.zoneBlocked = true; return t; }
     if (V.htf && V.htfAll && t && t.unit > 0 && !t.ext) { const c = htfCaution(t.dir, b.t + 300000); if (c > 0 && c < 1) { t.unit = Math.max(0.1, Math.floor(t.unit * c * 10) / 10); t.htfC = c; } } return t; }
   function htfCaution(dir, T) { if (!V.htf || V.htf === "size") return 1; const x = htfAt(T); if (dir < 0 ? x.os : x.ob) return V.htf === "block" ? 0 : (V.htfX ?? 0.5); return 1; }
   // V.htf (Zsófi, 2026-12-05 – „nagyobb időtávú RSI harmadik jelnek … óvatosan a shorttal, bármi shortjával”): napi és heti RSI(14)
