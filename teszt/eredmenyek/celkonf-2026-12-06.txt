@@ -1,0 +1,30 @@
+hype: a célt elérő esetek 403, ebből fordult 62%  (sáv ±0.5%)
+  RBME                   False  n= 401  fordult  61%
+  RBME                   True   n=   2  fordult 100%
+  VPOC                   False  n= 396  fordult  61%
+  VPOC                   True   n=   7  fordult 100%
+  egybeesések száma      0      n= 162  fordult  59%
+  egybeesések száma      1      n= 148  fordult  64%
+  egybeesések száma      2      n=  93  fordult  61%
+  határ (≥3 forduló)     False  n= 191  fordult  61%
+  határ (≥3 forduló)     True   n= 212  fordult  62%
+  rés (bármely)          False  n= 302  fordult  61%
+  rés (bármely)          True   n= 101  fordult  63%
+  rés 4h/1D              False  n= 352  fordult  61%
+  rés 4h/1D              True   n=  51  fordult  65%
+  rés sárga/lila         False  n= 370  fordult  61%
+  rés sárga/lila         True   n=  33  fordult  67%
+btc: a célt elérő esetek 473, ebből fordult 52%  (sáv ±0.5%)
+  RBME                   False  n= 467  fordult  52%
+  RBME                   True   n=   6  fordult  67%
+  egybeesések száma      0      n= 127  fordult  65%
+  egybeesések száma      1      n= 177  fordult  48%
+  egybeesések száma      2      n= 169  fordult  47%
+  határ (≥3 forduló)     False  n= 162  fordult  65%
+  határ (≥3 forduló)     True   n= 311  fordult  46%
+  rés (bármely)          False  n= 294  fordult  54%
+  rés (bármely)          True   n= 179  fordult  49%
+  rés 4h/1D              False  n= 367  fordult  53%
+  rés 4h/1D              True   n= 106  fordult  50%
+  rés sárga/lila         False  n= 405  fordult  51%
+  rés sárga/lila         True   n=  68  fordult  57%
