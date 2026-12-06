@@ -1,0 +1,9 @@
+1D  piros  kicsi  n=   2  fordult    0%  vak sáv    0%  1.félév   0%  2.félév   0%
+1h  lila   kicsi  n=  59  fordult   36%  vak sáv   40%  1.félév   0%  2.félév  38%
+1h  piros  kicsi  n= 348  fordult   32%  vak sáv   35%  1.félév  37%  2.félév  31%
+1h  sárga  kicsi  n=  71  fordult   38%  vak sáv   36%  1.félév   0%  2.félév  42%
+1h  zöld   kicsi  n= 409  fordult   37%  vak sáv   45%  1.félév  36%  2.félév  37%
+4h  lila   kicsi  n=   6  fordult   83%  vak sáv   40%  1.félév   0%  2.félév  83%
+4h  piros  kicsi  n=  43  fordult   37%  vak sáv   22%  1.félév  33%  2.félév  38%
+4h  sárga  kicsi  n=   9  fordult   56%  vak sáv   62%  1.félév   0%  2.félév  56%
+4h  zöld   kicsi  n=  55  fordult   35%  vak sáv   47%  1.félév   0%  2.félév  37%
