@@ -62,20 +62,24 @@ def run(tf, ms, HOR):
             P0, P1 = a[2], b[2]; pole = P0 - P1
             if pole < POLE * A[b[1]]: continue
             steps_piv = [x[0] for x in stair if x[0][1] >= a[1]]
-            cons = []
-            for r in pv[q + 2:q + 8]:
+            # ELŐRETEKINTÉS NÉLKÜL (javítva 2026-12-06): a zászló pivotjait sorban vesszük; minden új (megerősített) zászló-alj után
+            # csak az addig ismert pivotokból számolunk, és a kitörést a következő pivot megerősítéséig keressük
+            cons = []; bo = None
+            nxt = pv[q + 1:q + 9]
+            for jx, r in enumerate(nxt[1:], start=1):
                 if r[2] > P0 or (r[0] == 'a' and r[2] < P1): break
                 cons.append(r)
-            hs_ = [r for r in cons if r[0] == 'c']; ls_ = [r for r in cons if r[0] == 'a']
-            if not hs_ or not ls_: continue
-            c = max(hs_, key=lambda r: r[2]); d = ls_[-1]
-            P2, P3 = c[2], d[2]
-            if not (P3 > P1 and (P2 - P1) <= 0.618 * pole and d[1] > c[1] - 10 ** 9): continue
-            slope = (P3 - P1) / (d[1] - b[1]); line = lambda i: P1 + slope * (i - b[1])
-            bo = None; last_conf = cons[-1][3]
-            for i in range(d[3], min(n, d[3] + 3 * (d[1] - b[1]) + 5)):
-                if TOP[i] > P2: break
-                if BOT[i] < line(i): bo = i; break      # kanóccal is kitörés (Zsófi, 2026-12-06)
+                if r[0] != 'a': continue
+                hs_ = [x for x in cons if x[0] == 'c']
+                if not hs_: continue
+                c = max(hs_, key=lambda x: x[2]); d = r; P2, P3 = c[2], d[2]
+                if not (P3 > P1 and (P2 - P1) <= 0.618 * pole): continue
+                slope = (P3 - P1) / (d[1] - b[1]); line = lambda i, P1=P1, slope=slope, b1=b[1]: P1 + slope * (i - b1)
+                stop_i = nxt[jx + 1][3] if jx + 1 < len(nxt) else n          # a következő pivot megerősítéséig
+                for i in range(d[3], min(n, stop_i, d[3] + 3 * (d[1] - b[1]) + 5)):
+                    if TOP[i] > P2: break
+                    if BOT[i] < line(i): bo = i; break      # kanóccal is kitörés (Zsófi, 2026-12-06)
+                if bo is not None: break
             if bo is None: continue
             B = line(bo)
             steps = sorted([(x[1], x[2]) for x in steps_piv], key=lambda z: -z[1])

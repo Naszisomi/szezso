@@ -33,8 +33,9 @@ for (const [tf, [B, sec]] of Object.entries(TF)) {
     const iA = B.findIndex(b => b.t === ln[0]), iB = B.findIndex(b => b.t === ln[2]); if (iA < 0 || iB <= iA) continue;
     const sl = (ln[3] - ln[1]) / (iB - iA), L = k => ln[1] + sl * (k - iA);
     const lastPiv = Math.max(...s.piv.map(p => p[1]));
-    let k = lastPiv + 1; while (k <= s.i && !(d > 0 ? B[k].h > L(k) : B[k].l < L(k))) k++;
-    if (k > s.i) continue;
+    // ELŐRETEKINTÉS NÉLKÜL (javítva 2026-12-06): az utolsó érintési pont megerősítését nem ismerjük, ezért a kanócos
+    // visszakeresés helyett a motor (záróáras) kitörési gyertyáját vesszük – a kitörési pont a vonal értéke ott
+    const k = s.i;
     const BP = L(k);
     // pivotok valós árban: a tükrözött futásban a 'H' a valós mélypont – az irány szerint választjuk az ellenkező oldalt
     const opp = s.piv.filter(p => (d > 0 ? p[0] === 'L' : p[0] === 'L')).sort((a, b) => a[1] - b[1]);   // a transzformált térben mindig 'L' az ellenoldal
