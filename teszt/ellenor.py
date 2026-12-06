@@ -20,7 +20,20 @@ def bad(k, msg):
     if len(ex[k]) < 3: ex[k].append(msg)
 legs = []   # (idő, számla, kör, változás) az egész számla újraszámolásához
 for t in T['trades']:
-    d = t['dir']; ev = sorted([(f['t'], 0, f) for f in t['fills']] + [(e['t'], 1, e) for e in t['exits']], key=lambda x: (x[0], x[1]))
+    d = t['dir']
+    # azonos 5m gyertyán belüli töltés és kilépés sorrendje nem dönthető el a dumpból: előbb töltés-előbb, ha az nem egyezik, kilépés-előbb
+    # (a kör teljes realizáltja sorrendtől független, ezt a 'realizált eltér' külön ellenőrzi)
+    def _mis(key):
+        qq = cc = 0.0; m = 0
+        for tt, kind, x in sorted([(f['t'], 0, f) for f in t['fills']] + [(e['t'], 1, e) for e in t['exits']], key=key):
+            if kind == 0: qq += x['qty']; cc += x['qty'] * x['p']
+            else:
+                a = cc / qq if qq > 0 else 0; pn = d * (x['p'] - a) * x['qty']
+                if x.get('pnl') is not None and abs(pn - x['pnl']) > 0.01 + 1e-6 * abs(pn): m += 1
+                cc -= a * x['qty']; qq -= x['qty']
+        return m
+    k1 = lambda x: (x[0], x[1]); k2 = lambda x: (x[0], -x[1])
+    ev = sorted([(f['t'], 0, f) for f in t['fills']] + [(e['t'], 1, e) for e in t['exits']], key=k2 if _mis(k1) and not _mis(k2) else k1)
     q = 0.0; cost = 0.0; rsum = 0.0; tid = t['id']
     for tt, kind, x in ev:
         hl = BT.get(int(tt))
