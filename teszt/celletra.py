@@ -16,7 +16,9 @@ random.seed(11)
 eszk = sys.argv[1] if len(sys.argv) > 1 else 'hype'
 K = float(sys.argv[2]) if len(sys.argv) > 2 else 2.0      # zigzag küszöb ATR-ben
 POLE = float(sys.argv[3]) if len(sys.argv) > 3 else 4.0   # minimális rúd ATR-ben
-D = json.load(open(f'data/h24-{eszk}.json'))
+import os
+SRCF = os.environ.get('SRC') or f'data/h24-{eszk}.json'
+D = json.load(open(SRCF))
 src = np.array(D['b5'] if 'b5' in D else D['b1h'], float)
 T0, O0, H0, L0, C0 = src[:, 0], src[:, 1], src[:, 2], src[:, 3], src[:, 4]
 

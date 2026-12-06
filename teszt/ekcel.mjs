@@ -11,7 +11,7 @@
 import fs from 'fs'; import path from 'path';
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const { patterns2 } = await import(path.join(ROOT, 'js/engine/patterns2.js'));
-const D = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/h24-hype.json')));
+const D = JSON.parse(fs.readFileSync(process.env.SRC || path.join(ROOT, 'data/h24-hype.json')));
 const dec = a => a.map(x => ({ t: x[0], o: x[1], h: x[2], l: x[3], c: x[4], v: x[5], done: true }));
 const H1 = dec(D.b1h), MID = H1[Math.floor(H1.length / 2)].t;
 const TF = { '1h': [H1, 3600], '4h': [dec(D.b4h), 14400] };
@@ -54,7 +54,7 @@ for (const [tf, [B, sec]] of Object.entries(TF)) {
     }
   }
 }
-fs.writeFileSync('/tmp/ekcel.json', JSON.stringify(rows));
+fs.writeFileSync(process.env.OUT || '/tmp/ekcel.json', JSON.stringify(rows));
 const pct = x => `${Math.round(100 * x)}%`.padStart(4);
 console.log('HYPE ék – Zsófi két átmérője, kanócos kitörés (Minták v2 felismerés)');
 for (const tf of ['1h', '4h']) for (const nm of ['TP1 kisebb átmérő', 'TP2 nagyobb átmérő']) {

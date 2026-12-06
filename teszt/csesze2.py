@@ -15,7 +15,8 @@ import numpy as np
 from collections import defaultdict
 random.seed(3)
 K = float(sys.argv[1]) if len(sys.argv) > 1 else 1.0
-D = json.load(open('data/h24-hype.json')); src = np.array(D['b5'], float)
+import os
+D = json.load(open(os.environ.get('SRC') or 'data/h24-hype.json')); src = np.array(D['b5'], float)
 T0, O0, H0a, L0a, C0 = src.T[:5]
 
 def agg(ms):
@@ -84,7 +85,7 @@ for tf, ms, HOR in (('15m', 900000, 4 * 24 * 7), ('1h', 3600000, 24 * 14), ('4h'
                         if H[i] >= ref * (1 + dt): cs += 1; break
                 rows.append(dict(tf=tf, mb=mb, cel=nm, hit=hit, ctrl=cs / 5, dt=dt, di=di, half=int(T[k] >= T[n // 2]), t=int(T[k]), ms=ms, hor=HOR, entry=entry, tgt=tgt, inv=hl_p, skip=0))
             break
-json.dump(rows, open('/tmp/csesze2.json', 'w'))
+json.dump(rows, open(os.environ.get('OUT') or '/tmp/csesze2.json', 'w'))
 print('HYPE csésze füllel – Zsófi szabálya: belépő a fül szerkezetének (kanócos) megtörésénél, érvénytelenítés a fül alja alatt')
 g = defaultdict(list)
 for r in rows:
