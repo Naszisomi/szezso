@@ -34,14 +34,15 @@ export function veszState() {
   if (F && F.bars) {
     const id = F.insts.map(x => x.instId).find(x => x.startsWith("HYPE") && (F.bars.get(x) || []).filter(b => b.n).length > 24);
     const A = id ? F.bars.get(id).filter(b => now - b.t < 86400000 + BUCKET) : [];
-    if (A.length > 24) {
+    if (A.length > 24 && now - A[A.length - 1].t < 2 * BUCKET) {   // JAVÍTVA 2026-12-06: régi (a felvétel szünete előtti) vödörből nem jelez
       const L = A[A.length - 1], P = A.slice(0, -1);
       const spr = L.bk ? L.spr / L.bk : NaN, sprM = med(P.filter(b => b.bk).map(b => b.spr / b.bk)), rs = spr / sprM;
       out.push({ k: "Spread", v: isFinite(rs) ? `${rs.toFixed(1)}× a mediánhoz` : "–", s: lvl(rs, 2, 3) });
       const W = A.flatMap(b => b.dwF || []).filter(w => w && w.dB); if (W.length > 10) { const w = W[W.length - 1], mB = med(W.map(x => x.dB[0])), mA = med(W.map(x => x.dA[0]));
         const rB = w.dB[0] / mB, rA = w.dA[0] / mA, r = Math.min(rB, rA);
         out.push({ k: "Könyv ±1 %", v: `vétel ${Math.round(rB * 100)} %, eladás ${Math.round(rA * 100)} % (a mediánhoz)`, s: lvl(r, 0.6, 0.4, false) }); }
-      const R = A.slice(-3), buy = R.reduce((x, b) => x + b.buy, 0), sell = R.reduce((x, b) => x + b.sell, 0), vM = med(P.map(b => b.buy + b.sell)) * 3, vr = (buy + sell) / vM;
+      // JAVÍTVA 2026-12-06: csak az utolsó 15 perc vödrei (ha a felvétel szünetelt, a „-3. vödör” órákkal korábbi is lehetett)
+      const R = A.filter(b => b.t > L.t - 3 * BUCKET), buy = R.reduce((x, b) => x + b.buy, 0), sell = R.reduce((x, b) => x + b.sell, 0), vM = med(P.map(b => b.buy + b.sell)) * 3, vr = (buy + sell) / vM;
       const sh = buy + sell > 0 ? Math.max(buy, sell) / (buy + sell) : 0, pS = vr >= 3 && sh >= 0.7 ? 2 : vr >= 2 && sh >= 0.65 ? 1 : 0;
       out.push({ k: "Piaci nyomás (15 p)", v: `${sell >= buy ? "eladó" : "vevő"} ${Math.round(sh * 100)} %, volumen ${isFinite(vr) ? vr.toFixed(1) : "–"}×`, s: pS });
       const OI = A.filter(b => b.oi); if (OI.length > 12) { const o1 = OI[OI.length - 1].oi[0], o0 = (OI.find(b => b.t >= OI[OI.length - 1].t - 3600000) || OI[0]).oi[0], ch = (o1 - o0) / o0;
@@ -50,7 +51,10 @@ export function veszState() {
       out.push({ k: "Sebesség (5 p)", v: isFinite(rm) ? `${rm.toFixed(1)}× a mediánhoz (${L.c >= L.o ? "+" : "−"}${(mv / L.o * 100).toFixed(2)} %)` : "–", s: lvl(rm, 4, 6) });
     } else out.push({ k: "Order flow", v: "még kevés az élő adat (kb. 2 óra kell)", s: 0 });
     const bid = F.insts.map(x => x.instId).find(x => x.startsWith("BTC")), B = bid ? (F.bars.get(bid) || []).filter(b => b.n) : [];
-    if (B.length > 3) { const b0 = B[B.length - 3], b1 = B[B.length - 1], ch = (b1.c - b0.o) / b0.o; out.push({ k: "BTC (15 p)", v: `${ch >= 0 ? "+" : ""}${(ch * 100).toFixed(2)} %`, s: lvl(Math.abs(ch), 0.015, 0.025) }); }
+    // JAVÍTVA 2026-12-06: a BTC 15 perces mozgása csak folytonos felvételből (eddig a felvétel szünete miatt órák/napok mozgását
+    //  mutatta 15 percesnek – pl. „−14,26 %” 2026-12-05 13:40-kor); ha a legutóbbi vödör régebbi 10 percnél, nem számol
+    const B15 = B.length ? B.filter(b => b.t > B[B.length - 1].t - 3 * BUCKET) : [];
+    if (B15.length >= 2 && now - B[B.length - 1].t < 2 * BUCKET) { const b0 = B15[0], b1 = B15[B15.length - 1], ch = (b1.c - b0.o) / b0.o; out.push({ k: "BTC (15 p)", v: `${ch >= 0 ? "+" : ""}${(ch * 100).toFixed(2)} %`, s: lvl(Math.abs(ch), 0.015, 0.025) }); }
   } else out.push({ k: "Order flow", v: "a rögzítő nem fut", s: 0 });
   if (ext.usdc) { const dv = Math.abs(ext.usdc - 1); out.push({ k: "USDC/USDT", v: ext.usdc.toFixed(4), s: lvl(dv, 0.002, 0.004) }); }
   if (ext.fund != null) out.push({ k: "Funding (8 ó)", v: `${(ext.fund * 100).toFixed(4)} %`, s: lvl(Math.abs(ext.fund), 0.0005, 0.001) });
