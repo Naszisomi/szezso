@@ -636,9 +636,13 @@ export function* simulateSBGen(bars, cfg) {
     if (V.vesz && k >= 1 && !t.v5k && veszRed(b.t)) { t.filled = k + 1; t.legs[k].skip = "vészjelző"; wlog(t, `${side(t.dir)} DCA${k} kimarad – piros vészjelző`); return; }
     // v5 körkörös DCA: a láb a következő számlán nyílik külön körként
     if (V.circ && k >= 1 && t.sub && !t.ext && !t.hg && !t.rec && !t.v5k) { circChild(t, k, b, rate); return; }
-    const l = t.legs[k], q = l.units * t.unit, fee = q * l.p * rate;
+    const l = t.legs[k]; if (l.p > b.h || l.p < b.l) l.p = Math.min(b.h, Math.max(b.l, l.p));   // JAVÍTVA 2026-12-06: a töltési ár sem lehet a gyertyán kívül
+    const q = l.units * t.unit, fee = q * l.p * rate;
     if (t.sub) realSub[t.sub] = (realSub[t.sub] || 0) - fee;
-    t.qty += q; t.open += q; t.cost += q * l.p; t.avg = t.cost / t.qty; t.filled = k + 1; t.lastFill = b.t; t.fees += fee;
+    // JAVÍTVA 2026-12-06 (a független ellenőrző találta): az átlagár a NYITOTT rész átlaga – eddig egy részleges zárás (rész-TP,
+    //  tehercsökkentés) utáni DCA-töltés a már lezárt mennyiséget is beleszámolta (cost / qty), így rossz átlagárral zárt
+    { const na = t.open > 0 ? (t.avg * t.open + q * l.p) / (t.open + q) : l.p; t.qty += q; t.open += q; t.avg = na; t.cost = na * t.qty; }
+    t.filled = k + 1; t.lastFill = b.t; t.fees += fee;
     t.fills.push({ t: b.t, p: l.p, qty: q, why: k ? "DCA" + k : "entry", fee });
     real += -fee; events.push({ t: b.t, acc: "SB", sub: t.sub || undefined, pnl: -fee, trade: t.id, why: `SB ${side(t.dir)} ${k ? "DCA" + k : "entry"} díj` });
     if (t.state === "vár") t.state = "aktív";
@@ -695,6 +699,7 @@ export function* simulateSBGen(bars, cfg) {
     if (x) wlog(t, `${side(t.dir)} TP1 (60 %) → ${f3(x.p)} (${x.why}), TP2 marad ${f3(t.tp2.p)}`);
   };
   const closePart = (t, q, px, b, why, rate) => {
+    px = Math.min(b.h, Math.max(b.l, px));   // JAVÍTVA 2026-12-06 (független ellenőrző): a kilépési ár nem lehet a gyertyán kívül
     const fee = q * px * rate, pnl = t.dir * (px - t.avg) * q;
     if (t.sub) realSub[t.sub] = (realSub[t.sub] || 0) + pnl - fee;
     t.open -= q; t.fees += fee; t.realized += pnl; t.exits.push({ t: b.t, p: px, qty: q, why, pnl, fee });
@@ -1007,7 +1012,7 @@ export function* simulateSBGen(bars, cfg) {
                 const A = fr != null && fr < 0 && bb != null && bb > dh / 2, Bm = H.J[k] < 0 && h.c < (H.mx[k] + H.mn[k]) / 2; sg = A || Bm; if (sg) t.dynWhy = A ? "negatív funding + HYPE-specifikus esés" : "1h J < 0 a meridián alatt"; } }
             if (sg) { const P = b.c, R = V.dynRoom ?? 0.1, Pw = P * (1 - d * R), room = eqAt(t.sub, Pw) - mmAt(t.sub, Pw), qmax = room / (R * P + 0.01 * Pw);
               const q = Math.min(V.dynB * t.unit, Math.max(0, qmax)); t.dynBoost = true;
-              if (q > 0) { const fee = q * P * TAKER_; realSub[t.sub] = (realSub[t.sub] || 0) - fee; t.qty += q; t.open += q; t.cost += q * P; t.avg = t.cost / t.qty; t.lastFill = b.t; t.fees += fee;
+              if (q > 0) { const fee = q * P * TAKER_; realSub[t.sub] = (realSub[t.sub] || 0) - fee; { const na = t.open > 0 ? (t.avg * t.open + q * P) / (t.open + q) : P; t.qty += q; t.open += q; t.avg = na; t.cost = na * t.qty; } t.lastFill = b.t; t.fees += fee;
                 t.fills.push({ t: b.t, p: P, qty: q, why: "mélypont-láb", fee }); real -= fee; events.push({ t: b.t, acc: "SB", sub: t.sub, pnl: -fee, trade: t.id, why: `SB ${side(d)} mélypont-láb díj` });
                 wlog(t, `${side(d)} mélypont-láb ${f3(q)} db piaci ${f3(P)} (${t.dynWhy || "1h fordulógyertya, RSI, volumencsúcs"})`); t.dynNow = true; } } } } }
       if (t.dynNow) { t.dynNow = false; if (V.dynTp) { t.dynX = true; setTp(t, t.avg + d * V.dynTp * (t.atr || atr[i]), `gyors kilépés: átlagár + ${V.dynTp} ATR (mélypontjeles DCA után)`, b); } }
