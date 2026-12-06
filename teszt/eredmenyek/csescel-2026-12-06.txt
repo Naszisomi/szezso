@@ -1,0 +1,25 @@
+HYPE csésze füllel – Zsófi két átlója (belépő a fül alján, Minták v2)
+15m long (csésze)        TP1 jobb perem–alj        n=464  teljesül  11%  véletlen  17%  | félévek   9%/ 17%   13%/ 17%  | medián táv 2.9%
+15m long (csésze)        TP2 bal perem–alj         n=464  teljesül  11%  véletlen  18%  | félévek   9%/ 15%   13%/ 20%  | medián táv 2.8%
+15m long (csésze)        TP1, stop a csésze alján  n=464  teljesül  28%  véletlen  33%  | félévek  26%/ 31%   30%/ 36%  | medián táv 2.9%
+15m long (csésze)        TP2, stop a csésze alján  n=464  teljesül  29%  véletlen  33%  | félévek  27%/ 32%   31%/ 35%  | medián táv 2.8%
+15m short (ford. csésze) TP1 jobb perem–alj        n=496  teljesül   8%  véletlen  16%  | félévek   8%/ 15%    9%/ 18%  | medián táv 2.8%
+15m short (ford. csésze) TP2 bal perem–alj         n=496  teljesül   9%  véletlen  17%  | félévek   8%/ 17%   10%/ 16%  | medián táv 2.7%
+15m short (ford. csésze) TP1, stop a csésze alján  n=496  teljesül  29%  véletlen  35%  | félévek  27%/ 33%   32%/ 37%  | medián táv 2.8%
+15m short (ford. csésze) TP2, stop a csésze alján  n=496  teljesül  30%  véletlen  35%  | félévek  28%/ 34%   32%/ 36%  | medián táv 2.7%
+1h  long (csésze)        TP1 jobb perem–alj        n=125  teljesül  10%  véletlen  17%  | félévek   8%/ 18%   13%/ 16%  | medián táv 5.7%
+1h  long (csésze)        TP2 bal perem–alj         n=125  teljesül  10%  véletlen  17%  | félévek   8%/ 16%   13%/ 18%  | medián táv 5.2%
+1h  long (csésze)        TP1, stop a csésze alján  n=125  teljesül  31%  véletlen  35%  | félévek  29%/ 31%   33%/ 40%  | medián táv 5.7%
+1h  long (csésze)        TP2, stop a csésze alján  n=125  teljesül  34%  véletlen  36%  | félévek  29%/ 35%   38%/ 36%  | medián táv 5.2%
+1h  short (ford. csésze) TP1 jobb perem–alj        n=105  teljesül   5%  véletlen  16%  | félévek   3%/ 17%    6%/ 15%  | medián táv 5.6%
+1h  short (ford. csésze) TP2 bal perem–alj         n=105  teljesül   6%  véletlen  17%  | félévek   3%/ 16%    9%/ 19%  | medián táv 5.4%
+1h  short (ford. csésze) TP1, stop a csésze alján  n=105  teljesül  24%  véletlen  33%  | félévek  19%/ 30%   30%/ 36%  | medián táv 5.6%
+1h  short (ford. csésze) TP2, stop a csésze alján  n=105  teljesül  27%  véletlen  34%  | félévek  22%/ 33%   32%/ 36%  | medián táv 5.4%
+4h  long (csésze)        TP1 jobb perem–alj        n= 27  teljesül  11%  véletlen  21%  | félévek   0%/ 25%   20%/ 17%  | medián táv 9.2%
+4h  long (csésze)        TP2 bal perem–alj         n= 27  teljesül  11%  véletlen  20%  | félévek   0%/ 15%   20%/ 24%  | medián táv 8.7%
+4h  long (csésze)        TP1, stop a csésze alján  n= 27  teljesül  26%  véletlen  37%  | félévek  17%/ 38%   33%/ 36%  | medián táv 9.2%
+4h  long (csésze)        TP2, stop a csésze alján  n= 27  teljesül  26%  véletlen  39%  | félévek  17%/ 40%   33%/ 37%  | medián táv 8.7%
+4h  short (ford. csésze) TP1 jobb perem–alj        n= 22  teljesül   5%  véletlen  17%  | félévek   0%/  9%   11%/ 29%  | medián táv 10.6%
+4h  short (ford. csésze) TP2 bal perem–alj         n= 22  teljesül   5%  véletlen  13%  | félévek   0%/ 11%   11%/ 16%  | medián táv 11.2%
+4h  short (ford. csésze) TP1, stop a csésze alján  n= 22  teljesül  32%  véletlen  27%  | félévek  31%/ 25%   33%/ 31%  | medián táv 10.6%
+4h  short (ford. csésze) TP2, stop a csésze alján  n= 22  teljesül  32%  véletlen  25%  | félévek  31%/ 25%   33%/ 24%  | medián táv 11.2%
