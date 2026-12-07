@@ -1,0 +1,21 @@
+# Reakk-közép mérés (2026-12-07), HYPE 2 év, az app Wyckoff-indikátorával; független ellenőrzés 5m-en: 198/198 egyezés
+1h long (alsó negyed)              n= 98  közép 76% (véletlen 68%)  túloldal 51% (véletlen 42%)  érvénytelen a közép előtt 24%
+   1. félév                        n= 48  közép 73% (véletlen 69%)  túloldal 52% (véletlen 42%)  érvénytelen a közép előtt 27%
+   2. félév                        n= 50  közép 78% (véletlen 67%)  túloldal 50% (véletlen 42%)  érvénytelen a közép előtt 22%
+   esés után kezdődő tartomány     n= 55  közép 65% (véletlen 69%)  túloldal 42% (véletlen 43%)  érvénytelen a közép előtt 35%
+   emelkedés után kezdődő tartomány n= 43  közép 88% (véletlen 66%)  túloldal 63% (véletlen 41%)  érvénytelen a közép előtt 12%
+1h short (felső negyed)            n=100  közép 81% (véletlen 68%)  túloldal 47% (véletlen 41%)  érvénytelen a közép előtt 19%
+   1. félév                        n= 49  közép 84% (véletlen 68%)  túloldal 47% (véletlen 40%)  érvénytelen a közép előtt 16%
+   2. félév                        n= 51  közép 78% (véletlen 68%)  túloldal 47% (véletlen 42%)  érvénytelen a közép előtt 22%
+   esés után kezdődő tartomány     n= 60  közép 90% (véletlen 68%)  túloldal 62% (véletlen 40%)  érvénytelen a közép előtt 10%
+   emelkedés után kezdődő tartomány n= 40  közép 68% (véletlen 68%)  túloldal 25% (véletlen 41%)  érvénytelen a közép előtt 33%
+4h long (alsó negyed)              n= 18  közép 78% (véletlen 68%)  túloldal 39% (véletlen 43%)  érvénytelen a közép előtt 22%
+   1. félév                        n=  8  közép 88% (véletlen 71%)  túloldal 63% (véletlen 46%)  érvénytelen a közép előtt 13%
+   2. félév                        n= 10  közép 70% (véletlen 66%)  túloldal 20% (véletlen 40%)  érvénytelen a közép előtt 30%
+   esés után kezdődő tartomány     n=  6  közép 67% (véletlen 63%)  túloldal 50% (véletlen 38%)  érvénytelen a közép előtt 33%
+   emelkedés után kezdődő tartomány n= 12  közép 83% (véletlen 70%)  túloldal 33% (véletlen 45%)  érvénytelen a közép előtt 17%
+4h short (felső negyed)            n= 21  közép 76% (véletlen 66%)  túloldal 38% (véletlen 36%)  érvénytelen a közép előtt 24%
+   1. félév                        n= 11  közép 55% (véletlen 67%)  túloldal 18% (véletlen 33%)  érvénytelen a közép előtt 45%
+   2. félév                        n= 10  közép 100% (véletlen 65%)  túloldal 60% (véletlen 40%)  érvénytelen a közép előtt 0%
+   esés után kezdődő tartomány     n= 12  közép 67% (véletlen 65%)  túloldal 33% (véletlen 34%)  érvénytelen a közép előtt 33%
+   emelkedés után kezdődő tartomány n=  9  közép 89% (véletlen 68%)  túloldal 44% (véletlen 40%)  érvénytelen a közép előtt 11%
