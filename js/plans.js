@@ -56,7 +56,13 @@ function trendFn(daily, n = 20) {
 // átlagára után), napi trendszűrő (20 napos EMA), korai zárás csak RSI ≥ 80 / J > 100 (short: ≤ 20 / < 0); egy 102 000 $-os számla
 export const WIN_V = { noGrid: 1, noSB: 1, noRSI: 1, extTrend: 20, extExR: 80, extExJ: 100, extMax: 2, extGap: 2, extLiq: 1 };   // extLiq: az izolált pozíció likvidálódik, ha elfogy a margin
 // az összimulációban is a valóság szerint: a cross számlák (rács, SB) és az izolált extrém izo is likvidálódhat
-export const REAL_V = { gridLiq: 1, sbLiq: 1, extLiq: 1 };
+export const REAL_V_475 = { gridLiq: 1, sbLiq: 1, extLiq: 1 };
+// v4.76 (Zsófi, 2026-12-07 – „mindent csinálj meg úgy, ahogyan írtad”): a 14 piacos mérés nyertese (R60) élesben – fix DCA-létra
+//  (DCA1 = belépő −10 $, aztán 56,6 / 38,8 / 28,8; short +10 $ / 90 / 110 / 150), krach-keret: a lebegő mínusz legfeljebb a tőke 60 %-a
+//  (long stresszár −75 %, de legalább −50 % és legfeljebb a 25-ös szintig; short kevert: 60 alatt +150 %, fölötte 150, de legalább +100 %),
+//  az újra-DCA is a keretben, farokszabály 25 / 150, etapkereskedés, nincs short a nagy tartomány alsó 30 %-ában
+export const NEW_V_476 = { crashDn: 0.75, crashUp: 1.0, noShortZ: 0.3, dynL: 1, dlAbs: 1, crashAbsL: 25, crashAbsS: 150, tailL: 25, tailS: 150, sClamp: "mix", reCap: 1, crashEq: 0.6, etap: 1 };
+export const REAL_V = { ...REAL_V_475, ...NEW_V_476 };
 export const WIN_BAL = { Fő: 0, Al1: 0, Al2: 0, Al3: 0, Al4: 0, SB: 102000 };
 // v4.68: mikor kell újraszámolni egy összesítő nézetet – a rögzített (180 nap / 18 hónap / 2 év) nézetek naponta egyszer
 //  (a „Számold újra” gomb bármikor), az Élő óránként; addig az eltárolt eredmény látszik
@@ -67,7 +73,7 @@ export const WIN_BAL = { Fő: 0, Al1: 0, Al2: 0, Al3: 0, Al4: 0, SB: 102000 };
 export const ALT_V = { crashDn: 0.75, crashUp: 1.0, noShortZ: 0.3 };
 export const ALT_V_MER = { mer: "up", merSolo: 1, merF: [1, 1, 1.1, 1.2, 1.3, 1.4], merMax: 1.5 };
 const osszBucket = (kind, t) => /^elo/.test(kind) ? Math.floor(t / 3600000) : Math.floor(t / 86400000);
-export const RULES = { v: 4.75, date: "2026-12-06", reset: 46,   // reset 45: javítás – a pozitív stop résnél a nyitóáron teljesül (a független ellenőrző találta)
+export const RULES = { v: 4.76, date: "2026-12-07", reset: 47,   // reset 45: javítás – a pozitív stop résnél a nyitóáron teljesül (a független ellenőrző találta)
   note: "felosztás (v4.55-től): Fő és Al1 51 000–51 000 $ – SB-rács, RSI-KDJ-csoport, gapzárás és reverse körök; SB és Al2–Al4 0 $. A részleteket a változásnapló sorolja fel",
   changes: [
     { v: 1, note: "napló-indító: rács + SB (London/TNY/NY AM/NY PM), szűrők, C2, vészfék 20 %, tick-átütés, csúszás" },
@@ -118,7 +124,8 @@ export const RULES = { v: 4.75, date: "2026-12-06", reset: 46,   // reset 45: ja
     { v: 4.72, note: "Zsófi („minden mehet”, 2026-12-04) – egybeesések a szerkezet-kitörésnél: diszkont/prémium fél (a 60 napos nagy mozgáshoz), OTE-zóna (0,618–0,786), azonos irányú élő volumatic OB a kitörési és az érvénytelenítő szint között; egybeesésenként +50 % méret (fél méretről). A „Miért nyílt” kiírja: „egybeesik: …”. Mérés – 2 év 2 212k (előtte 2 136k; 1. év 778k, 2. év 1 427k), 18 hónap 462k (előtte 443k), tükör 619k (előtte 602k), stressz 2 102k (előtte 2 027k); legmélyebb pont 55 / 41 %, 18 hónap 48 / 39 %, stressz 43 / 41 %, tükör 32 %; likvidáció sehol. A napló újraszámolva" },
     { v: 4.73, note: "Zsófi („minden mehet”, 2026-12-04) – jövőbe vetített forgatókönyvek a szerkezetolvasóban: „fordított fej-váll, ha a bal váll alá söpör” (a fej becsült helyével és a céllal) és „csésze, a jobb oldal épül” (+ tükörben a medvés párjuk). Belépőt nem adnak, az összesített irányban fél súllyal számítanak, a reakkumuláció forduló-jelöltjei között is megjelennek. Mérés – 2 év 2 211k (előtte 2 212k), 18 hónap 473k (előtte 462k), tükör 635k (előtte 619k), stressz 2 214k (előtte 2 102k); legmélyebb pont 41 / 49 %, 18 hónap 48 / 39 %, stressz 47 / 41 %, tükör 32 %; likvidáció sehol. A napló újraszámolva" },
     { v: 4.74, note: "Zsófi (2026-12-05) – dinamikus méretezés három jellel: (1) meridián/fib – a kör iránya szerint a teljes vagy a 60 napos tartomány 0,618-on túli mélysége; (2) minta-hatótáv – egy ellenirányú 4h+ minta mért célja (rúd, ékszélesség) az elmúlt 3 napban teljesült, az ár a cél 3 %-án belül; (3) nagy idősíkú RSI – napi < 30 / heti < 35 (longnak), napi > 70 / heti > 65 (shortnak), a HYPE-on vagy a BTC-n. Egy jel 1,15×, kettő 1,3×, három 1,5× méret; a „Miért nyílt” kiírja. Fékként (a túladott piacon kisebb / tiltott short) mérve drága volt (−23 / −30 %), ezért csak méretjel. Mérés (adatsor dec. 5-ig) – 2 év 2 450k (előtte 2 227k; 1. év 806k, 2. év 1 645k), 18 hónap 515k (előtte 473k), tükör 633k (előtte 635k), stressz 2 434k (előtte 2 214k); legmélyebb pont 41 / 42 %, 18 hónap 40 / 39 %, stressz 41 / 42 %, tükör 32 %; likvidáció sehol. A napló újraszámolva" },
-    { v: 4.75, note: "Zsófi (2026-12-05) – a Wyckoff-tiltás az RSI-KDJ belépőnél csak MEGERŐSÍTETT tartományban: disztribúció (long-tiltás) csak UTAD + SOW után, akkumuláció (short-tiltás) csak Spring + SOS után; előtte semleges, mert az UT-ig a re-akkumuláció és a disztribúció ugyanúgy néz ki. Az SB-rácsnál, a reverse-nél és a csészeőrnél marad a régi (korai) címke – a reverse-nél a lazítás likvidációt hozott. Mérés: 18 hónap +557 331 → +678 271 $, 2 év +2,62 → +3,47 M $, a legkisebb tőke változatlan (teszt/eredmenyek/wyckoff-megerosites-2026-12-05.txt); a napló a kezdetétől újraszámolva" }] };
+    { v: 4.75, note: "Zsófi (2026-12-05) – a Wyckoff-tiltás az RSI-KDJ belépőnél csak MEGERŐSÍTETT tartományban: disztribúció (long-tiltás) csak UTAD + SOW után, akkumuláció (short-tiltás) csak Spring + SOS után; előtte semleges, mert az UT-ig a re-akkumuláció és a disztribúció ugyanúgy néz ki. Az SB-rácsnál, a reverse-nél és a csészeőrnél marad a régi (korai) címke – a reverse-nél a lazítás likvidációt hozott. Mérés: 18 hónap +557 331 → +678 271 $, 2 év +2,62 → +3,47 M $, a legkisebb tőke változatlan (teszt/eredmenyek/wyckoff-megerosites-2026-12-05.txt); a napló a kezdetétől újraszámolva" },
+    { v: 4.76, note: "Zsófi döntése (2026-12-07): élesben a 14 piacos mérés nyertese (R60) – fix DCA-létra (DCA1 = belépő −10 $, aztán 56,6 / 38,8 / 28,8; short +10 $ / 90 / 110 / 150), a lebegő mínusz legfeljebb a tőke 60 %-a (tartalék helyett), short stresszár kevert (60 alatt +150 %, fölötte 150, de legalább +100 %), az újra-DCA is a krach-keretben, farokszabály, etapkereskedés. 14 piacon likvidáció nélkül, a valós 2 éven +382 k. K2 mostantól a régi K1 (v4.75) összehasonlításnak." }] };
 export const RISK_DEF = 0.5;
 // Tőzsde a papírszámoláshoz (2026-12-02): díjak és funding. OKX: maker 0,02 % / taker 0,05 %, funding 8 óránként (az OKX csak
 // kb. 3 hónapnyi előzményt ad – előtte a Hyperliquid óránkénti rátái közelítésként); Hyperliquid: maker 0,015 % / taker 0,045 %
@@ -513,7 +520,7 @@ export class PlanManager {
     // 180 nap: ugyanabból az adatból, csak az utolsó 180 nap tervei (a jelzők a teljes előzményből számolnak)
     const from = ELO ? LS - 200 * DAY : kb === "h18" || kb === "h24" ? (B.from ?? Math.min(...Object.values(B.days).map(x => x.T))) : B.until - 180 * DAY, bd = Object.fromEntries(Object.entries(B.days).filter(([, x]) => x.T >= from));
     const src = { d: { bars5: m(B.bars5, d.bars5), bars15: m(B.bars15, d.bars15), bars: m(B.bars, d.bars), bars4: m(B.bars4, d.bars4), daily: m(B.daily, d.daily) },
-      st: { days: { ...bd, ...st.days } }, v: kB ? { ...REAL_V, ...(RULES.v >= 4.69 ? ALT_V : { sigX: RULES.v >= 4.67 ? 0.5 : 1 }) } : REAL_V, startT: ELO ? LS : 0 };
+      st: { days: { ...bd, ...st.days } }, v: kB ? (RULES.v >= 4.76 ? REAL_V_475 : { ...REAL_V, ...(RULES.v >= 4.69 ? ALT_V : { sigX: RULES.v >= 4.67 ? 0.5 : 1 }) }) : REAL_V, startT: ELO ? LS : 0 };
     await new Promise(r => setTimeout(r, 30));                     // a „számolás…” felirat kirajzolódhasson
     const sim = await this.runSimAsync(key, src, p => { if (typeof document === "undefined") return; const e = document.getElementById("ossz-prog-" + kind); if (e) e.textContent = Math.round(p * 100) + " %"; });
     if (sim) { sim.calcT = Date.now(); sim.ossz = { from, until: B.until, synth: kb === "h18" || kb === "h24" ? B.synth : null, kind }; sim.balUsed = null; }

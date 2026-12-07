@@ -13,7 +13,7 @@ import { execFile } from "child_process";
 import { fileURLToPath } from "url";
 import { DATA_DIR, loadKeys } from "./keystore.mjs";
 import { Okx, instrument, REST } from "./okx.mjs";
-import { makeEngine, RULES } from "./engine.mjs";
+import { makeEngine, RULES, REAL_V } from "./engine.mjs";
 import { desiredState } from "./desired.mjs";
 import { plan, execute, readActual, idOf } from "./reconcile.mjs";
 import { pnlSummary } from "./pnl.mjs";
@@ -152,14 +152,24 @@ async function scanFlows(sub, o, MC) {
       addFlow(sub, +b.balChg, "OKX-kivonat", +b.ts, b.billId); }
   } catch (e) { if (!billErr[sub]) log("figyelmeztetés", `${sub}: a számlakivonat (pénzmozgás) nem olvasható – ${e.message}. Kézzel a Robot fülön rögzíthető.`); billErr[sub] = e.message; }
 }
-// biztonságosan kivehető összeg: a mostani pozíciók + a kitett ellenirányú-töltő megbízások egy összeomlást (long −50 %, short +30 %,
-//  mint a stratégia összeomlás-korlátja) a tőke 90 %-án belül vészeljenek át – a stratégia ugyanezzel a szabállyal méretez
+// biztonságosan kivehető összeg: a mostani pozíciók + a kitett ellenirányú-töltő megbízások a stratégia stresszárán is a tőke
+//  keretén belül maradjanak. v4.76 (Zsófi, 2026-12-07): ugyanaz a próba, amivel a stratégia méretez – long: −75 %, de legalább −50 %
+//  és legfeljebb a 25-ös szintig; short kevert: 60 alatt +150 %, fölötte 150, de legalább +100 %; keret: a tőke 60 %-a (a régi:
+//  long −50 % / short +30 %, 90 %). A stresszár a pozíció átlagárához (megbízásnál a limitárhoz) mérve.
+const RV = REAL_V || {}, NEWR = RULES.v >= 4.76 && RV.crashEq;
+const stressPx = (side, r0) => { if (!NEWR) return side === "long" ? r0 * 0.5 : r0 * 1.3;
+  if (side === "long") { let cp = r0 * (1 - (RV.crashDn ?? 0.5)); if (RV.crashAbsL) cp = Math.max(cp, Math.min(RV.crashAbsL, r0 * 0.5)); return cp; }
+  if (RV.sClamp === "mix" && RV.crashAbsS) return r0 < 60 ? r0 * 2.5 : Math.max(RV.crashAbsS, r0 * 2);
+  return r0 * (1 + (RV.crashUp ?? 0.3)); };
+const EQF = NEWR ? RV.crashEq : 0.9;
 function safeWithdraw(eq, act, price, ctVal) {
   if (!(price > 0)) return null;
-  const pL = price * 0.5, pS = price * 1.3, avgOf = ps => { const x = (act.raw.pos || []).find(p => p.posSide === ps); return x && +x.avgPx > 0 ? +x.avgPx : price; };
-  let loss = act.pos.long * ctVal * Math.max(0, avgOf("long") - pL) + act.pos.short * ctVal * Math.max(0, pS - avgOf("short"));
-  for (const o of act.orders) { if (o.posSide === "long" && o.px < price && o.px > pL) loss += o.sz * ctVal * (o.px - pL); if (o.posSide === "short" && o.px > price && o.px < pS) loss += o.sz * ctVal * (pS - o.px); }
-  return { safe: Math.max(0, eq - loss / 0.9), crashLoss: loss };
+  const avgOf = ps => { const x = (act.raw.pos || []).find(p => p.posSide === ps); return x && +x.avgPx > 0 ? +x.avgPx : price; };
+  const aL = avgOf("long"), aS = avgOf("short");
+  let loss = act.pos.long * ctVal * Math.max(0, aL - stressPx("long", aL)) + act.pos.short * ctVal * Math.max(0, stressPx("short", aS) - aS);
+  for (const o of act.orders) { if (o.posSide === "long" && o.side === "buy" && o.px < price) { const cp = stressPx("long", act.pos.long > 0 ? aL : o.px); if (o.px > cp) loss += o.sz * ctVal * (o.px - cp); }
+    if (o.posSide === "short" && o.side === "sell" && o.px > price) { const cp = stressPx("short", act.pos.short > 0 ? aS : o.px); if (o.px < cp) loss += o.sz * ctVal * (cp - o.px); } }
+  return { safe: Math.max(0, eq - loss / EQF), crashLoss: loss, eqF: EQF };
 }
 // eredmény-összesítő (2026-12-05): nyitott pozíció, lebegő, realizált plusz/mínusz, díj, finanszírozás – az OKX saját adataiból
 //  (pnl.mjs). Az „indulás” üzemmódonként és szerződésenként egyszer rögzül (S.pnl0): a tőke akkor, a már nyitott pozíció
@@ -210,7 +220,7 @@ async function cycle() {
       if (rejects >= 6 && !S.paused) { S.paused = true; S.pausedAt = Date.now(); saveState(); notify("szezso – SZÜNET", "ismétlődő OKX-elutasítás – nézd meg a naplót"); }
       const sw = safeWithdraw(eq, act, price, inst.ctVal);
       // ha (pl. egy kivét után) a mostani pozíciók egy összeomlást már nem vészelnének át a tőke 90 %-án belül: egyszer jelez
-      const over = sw && sw.crashLoss > 0.9 * eq; if (over && !S.wdWarn?.[sub]) { S.wdWarn = { ...(S.wdWarn || {}), [sub]: true }; saveState();
+      const over = sw && sw.crashLoss > EQF * eq; if (over && !S.wdWarn?.[sub]) { S.wdWarn = { ...(S.wdWarn || {}), [sub]: true }; saveState();
         notify("szezso – túl kevés tőke a pozíciókhoz", `${sub}: a nyitott pozíciók egy összeomlásnál ~${Math.round(sw.crashLoss)} $-t veszítenének, a tőke ${Math.round(eq)} $ – ne vegyél ki többet, vagy tegyél vissza`); }
       else if (!over && S.wdWarn?.[sub]) { S.wdWarn[sub] = false; saveState(); }
       let pnl = null;

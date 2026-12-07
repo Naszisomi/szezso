@@ -17,10 +17,10 @@ if (!globalThis.document) globalThis.document = { addEventListener() {}, dispatc
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (u, o) => /^https?:/.test(String(u)) ? realFetch(u, o) : { ok: true, status: 200, json: async () => JSON.parse(fs.readFileSync(path.join(ROOT, String(u)), "utf8")) };
 
-const { PlanManager, RULES } = await import(pathToFileURL(path.join(ROOT, "js/plans.js")).href);
+const { PlanManager, RULES, REAL_V } = await import(pathToFileURL(path.join(ROOT, "js/plans.js")).href);
 const okx = await import(pathToFileURL(path.join(ROOT, "js/okx.js")).href);
 const { merge } = await import(pathToFileURL(path.join(ROOT, "js/store.js")).href);
-export { RULES };
+export { RULES, REAL_V };
 
 const TFMS = { "5m": 300000, "15m": 900000, "1h": 3600000, "4h": 14400000, "1D": 86400000 };
 const cacheFile = (instId, tf) => path.join(DATA_DIR, `candles-${instId}-${tf}.json`);
