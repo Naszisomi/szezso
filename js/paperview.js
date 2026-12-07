@@ -513,6 +513,17 @@ function robotPnl() {
   const row = (k, v) => `<tr><td class="muted" style="white-space:nowrap;padding-right:10px">${k}</td><td>${v}</td></tr>`;
   const tot = { upl: 0, real: 0, today: 0, value: 0 };
   let h = `<div style="clear:both;border:1px solid #bfe3d6;background:#f3fbf8;border-radius:8px;padding:6px 10px;margin:4px 0 8px">📊 <b>Robot – eredmény</b> <span class="muted">(${d.mode === "demo" ? "DEMÓ, játékpénz" : d.mode === "live" ? "ÉLES" : "száraz futás"} · az OKX adataiból · ${tm(d.t)})</span>`;
+  // 2026-12-07 (Zsófi: „kiírnád ezt a papíron követhetőre?”): a TELJES eredmény a robot indulása óta, egy helyen – ez szabályváltáskor sem ugrik
+  { const F = accs.map(([a, x]) => [a, x.pnl.first, x.pnl]).filter(([, f]) => f);
+    if (F.length) { const T = F.reduce((o, [, f, p]) => ({ eq0: o.eq0 + f.eq0, eq: o.eq + p.eq, ch: o.ch + f.change, re: o.re + f.realized, up: o.up + p.upl }), { eq0: 0, eq: 0, ch: 0, re: 0, up: 0 });
+      h += `<div style="background:#fff;border:2px solid #089981;border-radius:6px;padding:6px 8px;margin-top:4px"><b>Teljes eredmény a robot indulása óta</b> <span class="muted">(${tm(Math.min(...F.map(([, f]) => f.t)))})</span>`;
+      h += `<div style="font-size:15px;margin:2px 0"><b>${usd(T.ch)}</b> <span class="muted">· a két számla együtt: ${n(T.eq0)} $ → ${n(T.eq)} $</span></div>`;
+      h += `<div>ebből realizált ${usd(T.re)} · lebegő (nyitott pozíciók) ${usd(T.up)}</div>`;
+      h += `<div class="muted" style="font-size:12px">${F.map(([a, f, p]) => `${esc(a)}: ${n(f.eq0)} → ${n(p.eq)} $ (${f.change >= 0 ? "+" : ""}${n(f.change)} $)`).join(" · ")}${F.some(([, f]) => f.flows) ? " · a be/kivett pénz nélkül" : ""}</div>`;
+      const per = F.find(([, f]) => f.periods > 1);
+      if (per) h += `<div class="muted" style="font-size:12px">Lent számlánként a mostani mérési szakasz látszik (kezdete: ${tm(per[1].periodT)}): szabályváltáskor új szakasz indul, ezért ott a realizált újraindul – a teljes eredmény ettől nem változik.</div>`;
+      h += `</div>`; }
+    else h += `<div class="muted" style="font-size:12px;margin-top:2px">(A teljes eredmény a robot indulása óta a robot következő frissítése után jelenik meg itt.)</div>`; }
   h += `<div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:4px">`;
   for (const [a, x] of accs) {
     const p = x.pnl; tot.upl += p.upl; tot.real += p.realized; tot.today += p.today.realized; tot.value += p.value;

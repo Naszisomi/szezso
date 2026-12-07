@@ -239,6 +239,11 @@ async function cycle() {
         if (!S.pnl0[PNL_KEY][sub]) { S.pnl0[PNL_KEY][sub] = { t: Date.now(), eq: eq - pnl.upl - pnl.realized }; saveState();   // a már nyitott pozíció eredménye nélkül
           log("eredmény", `${sub}: eredmény-követés indul – kezdő tőke ${(eq - pnl.upl - pnl.realized).toFixed(2)} $`); pnl.eq0 = S.pnl0[PNL_KEY][sub].eq; pnl.change = eq - pnl.eq0; }
         pnl.histErr = histErr[sub] || null;
+        // 2026-12-07 (Zsófi: „kiírnád ezt a papíron követhetőre?”): a TELJES eredmény a robot első mérési szakaszának kezdete óta – szabályváltáskor
+        //  új szakasz indul, de ez a szám nem ugrik: tőke most − az első szakasz kezdőtőkéje − a közben be/kivett pénz; realizált = ez − a mostani lebegő
+        { const arch = (S.pnlArch || []).filter(x => x.key === PNL_KEY && x.p0 && x.p0[sub]), f0 = arch.length ? arch[0].p0[sub] : S.pnl0[PNL_KEY][sub];
+          if (f0) { const fl = S.flows.filter(f => f.t >= f0.t).reduce((x, f) => x + (f.to === sub ? f.amt : f.from === sub ? -f.amt : 0), 0);
+            pnl.first = { t: f0.t, eq0: f0.eq, flows: fl, change: eq - f0.eq - fl, realized: eq - f0.eq - fl - pnl.upl, periods: arch.length + 1, periodT: S.pnl0[PNL_KEY][sub] ? S.pnl0[PNL_KEY][sub].t : null }; } }
       } catch (e) { log("figyelmeztetés", `${sub}: eredmény-összesítő – ${e.message}`); }
       status.accounts[sub] = { eq, peak: S.peak[sub], want: d.pos, have: act.pos, haveHype: { long: act.pos.long * inst.ctVal, short: act.pos.short * inst.ctVal }, ctVal: inst.ctVal,
         orders: act.orders.length, algos: act.algos.length, acts: res.length, safeWd: sw && sw.safe, crashLoss: sw && sw.crashLoss, pnl };
