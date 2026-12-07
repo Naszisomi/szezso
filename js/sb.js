@@ -126,7 +126,7 @@ export function* simulateSBGen(bars, cfg) {
     //  szinthez (long 25, short 150) igazodik, ha a belépő legalább 5 %-ra van tőle; különben a százalékos krach-próba marad
     //  2026-12-07 javítás: a szint csak akkor számít, ha a belépőhöz képest valóban mély (long legalább −50 %, short legalább +50 %); közelebbi
     //  szintnél (pl. a 2025-ös 30-as árak és a 25) a −50 % / +50 % a próba – különben a méret abszurd nagy lett
-    if (t.dir > 0 && V.crashAbsL) cp = Math.max(cp, Math.min(V.crashAbsL, r0 * 0.5)); if (t.dir < 0 && V.crashAbsS) cp = Math.max(r0 * (V.sClamp ?? 1.5), Math.min(V.crashAbsS, r0 * 2.5)); /* V.sClamp = 2: a long −50 % tükörképe +100 % (ár → C/ár) */ let q = t.open || 0, c = (t.open || 0) * (t.avg || 0);
+    if (t.dir > 0 && V.crashAbsL) cp = Math.max(cp, Math.min(V.crashAbsL, r0 * 0.5)); if (t.dir < 0 && V.crashAbsS) cp = V.sClamp === "mix" ? (r0 < (V.sMixP ?? 60) ? r0 * 2.5 : Math.max(V.crashAbsS, r0 * 2)) : Math.max(r0 * (V.sClamp ?? 1.5), Math.min(V.crashAbsS, r0 * 2.5)); /* V.sClamp = "mix" (Zsófi, 2026-12-07 – „Kevert”): 60 alatti short belépőnél a stresszár belépő +150 %, 60 fölött a 150-es szint, de legalább belépő +100 % */ /* V.sClamp = 2: a long −50 % tükörképe +100 % (ár → C/ár) */ let q = t.open || 0, c = (t.open || 0) * (t.avg || 0);
     t.legs.forEach((l, k) => { if (k >= (t.filled || 0) && t.dir * (l.p - cp) > 0) { q += l.units * t.unit; c += l.units * t.unit * l.p; } });
     return q > 0 ? -t.dir * (cp - c / q) * q : 0; };
   // a méret felső határa: a számla összes köre + az új kör együtt is túlélje az összeomlást (a tőke 90 %-áig)
