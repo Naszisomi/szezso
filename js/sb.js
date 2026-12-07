@@ -1823,7 +1823,7 @@ export function* simulateSBGen(bars, cfg) {
   //  sekély DCA (belépő, a minta érvénytelenítési szintje, +4 %, +8 %), cél a minta mért célja (rés elé igazítva), haszonkulccsal.
   var PGS = null, PGI = 0;
   function patGapStep(i, b) { const T = b.t + 300000; if (T % 900000 !== 0 || halted || V.noSB || sbDead) return;
-    if (!PGS) { PGS = []; for (const [ms, sec, W] of [[900000, 900, 50], [3600000, 3600, 50]]) { const B = agg(ms), r = patterns2(B, sec, 1e9);
+    if (!PGS) { PGI = 0; PGS = []; /* 2026-12-08 javítás: a „var PGI = 0” sor csak a szimuláció UTÁN fut le – addig PGI undefined volt, ezért a minta-belépő sosem nyílt */ for (const [ms, sec, W] of [[900000, 900, 50], [3600000, 3600, 50]]) { const B = agg(ms), r = patterns2(B, sec, 1e9);
         for (const x of r.sig) { if (!/ék|háromszög|csatorna|zászló|fej-váll/.test(x.name) || x.belepo === "visszateszt") continue; const k = B.findIndex(y => y.t === x.t); if (k < W) continue;
           let H = -Infinity, L = Infinity; for (let q = k - W; q <= k; q++) { H = Math.max(H, B[q].h); L = Math.min(L, B[q].l); }
           let ext = x.dir < 0 ? -Infinity : Infinity; for (let q = Math.max(0, k - Math.round(21600 / sec)); q <= k; q++) ext = x.dir < 0 ? Math.max(ext, B[q].h) : Math.min(ext, B[q].l);
