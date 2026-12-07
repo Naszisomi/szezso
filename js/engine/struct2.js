@@ -129,6 +129,21 @@ export function oteAbc(bars, barSec) {
 }
 
 // ── Points of Interest (RBME): 11:00–13:30 NY sáv közepe, érintésig ──
+// POI-események a szimulációhoz (2026-12-07): az összes RBME/POI szint az aktiválás és az első érintés idejével – a pois() a végén csak a
+//  még érintetlenekkel tér vissza, ezért egy múltbeli T időpontban azt kell venni, amelyik T-ben aktív és T-ig érintetlen (előretekintés nélkül)
+export function poiEvents(bars, barSec, ny, sess = "1100-1330", tapMin = 870) {
+  if (barSec > 3600) return [];
+  const ses = parseSession(sess), out = [];
+  let h = null, l = null, prev = false;
+  for (let i = 0; i < bars.length; i++) {
+    const b = bars[i], inS = inSession(ny.min[i], ses);
+    if (inS && !prev) { h = b.h; l = b.l; } else if (inS) { h = Math.max(h, b.h); l = Math.min(l, b.l); }
+    if (!inS && prev && h !== null) { const fri = ny.wd[i] === 5; out.push({ lvl: (h + l) / 2, active: b.t + tapMin * 60000 + (fri ? 2 * 86400000 : 0), hitT: Infinity }); h = l = null; }
+    for (const p of out) if (p.hitT === Infinity && b.t >= p.active && b.l <= p.lvl && b.h >= p.lvl) p.hitT = b.t;
+    prev = inS;
+  }
+  return out;
+}
 export function pois(bars, barSec, ny, sess = "1100-1330", tapMin = 870) {
   if (barSec > 3600) return [];
   const ses = parseSession(sess), out = [];

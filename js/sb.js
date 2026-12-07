@@ -35,7 +35,7 @@ import { patterns2 } from "./engine/patterns2.js";
 import { candleScan, CANDLE_GOOD } from "./engine/candles2.js";
 import { computeGaps, GAP_DEFAULTS, atr as atrG } from "./engine/gaps.js";
 import { allPatterns } from "./engine/patterns.js";
-import { mostTouched, pois } from "./engine/struct2.js";
+import { mostTouched, poiEvents } from "./engine/struct2.js";
 import { nyClock } from "./engine/ny.js";
 import { volumeProfile } from "./engine/vp.js";
 import { liquidityPools } from "./engine/liqmap.js";
@@ -1806,8 +1806,8 @@ export function* simulateSBGen(bars, cfg) {
   //  visszateszteli (az 1h gyertya eléri, de alatta zár), a legrosszabb long V.rtUnload-részét (0,5) ott zárja – nem lent az aljon. Tükrözve.
   var RTP = null, RTU = null;
   function rtStep(i, b) { const T = b.t + 300000; if (T % 3600000 !== 0 || halted) return; const F = fltPrep(), k = F.idx.get(T); if (k == null || k < 250) return; const H = F.H, x = H[k - 1], c = x.c;
-    if (!RTU) RTU = new Set(); if (!RTP) { try { RTP = pois(H, 3600, nyClock(H)); } catch { RTP = []; } }
-    const W = H.slice(k - 200, k), vp = volumeProfile(W.slice(-100), tick), lv = [vp && vp.poc, mostTouched(W, 200), ...RTP.filter(p => p.active <= T && p.active > T - 30 * 86400000).map(p => p.lvl),
+    if (!RTU) RTU = new Set(); if (!RTP) { try { RTP = poiEvents(H, 3600, nyClock(H)); } catch { RTP = []; } }
+    const W = H.slice(k - 200, k), vp = volumeProfile(W.slice(-100), tick), lv = [vp && vp.poc, mostTouched(W, 200), ...RTP.filter(p => p.active <= T && p.hitT >= T - 3600000 && p.active > T - 30 * 86400000).map(p => p.lvl),
       ...etapGaps().filter(g => g.from <= T && T < g.to).flatMap(g => [g.lo, g.hi]), ...(V.dlAbs ? [...(V.dlAbsL || [56.6, 38.8, 28.8]), ...(V.dlAbsS || [90, 110, 150])] : [])].filter(v => v > 0);
     for (const d of [1, -1]) { const op = trades.filter(t => !t.ext && t.dir === d && t.state === "aktív" && t.open > 0 && d * (t.avg - c) > 0); if (!op.length) continue;
       let hx = d > 0 ? -Infinity : Infinity; for (let q = k - 72; q < k - 1; q++) hx = d > 0 ? Math.max(hx, H[q].h) : Math.min(hx, H[q].l); lv.push(hx * (d > 0 ? 0.98 : 1.02));
