@@ -182,7 +182,7 @@ export function* simulateSBGen(bars, cfg) {
   // 2. értelmezés (V.gpDca = "at"): a következő DCA-láb a friss 10/10-es GP-re kerül (a vonal elé), ha az a mostani ár és a
   // következő láb között, vagy legfeljebb V.gpDist-re alatta van; a mérete akkora, hogy az új átlagár a GP fölé ≈ 1 %-ra kerüljön
   // (felső határ: a hátralévő tervezett lábak összege). A cél ezután a rendszer szokásos DCA utáni célja.
-  const gpPlace = (t, b) => { if (GPD !== "at" || t.ext || t.hg || t.ido || t.rec || t.gpPlaced || t.filled < 1 || t.filled >= 4 || !t.avg) return;
+  const gpPlace = (t, b) => { if (GPD !== "at" || V.dynL || t.ext || t.hg || t.ido || t.rec || t.gpPlaced || t.filled < 1 || t.filled >= 4 || !t.avg) return;
     const d = t.dir, k = t.filled, P = b.c, a = t.atr || 0.4, dist = (V.gpDist ?? cfg.gpDist ?? 0.08) * P;
     const cand = [...(SRC.includes("GP") ? gpZones(b.t).map(z => ({ G: d > 0 ? z.upper + 0.1 * a : z.lower - 0.1 * a, src: `friss golden pocket (≥ ${V.gpMin ?? cfg.gpMin ?? 10}/10)` })) : []),
       ...lvlAt(b.t).map(l => ({ G: l.p + d * 0.1 * a, src: l.src }))];
@@ -196,7 +196,7 @@ export function* simulateSBGen(bars, cfg) {
     t.legs.splice(k, 0, { p: o.G, why: `DCA${k} a(z) ${o.src} szintjén (${f3(o.G)}), az átlagár ≈ 1 %-ra fölé – golden pocket DCA`, units: q / t.unit });
     for (let j = k + 1; j < t.legs.length; j++) t.legs[j].units = restU > 0 ? t.legs[j].units / restU * left / t.unit : 0;
     t.legs = t.legs.slice(0, 4); t.gpPlaced = true; t.gpLeg = true; wlog(t, `${side(d)} DCA${k} → golden pocket ${f3(o.G)}, ${f3(q)} db`); };
-  const gpAdjust = (t, k, P, b) => { if (!GPD || GPD === "at" || t.ext || t.hg || t.ido || t.rec || k < 1 || t.filled < 1 || !t.avg) return;
+  const gpAdjust = (t, k, P, b) => { if (!GPD || GPD === "at" || V.dynL || t.ext || t.hg || t.ido || t.rec || k < 1 || t.filled < 1 || !t.avg) return;
     const d = t.dir, a = atr[Math.min(atr.length - 1, Math.max(0, bars.indexOf ? 0 : 0))] || t.atr || 0.4, A0 = t.avg, Q = t.open;
     const zs = gpZones(b.t).map(z => ({ z, G: d > 0 ? z.lower - 0.1 * (t.atr || 0.4) : z.upper + 0.1 * (t.atr || 0.4) })).filter(o => d * (o.G - P) > 0 && d * (A0 - o.G) > 0 && Math.abs(o.G - P) <= (V.gpDist ?? cfg.gpDist ? (V.gpDist ?? cfg.gpDist) * P : 3 * (t.atr || 0.4))).sort((x, y) => d * (x.G - y.G));
     const o = zs[0]; if (!o) return;
