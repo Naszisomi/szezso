@@ -175,6 +175,10 @@ function safeWithdraw(eq, act, price, ctVal) {
 //  (pnl.mjs). Az „indulás” üzemmódonként és szerződésenként egyszer rögzül (S.pnl0): a tőke akkor, a már nyitott pozíció
 //  eredménye nélkül, így a „tőke változása” = realizált + lebegő (+ befizetés/kivét külön). Csak kijelzés, a kereskedéshez nem nyúl.
 const PNL_KEY = cfg.mode + ":" + TRADE_ID; S.pnl0 = S.pnl0 || {}; S.pnl0[PNL_KEY] = S.pnl0[PNL_KEY] || {};
+// 2026-12-07 (Zsófi: „le kellene nullázni a demót is ilyenkor?”): szabályváltáskor új eredmény-követési szakasz indul – a régi szakasz
+//  (kezdőtőke, kezdés) megmarad az S.pnlArch-ban, a demó egyenlege nem változik; így a robot és az app élő eredménye újra összevethető
+if (S.pnlRulesV !== RULES.v) { if (Object.keys(S.pnl0[PNL_KEY]).length) { S.pnlArch = S.pnlArch || []; S.pnlArch.push({ v: S.pnlRulesV ?? null, until: Date.now(), key: PNL_KEY, p0: S.pnl0[PNL_KEY] }); }
+  S.pnl0[PNL_KEY] = {}; S.pnlRulesV = RULES.v; saveState(); }
 const histCache = {}, histErr = {};
 async function closedSince(sub, o, since) {
   try { let rows = [], after = null;
