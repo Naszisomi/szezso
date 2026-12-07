@@ -250,12 +250,32 @@ export function patterns2Layer(bars, barSec, res, keep = 6) {
   const items = [], B = bars.filter(b => b.done !== false); if (!B.length) return items;
   const lastT = B[B.length - 1].t + barSec * 1000 * 8, f2 = x => x.toFixed(2);
   // a CRT / Turtle Soup nagyon gyakori és a mérés szerint önmagában nincs előnye – csak ott rajzoljuk, ahol ezen az idősíkon van
-  for (const s of res.sig.filter(x => !(/CRT|Turtle/.test(x.name) && !/✔/.test(x.stat))).slice(-keep)) {
+  // összevonás (Zsófi képei alapján – egy kitörést egyszer rajzol): az azonos irányú, 8 gyertyán belüli, 1 %-on belüli belépőjű vonalas
+  //  jelekből csak a legnagyobb mért távolságú marad
+  const S0 = res.sig.filter(x => !(/CRT|Turtle/.test(x.name) && !/✔/.test(x.stat))), S1 = [];
+  for (const x of S0) { const g = S1.find(y => y.dir === x.dir && Math.abs(y.t - x.t) <= 8 * barSec * 1000 && Math.abs(y.entry / x.entry - 1) < 0.01 && /ék|háromszög|csatorna|zászló|forma/.test(y.name) && /ék|háromszög|csatorna|zászló|forma/.test(x.name));
+    if (!g) S1.push(x); else if (Math.abs(x.target - x.entry) > Math.abs(g.target - g.entry)) S1[S1.indexOf(g)] = x; }
+  for (const s of S1.slice(-keep)) {
     const col = s.dir > 0 ? "#089981" : "#F23645";
     for (const [t1, p1, t2, p2] of s.lines) items.push({ type: "line", t1, p1, t2, p2, color: col, width: 1.5, style: "solid" });
     items.push({ type: "line", t1: s.t, p1: s.target, t2: lastT, p2: s.target, color: col, width: 1, style: "dashed" });
     if (s.target2 != null) { items.push({ type: "line", t1: s.t, p1: s.target2, t2: lastT, p2: s.target2, color: col, width: 1, style: "dotted" }); items.push({ type: "label", t: lastT, p: s.target2, text: `TP2 ${f2(s.target2)}`, color: col, size: 10, align: "left", vAlign: "middle" }); }
     items.push({ type: "line", t1: s.t, p1: s.stop, t2: lastT, p2: s.stop, color: "#787B86", width: 1, style: "dotted" });
+    // Zsófi rajzmódja (2026-12-07, a 15m-es képe alapján): a kitörési ponttól a mért távolság nyílként; a letört szint vízszintesen előre
+    //  (visszateszt-szint), és ha az ár alulról/felülről visszateszteli és onnan elfordul, onnan is ugyanakkora nyíl
+    if (/ék|háromszög|csatorna|zászló|fej-váll|forma/.test(s.name) && s.lines.length) {
+      const dist = s.target - s.entry, span = Math.max(barSec * 4000, Math.min(barSec * 1000 * 24, (s.t - s.lines[0][0]) / 2));
+      items.push({ type: "line", t1: s.t, p1: s.entry, t2: s.t + span, p2: s.target, color: col, width: 2, style: "solid", arrow: true });
+      if (s.piv && s.piv.length >= 2) { const [, i1, q1] = s.piv[0], [, i2, q2] = s.piv[1], T1 = B[Math.max(0, Math.min(B.length - 1, i1))], T2 = B[Math.max(0, Math.min(B.length - 1, i2))];
+        if (T1 && T2) items.push({ type: "line", t1: T1.t, p1: q1, t2: T2.t, p2: q2, color: col, width: 1, style: "dashed", arrow: true }); }   // a mért átló (első nyíl)
+      items.push({ type: "line", t1: s.t, p1: s.entry, t2: lastT, p2: s.entry, color: col, width: 1.5, style: "solid" });   // visszateszt-szint
+      const k0 = B.findIndex(b => b.t > s.t);
+      if (k0 > 0) for (let k = k0 + 1; k < B.length; k++) { const b = B[k], d = s.dir;
+        if (d < 0 ? b.h >= s.entry * 0.998 && b.c < s.entry : b.l <= s.entry * 1.002 && b.c > s.entry) {
+          items.push({ type: "line", t1: b.t, p1: s.entry, t2: b.t + span, p2: s.entry + dist, color: col, width: 2, style: "solid", arrow: true });
+          items.push({ type: "label", t: b.t, p: s.entry, text: `visszateszt → ${f2(s.entry + dist)}`, color: col, size: 10, align: "left", vAlign: d < 0 ? "above" : "below" });
+          break; }
+        if (d < 0 ? b.l <= s.target : b.h >= s.target) break; } }
     items.push({ type: "label", t: s.t, p: s.dir > 0 ? Math.min(s.entry, s.stop) : Math.max(s.entry, s.stop), text: `${s.name} · ${s.belepo} ${f2(s.entry)} → cél ${f2(s.target)}, stop ${f2(s.stop)} · ${s.stat}`,
       color: col, size: 10, align: "center", vAlign: s.dir > 0 ? "below" : "above" });
   }
