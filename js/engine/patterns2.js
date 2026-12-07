@@ -103,7 +103,10 @@ function detect(o, h, l, c, A) {
             if (c[j] > rim && c[j - 1] <= rim) { out.push({ minta: "csésze füllel – kitörés", i: j, entry: c[j], stop: hl, cel: rim + depth, w: wcup, belepo: "kitörés", lines }); broke = true; break; }
           }
           // alakul: a fül még nem ért le / nem tört ki, és az idő még benne van
-          if (!broke && end >= n - 1 && filledF == null) forming.push({ kind: "csésze", i0: H0[1], i1: Hr[1], depth, Hr: Hr[2], lines,
+          // Zsófi (2026-12-07): a fül bármilyen mély lehet – a táv mindig a csésze mélysége, a fül eddigi legmélyebb pontjától (ultraóvatosan 50 %);
+          //  ha a fül a csésze aljáig ér, az inkább Ádám & Éva. Az alakuló csésze ezért a kitöltött fül-zóna után is látszik, amíg nem tört ki.
+          let hlo = Infinity, hli = Hr[1]; for (let q = Hr[1]; q < n; q++) if (l[q] < hlo) { hlo = l[q]; hli = q; }
+          if (!broke && end >= n - 1 && hlo > Lc[2]) forming.push({ kind: "csésze", i0: H0[1], i1: Hr[1], depth, Hr: Hr[2], lines, hl: { i: hli, p: hlo, tp: hlo + depth, tp50: hlo + 0.5 * depth, f: (Hr[2] - hlo) / depth },
             zones: [0.382, 0.5, 0.618].map(f => ({ f, p: Hr[2] - f * depth + 0.1 * a, tp: Hr[2] - f * depth + 0.1 * a + depth, tp2: Hr[2] - f * depth + 0.1 * a + (H0[2] - Lc[2]) })),
             // a csésze másik két lehetséges forgatókönyve (Zsófi): Ádám & Éva – az alj újratesztje, cél a perem + mélység; zászló / háromszög – kitörés a perem fölött, cél a perem + mélység
             alt: { ae: Lc[2], aeTp: rim + depth, bo: rim, boTp: rim + depth } });
@@ -232,7 +235,8 @@ export function patterns2(bars, barSec, keepBars = 150, opts = {}) { RIM = !!opt
       else if (f.kind === "csésze") { const name = sgn > 0 ? "csésze füllel (a fül alakul)" : "fordított csésze (a fül alakul)";
         const zones = f.zones.filter(z => sgn > 0 || z.f === 0.382).map(z => ({ f: z.f, p: sgn * z.p, tp: sgn * z.tp - sgn * 0.1 * A[n - 1], tp2: sgn * z.tp2 - sgn * 0.1 * A[n - 1] }));
         const alt = f.alt ? { ae: sgn * f.alt.ae, aeTp: sgn * f.alt.aeTp, bo: sgn * f.alt.bo, boTp: sgn * f.alt.boTp } : null;
-        forming.push({ kind: "csésze", name, dir: sgn, zones, alt, lines: f.lines.map(([i1, p1, i2, p2]) => [B[i1].t, sgn * p1, B[i2].t, sgn * p2]),
+        const hl = f.hl ? { t: B[Math.min(n - 1, f.hl.i)].t, p: sgn * f.hl.p, tp: sgn * f.hl.tp, tp50: sgn * f.hl.tp50, f: f.hl.f } : null;
+        forming.push({ kind: "csésze", name, dir: sgn, zones, alt, hl, lines: f.lines.map(([i1, p1, i2, p2]) => [B[i1].t, sgn * p1, B[i2].t, sgn * p2]),
           stat: statText(sgn > 0 ? "csésze füllel – fül alja 0.382" : "fordított csésze – fül teteje 0.382", tf, "fül alja (Fib)") }); }
     }
   }
@@ -285,6 +289,10 @@ export function patterns2Layer(bars, barSec, res, keep = 6) {
     else { const col = f.dir > 0 ? "#089981" : "#F23645";
       for (const [t1, p1, t2, p2] of f.lines) items.push({ type: "line", t1, p1, t2, p2, color: col, width: 1.5, style: "dashed" });
       const t0 = f.lines[1][2];
+      if (f.hl) { const span = Math.max(barSec * 8000, (t0 - f.lines[0][0]) / 3);   // Zsófi: a mélység nyila a fül legmélyebb pontjától, és az 50 %
+        items.push({ type: "line", t1: f.hl.t, p1: f.hl.p, t2: f.hl.t + span, p2: f.hl.tp, color: col, width: 2, style: "solid", arrow: true });
+        items.push({ type: "label", t: f.hl.t + span, p: f.hl.tp, text: `csésze cél a fül aljától ${f2(f.hl.tp)} (óvatosan ${f2(f.hl.tp50)}) · fül ${f.hl.f.toFixed(2)}${f.hl.f > 0.618 ? " – mély fül" : ""}`, color: col, size: 10, align: "left", vAlign: "middle" });
+        items.push({ type: "line", t1: f.hl.t, p1: f.hl.tp50, t2: lastT, p2: f.hl.tp50, color: col, width: 1, style: "dotted" }); }
       for (const z of f.zones) { items.push({ type: "line", t1: t0, p1: z.p, t2: lastT, p2: z.p, color: col, width: 1, style: "dotted" });
         items.push({ type: "label", t: lastT, p: z.p, text: `fül ${z.f} → ${f.dir > 0 ? "long" : "short"} ${f2(z.p)}, TP1 ${f2(z.tp)}${z.tp2 != null ? `, TP2 ${f2(z.tp2)}` : ""}`, color: col, size: 10, align: "left", vAlign: "middle" }); }
       if (f.alt) { const sd = f.dir > 0 ? "long" : "short";
