@@ -35,7 +35,8 @@ import { patterns2 } from "./engine/patterns2.js";
 import { candleScan, CANDLE_GOOD } from "./engine/candles2.js";
 import { computeGaps, GAP_DEFAULTS, atr as atrG } from "./engine/gaps.js";
 import { allPatterns } from "./engine/patterns.js";
-import { mostTouched } from "./engine/struct2.js";
+import { mostTouched, pois } from "./engine/struct2.js";
+import { nyClock } from "./engine/ny.js";
 import { volumeProfile } from "./engine/vp.js";
 import { liquidityPools } from "./engine/liqmap.js";
 import { volumaticOB } from "./engine/vob.js";
@@ -52,7 +53,7 @@ const OPENS = [["TWO", 18 * 60, true], ["TDO", 0], ["TAO", 20 * 60 + 30], ["TLO"
 //  felület darabolva tudja futtatni (simulateSB = egyben, a régi módon)
 export function simulateSB(bars, cfg) { const g = simulateSBGen(bars, cfg); let r = g.next(); while (!r.done) r = g.next(); return r.value; }
 export function* simulateSBGen(bars, cfg) {
-  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["crashAbsL", "crashAbsS", "tailL", "tailS", "tailStep", "ultraX", "dynL", "dlL", "dlS", "dlAbs", "dlAbsL", "dlAbsS", "dlStep", "dlF", "etap", "etapLeg", "etapMin", "etapX", "etapH", "zoneSz", "zoneMin", "zoneLv", "anchor", "anchorZ", "plusClose", "plusOpp", "coolH", "letraTp", "letraFlt", "letraMin", "letraFltMin", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace", "sigVbDir", "ts", "lsw", "lswN", "sbL4u", "cupX", "cmeOne", "sz", "szOnly", "szX", "szExt", "szConf", "szSize", "htf", "wyConf", "eqFloor", "noShortZ", "noLongZ", "resv", "trimStr", "xtr", "trimNoRe", "blockT", "boostT", "boostCap", "pnlG", "pnlGF", "maxDca", "dcaW", "dcaStop", "riskPct", "zoneN", "zoneWin", "zoneTol", "patFilt", "patTp", "patStop", "cdl", "vote", "voteBig", "voteX", "voteW", "circ", "circTp", "circUnload", "stink", "stinkMove", "mom", "momMove", "momRev", "momFlip", "momFrac", "swing", "vesz", "reserve", "v5Lev"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
+  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["patGap", "pgX", "rtUnload", "crashAbsL", "crashAbsS", "tailL", "tailS", "tailStep", "ultraX", "dynL", "dlL", "dlS", "dlAbs", "dlAbsL", "dlAbsS", "dlStep", "dlF", "etap", "etapLeg", "etapMin", "etapX", "etapH", "zoneSz", "zoneMin", "zoneLv", "anchor", "anchorZ", "plusClose", "plusOpp", "coolH", "letraTp", "letraFlt", "letraMin", "letraFltMin", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace", "sigVbDir", "ts", "lsw", "lswN", "sbL4u", "cupX", "cmeOne", "sz", "szOnly", "szX", "szExt", "szConf", "szSize", "htf", "wyConf", "eqFloor", "noShortZ", "noLongZ", "resv", "trimStr", "xtr", "trimNoRe", "blockT", "boostT", "boostCap", "pnlG", "pnlGF", "maxDca", "dcaW", "dcaStop", "riskPct", "zoneN", "zoneWin", "zoneTol", "patFilt", "patTp", "patStop", "cdl", "vote", "voteBig", "voteX", "voteW", "circ", "circTp", "circUnload", "stink", "stinkMove", "mom", "momMove", "momRev", "momFlip", "momFrac", "swing", "vesz", "reserve", "v5Lev"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
   // tükrözött piac (globalThis.SZ_ZMIR = C, ár → C/ár): Zsófi abszolút szintjei is tükrözve – a long szintek a short szintek tükörképei és fordítva
   if (globalThis.SZ_ZMIR && (V.dlAbs || V.crashAbsL || V.crashAbsS || V.tailL || V.tailS)) { const C = globalThis.SZ_ZMIR, m = x => x ? C / x : x;
     const aL = V.dlAbsL || [56.6, 38.8, 28.8], aS = V.dlAbsS || [90, 110, 150]; V.dlAbsL = aS.map(m); V.dlAbsS = aL.map(m);
@@ -1207,6 +1208,8 @@ export function* simulateSBGen(bars, cfg) {
     if (V.lsw && S4) lswStep(i, b);
     if (V.liqLim && S4) liqLimStep(i, b);
     if (V.etap && S4) etapStep(i, b);
+    if (V.patGap && S4) patGapStep(i, b);
+    if (V.rtUnload && S4) rtStep(i, b);
     // V.pnlG (Zsófi, 2026-12-06 – „két lépés előre, egy hátra”): ha a mínuszos körök lebegő vesztesége eléri az eddigi össznyereség
     //  pnlG-részét (de legalább a kezdőtőke pnlGF-részét), a mínuszos körök zárnak; a pluszosak futnak tovább. Óránként nézi.
     if (V.pnlG && b.t % 3600000 === 0) {
@@ -1771,6 +1774,47 @@ export function* simulateSBGen(bars, cfg) {
     const F = V.dlF ?? 0.5, q1 = (1 - F) / F, c2 = 1 + q1, U = legs[0].units || 1;
     legs.length = 1;
     legs.push({ p: P[0], why: "DCA1 (gyors szabadulás – az átlag a belépő és a DCA1 közé)", units: U * q1 }, { p: P[1], why: "DCA2 (mély, fix szint)", units: U * c2 }, { p: P[2], why: "DCA3 (legmélyebb, fix szint)", units: U * 2 * c2 }); }
+  // V.patGap (Zsófi, 2026-12-07 – „dca shortot is lehet betenni, ha a minták és a jelek indokolják (a trendvonaláttörés is az, és a felt
+  //  a 15m piros rés állította meg) … az nem lehetett diszkont szint, az egy kisebb timeframe prémiumja volt”): a 15m/1h minta-indikátor
+  //  (Minták v2) lefelé/felfelé törő vonalas mintája (ék, háromszög, csatorna, zászló, fej-váll) belépő, ha (1) előtte 6 órán belül az
+  //  ár egy nyitott, ellentétes színű 1h rést érintett és ott megállt (short: piros rés fölötte; long: zöld alatta), és (2) a belépő a
+  //  minta idősíkján a BigBeluga Premium & Discount (struct2.premiumDiscount, „sr”: az utolsó 50 gyertya, egyensúly a közép) szerint a jó
+//  félben van – Zsófi: „ott a belugás diszkont és prémiumszűrő a kódban” (short prémiumban, long diszkontban). Fél méret,
+  //  sekély DCA (belépő, a minta érvénytelenítési szintje, +4 %, +8 %), cél a minta mért célja (rés elé igazítva), haszonkulccsal.
+  var PGS = null, PGI = 0;
+  function patGapStep(i, b) { const T = b.t + 300000; if (T % 900000 !== 0 || halted || V.noSB || sbDead) return;
+    if (!PGS) { PGS = []; for (const [ms, sec, W] of [[900000, 900, 50], [3600000, 3600, 50]]) { const B = agg(ms), r = patterns2(B, sec, 1e9);
+        for (const x of r.sig) { if (!/ék|háromszög|csatorna|zászló|fej-váll/.test(x.name) || x.belepo === "visszateszt") continue; const k = B.findIndex(y => y.t === x.t); if (k < W) continue;
+          let H = -Infinity, L = Infinity; for (let q = k - W; q <= k; q++) { H = Math.max(H, B[q].h); L = Math.min(L, B[q].l); }
+          let ext = x.dir < 0 ? -Infinity : Infinity; for (let q = Math.max(0, k - Math.round(21600 / sec)); q <= k; q++) ext = x.dir < 0 ? Math.max(ext, B[q].h) : Math.min(ext, B[q].l);
+          PGS.push({ t: x.t + ms, dir: x.dir, e: x.entry, stop: x.stop, tgt: x.target, name: `${sec === 900 ? "15m" : "1h"} ${x.name}`, H, L, ext, from: x.t - 21600000 }); } }
+      PGS.sort((a, c) => a.t - c.t); }
+    while (PGI < PGS.length && PGS[PGI].t < T) PGI++;
+    for (let z = PGI; z < PGS.length && PGS[z].t === T; z++) { const x = PGS[z], d = x.dir, e = b.c, rg = x.H - x.L; if (!(rg > 0)) continue;
+      if (d < 0 ? (e - x.L) / rg < 0.5 : (x.H - e) / rg < 0.5) continue;           // BigBeluga P&D (sr, 50 gyertya) a minta idősíkján
+      const gp = etapGaps().filter(g => g.from <= x.from + 21600000 && g.to > x.from && (d < 0 ? g.lo <= x.ext && g.hi >= x.ext * 0.997 : g.hi >= x.ext && g.lo <= x.ext * 1.003));
+      if (!gp.length) continue;                                                      // nem rés állította meg
+      let tp = x.tgt; const MIN = V.etapMin ?? 0.015; if (d * (tp - e) / e < MIN) continue;
+      const t = openRk(d, b, e, null, V.pgX ?? 0.5, d > 0 ? "Minta + rés long" : "Minta + rés short", `${x.name} – a mozgást egy rés állította meg (${f3(gp[0].lo)}–${f3(gp[0].hi)})`, atr[i], TAKER_, curLines);
+      if (!t) continue; const S = d > 0 ? Math.min(x.stop, e * 0.99) : Math.max(x.stop, e * 1.01);
+      t.legs = [{ p: e, why: "minta + rés belépő", units: 1 }, { p: S, why: "DCA1 (a minta érvénytelenítési szintje)", units: 1 }, { p: S * (1 - d * 0.04), why: "DCA2 (+4 %)", units: 2 }, { p: S * (1 - d * 0.08), why: "DCA3 (+8 %)", units: 4 }];
+      { const cu = crashCapUnit(t.sub, d, t.legs, e, sizeEq(t.sub, b.t)); if (isFinite(cu)) t.unit = Math.max(0, Math.min(t.unit, Math.floor(cu * 10) / 10)); }
+      t.fixTp = true; setTp(t, tp, `a minta mért célja (${x.name})`, b); } }
+  // V.rtUnload (Zsófi, 2026-12-07 – „bele kell számolni, hogy az ár vissza fogja tesztelni eséskor is a kulcstámasz és ellenállás szinteket”):
+  //  visszateszt-tehermentesítés. Kulcsszintek: VPOC (1h, 100), leggyakoribb ár (1h, 200), RBME/POI, a nyitott 1h rések szélei, a korrekciók
+  //  kanóca (a 72 órás szélső), és Zsófi fix szintjei. Ha egy mínuszos long alatt az ár egy kulcsszintet 72 órán belül letört, majd alulról
+  //  visszateszteli (az 1h gyertya eléri, de alatta zár), a legrosszabb long V.rtUnload-részét (0,5) ott zárja – nem lent az aljon. Tükrözve.
+  var RTP = null, RTU = null;
+  function rtStep(i, b) { const T = b.t + 300000; if (T % 3600000 !== 0 || halted) return; const F = fltPrep(), k = F.idx.get(T); if (k == null || k < 250) return; const H = F.H, x = H[k - 1], c = x.c;
+    if (!RTU) RTU = new Set(); if (!RTP) { try { RTP = pois(H, 3600, nyClock(H)); } catch { RTP = []; } }
+    const W = H.slice(k - 200, k), vp = volumeProfile(W.slice(-100), tick), lv = [vp && vp.poc, mostTouched(W, 200), ...RTP.filter(p => p.active <= T && p.active > T - 30 * 86400000).map(p => p.lvl),
+      ...etapGaps().filter(g => g.from <= T && T < g.to).flatMap(g => [g.lo, g.hi]), ...(V.dlAbs ? [...(V.dlAbsL || [56.6, 38.8, 28.8]), ...(V.dlAbsS || [90, 110, 150])] : [])].filter(v => v > 0);
+    for (const d of [1, -1]) { const op = trades.filter(t => !t.ext && t.dir === d && t.state === "aktív" && t.open > 0 && d * (t.avg - c) > 0); if (!op.length) continue;
+      let hx = d > 0 ? -Infinity : Infinity; for (let q = k - 72; q < k - 1; q++) hx = d > 0 ? Math.max(hx, H[q].h) : Math.min(hx, H[q].l); lv.push(hx * (d > 0 ? 0.98 : 1.02));
+      for (const L of lv) { if (d > 0 ? !(L > c && x.h >= L * 0.997 && c < L) : !(L < c && x.l <= L * 1.003 && c > L)) continue;
+        let broke = false; for (let q = k - 72; q < k - 1; q++) if (d > 0 ? H[q].c > L : H[q].c < L) { broke = true; break; } if (!broke) continue;
+        const w = op.filter(t => d * (t.avg - L) > 0 && !RTU.has(t.id + ":" + Math.round(L * 100))).reduce((a2, t) => !a2 || d * (t.avg - a2.avg) > 0 ? t : a2, null); if (!w) continue;
+        RTU.add(w.id + ":" + Math.round(L * 100)); closePart(w, w.open * (V.rtUnload ?? 0.5), Math.min(x.h, L) * (d > 0 ? 1 : 1) - d * 2 * tick, b, `visszateszt-tehermentesítés a ${f3(L)} kulcsszintnél`, TAKER_); break; } } }
   // V.etap (Zsófi, 2026-12-07 – etapkereskedés: a mozgást szakaszokban kereskedjük): minden impulzusláb (1h, A → B, legalább V.etapLeg
   //  = 6 %) után a korrekcióban (ABC / mini reakk) előre kitett létra: belépő a láb közepén (50 %), DCA 0,618-nál és 0,786-nál (1-1-2),
   //  és az A söprésénél (Spring, 1-1-2-4), mindegyik egy nyitott rés széle fölé igazítva (long: a rés teteje fölé; short: az alja alá). Cél a tervezett közeli: a láb csúcsa (B),

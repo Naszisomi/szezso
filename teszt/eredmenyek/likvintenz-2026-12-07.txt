@@ -1,0 +1,8 @@
+# Likvidációs térkép – hely és intenzitás (2026-12-07), HYPE 2 év, 1h; független Python-ellenőrzés (24 óránkénti minta): 83 % vs 73 %, erős harmad 76 %
+mind                         n=2033  a sűrűbb oldal előbb: 44%  a közelebbi előbb: 70%  ha a sűrűbb a TÁVOLABBI: 26% (n=1094)  fordulás a sávnál: 83%
+1. félév                     n=1109  a sűrűbb oldal előbb: 39%  a közelebbi előbb: 67%  ha a sűrűbb a TÁVOLABBI: 26% (n=658)  fordulás a sávnál: 87%
+2. félév                     n=924  a sűrűbb oldal előbb: 50%  a közelebbi előbb: 73%  ha a sűrűbb a TÁVOLABBI: 25% (n=436)  fordulás a sávnál: 78%
+erős különbség (≥2×)         n=232  a sűrűbb oldal előbb: 33%  a közelebbi előbb: 77%  ha a sűrűbb a TÁVOLABBI: 17% (n=151)  fordulás a sávnál: 88%
+nagy különbség (≥3×)         n=38  a sűrűbb oldal előbb: 29%  a közelebbi előbb: 68%  ha a sűrűbb a TÁVOLABBI: 22% (n=27)  fordulás a sávnál: 97%
+fordulás a sávnál 83% – a tetszőleges, közelebbi szintnél 72% (n=2033)
+intenzitás szerint: gyenge harmad 86% · közepes 87% · erős harmad 77%
