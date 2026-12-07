@@ -317,7 +317,16 @@ async function checkUpdate() {
   status.update.commits = list; status.update.available = list.length > 0 && !status.update.skipped;
   if (status.update.available && !was) log("frissítés", `új verzió elérhető (${list.length} változás): ${list[0]}` + (AUTO && WATCHED ? " – a következő ciklus után telepítem"
     : AUTO ? " – a magától frissítéshez a start-robot.cmd (figyelő) kell" : " – telepítés: Robot oldal → „Frissítés (PIN)”"));
-  if (status.update.available && AUTO && WATCHED) requestUpdate("automatikus");
+  // 2026-12-07 (a v4.76/4.77 átállás tanulsága): a szabályváltás az egész előzményt újraszámolja, ezért a nyitott pozíciókat a robot
+  //  piaci megbízással átrendezi (díj + csúszás, a demóban ~370 $). Ezért ha az új verzió SZABÁLYVERZIÓT vált, magától csak akkor
+  //  települ, ha nincs nyitott pozíció (cfg.ruleSwitch: "flat", az alap; "now" = azonnal); a „Frissítés (PIN)” gomb bármikor telepíti.
+  if (status.update.available && AUTO && WATCHED) {
+    const nv = await git("show", `origin/${br}:js/plans.js`), m = nv && nv.match(/export const RULES = \{ v: ([\d.]+)/), newV = m ? +m[1] : RULES.v;
+    const open = Object.values(status.accounts || {}).some(a => a && a.haveHype && (a.haveHype.long > 0 || a.haveHype.short > 0));
+    if (newV !== RULES.v && open && (cfg.ruleSwitch ?? "flat") === "flat") {
+      status.update.deferred = `szabályváltás v${RULES.v} → v${newV}: vár, amíg nincs nyitott pozíció (vagy Frissítés PIN-nel)`;
+      if (!was) log("frissítés", status.update.deferred); return; }
+    status.update.deferred = null; requestUpdate("automatikus"); }
 }
 function requestUpdate(why) { updWant = why; if (!running) setTimeout(doUpdate, 500); }
 function doUpdate() { if (!updWant || !WATCHED) return; log("frissítés", `újraindulás az új verzióval (${updWant})`); updWant = false; pushDrive().finally(() => process.exit(75)); }
