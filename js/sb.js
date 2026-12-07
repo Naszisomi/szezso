@@ -126,7 +126,7 @@ export function* simulateSBGen(bars, cfg) {
     //  szinthez (long 25, short 150) igazodik, ha a belépő legalább 5 %-ra van tőle; különben a százalékos krach-próba marad
     //  2026-12-07 javítás: a szint csak akkor számít, ha a belépőhöz képest valóban mély (long legalább −50 %, short legalább +50 %); közelebbi
     //  szintnél (pl. a 2025-ös 30-as árak és a 25) a −50 % / +50 % a próba – különben a méret abszurd nagy lett
-    if (t.dir > 0 && V.crashAbsL) cp = Math.max(cp, Math.min(V.crashAbsL, r0 * 0.5)); if (t.dir < 0 && V.crashAbsS) cp = Math.max(r0 * 1.5, Math.min(V.crashAbsS, r0 * 2.5)); let q = t.open || 0, c = (t.open || 0) * (t.avg || 0);
+    if (t.dir > 0 && V.crashAbsL) cp = Math.max(cp, Math.min(V.crashAbsL, r0 * 0.5)); if (t.dir < 0 && V.crashAbsS) cp = Math.max(r0 * 2, Math.min(V.crashAbsS, r0 * 2.5)); /* 2026-12-07: a long −50 % tükörképe +100 % (ár → C/ár) */ let q = t.open || 0, c = (t.open || 0) * (t.avg || 0);
     t.legs.forEach((l, k) => { if (k >= (t.filled || 0) && t.dir * (l.p - cp) > 0) { q += l.units * t.unit; c += l.units * t.unit * l.p; } });
     return q > 0 ? -t.dir * (cp - c / q) * q : 0; };
   // a méret felső határa: a számla összes köre + az új kör együtt is túlélje az összeomlást (a tőke 90 %-áig)
@@ -193,19 +193,31 @@ export function* simulateSBGen(bars, cfg) {
     const qNeed = Q * d * (A0 - tgt) / (d * (tgt - o.G)); let rem = 0; for (let j = k; j < t.legs.length; j++) rem += t.legs[j].units * t.unit;
     // V.lvlSize = "leg": a nem-GP szinteken (GY, VPOC) csak a soron következő láb mérete (a láb csak az árszintre kerül)
     const q = (V.lvlSize ?? cfg.lvlSize) === "leg" && !/golden/.test(o.src) ? Math.min(qNeed, t.legs[k].units * t.unit) : Math.min(qNeed, rem); if (!(q > 0)) return;
-    const restU = t.legs.slice(k).reduce((x, l) => x + l.units, 0), left = rem - q;
+    const restU = t.legs.slice(k).reduce((x, l) => x + l.units, 0), left = rem - q, L0 = (V.dynL || V.gpBud) ? crashLoss(t, P) : null;
     t.legs.splice(k, 0, { p: o.G, why: `DCA${k} a(z) ${o.src} szintjén (${f3(o.G)}), az átlagár ≈ 1 %-ra fölé – golden pocket DCA`, units: q / t.unit });
     for (let j = k + 1; j < t.legs.length; j++) t.legs[j].units = restU > 0 ? t.legs[j].units / restU * left / t.unit : 0;
-    t.legs = t.legs.slice(0, 4); t.gpPlaced = true; t.gpLeg = true; wlog(t, `${side(d)} DCA${k} → golden pocket ${f3(o.G)}, ${f3(q)} db`); };
+    t.legs = t.legs.slice(0, 4);
+    // 2026-12-07 javítás (V.dynL): a GP-láb nem növelheti a krach-próba veszteségét (a tükörpiaci likvidálás oka: 6 egység a sekélyebb GP-n);
+    //  túllépésnél előbb a mélyebb lábak csökkennek, ha az sem elég, a GP-láb is – a teljes mennyiség így kisebb lehet, a kockázat nem nagyobb a tervnél
+    if (L0 != null && crashLoss(t, P) > L0 + 1e-9) { const u1 = t.legs.map(l => l.units), sc = f => { for (let j = k + 1; j < t.legs.length; j++) t.legs[j].units = u1[j] * f; };
+      sc(0); if (crashLoss(t, P) <= L0) { let lo = 0, hi = 1; for (let it = 0; it < 30; it++) { const m = (lo + hi) / 2; sc(m); if (crashLoss(t, P) > L0) hi = m; else lo = m; } sc(lo); }
+      else { let lo = 0, hi = u1[k]; for (let it = 0; it < 30; it++) { const m = (lo + hi) / 2; t.legs[k].units = m; if (crashLoss(t, P) > L0) hi = m; else lo = m; } t.legs[k].units = lo; }
+      t.legs[k].why += " (a krach-keret szerint csökkentve)"; } t.gpPlaced = true; t.gpLeg = true; wlog(t, `${side(d)} DCA${k} → golden pocket ${f3(o.G)}, ${f3(q)} db`); };
   const gpAdjust = (t, k, P, b) => { if (!GPD || GPD === "at" || t.ext || t.hg || t.ido || t.rec || k < 1 || t.filled < 1 || !t.avg) return;
     const d = t.dir, a = atr[Math.min(atr.length - 1, Math.max(0, bars.indexOf ? 0 : 0))] || t.atr || 0.4, A0 = t.avg, Q = t.open;
     const zs = gpZones(b.t).map(z => ({ z, G: d > 0 ? z.lower - 0.1 * (t.atr || 0.4) : z.upper + 0.1 * (t.atr || 0.4) })).filter(o => d * (o.G - P) > 0 && d * (A0 - o.G) > 0 && Math.abs(o.G - P) <= (V.gpDist ?? cfg.gpDist ? (V.gpDist ?? cfg.gpDist) * P : 3 * (t.atr || 0.4))).sort((x, y) => d * (x.G - y.G));
     const o = zs[0]; if (!o) return;
     const Gav = o.G - d * 0.002 * o.G, qNeed = Q * d * (A0 - Gav) / (d * (Gav - P)); if (!(qNeed > 0)) return;
     let rem = 0; for (let j = k; j < t.legs.length; j++) rem += t.legs[j].units * t.unit;
-    const q = Math.min(qNeed, rem); t.legs[k].units = q / t.unit; t.legs[k].why += ` → golden pocket (10/10, friss) ${f3(o.G)} felé méretezve`;
-    let left = rem - q; const restU = t.legs.slice(k + 1).reduce((x, l) => x + l.units, 0);
-    for (let j = k + 1; j < t.legs.length; j++) t.legs[j].units = restU > 0 ? t.legs[j].units / restU * left / t.unit : 0;
+    let q = Math.min(qNeed, rem); const u0 = t.legs.map(l => l.units), restU = t.legs.slice(k + 1).reduce((x, l) => x + l.units, 0);
+    const setQ = (qq, lf) => { t.legs[k].units = qq / t.unit; for (let j = k + 1; j < t.legs.length; j++) t.legs[j].units = restU > 0 ? u0[j] / restU * lf / t.unit : 0; };
+    // 2026-12-07 javítás (V.dynL): a GP-láb nem növelheti a krach-próba veszteségét – a mélyebb egységek sekélyebbre húzása többet veszít a
+    //  stresszáron, ez okozta a tükörpiaci likvidálást. Ilyenkor a mélyebb lábak csökkennek (a teljes mennyiség kisebb lesz), és ha ez sem elég, a GP-láb is.
+    if (V.dynL || V.gpBud) { const L0 = crashLoss(t, P); setQ(q, 0); const La = crashLoss(t, P); setQ(q, rem - q); const Lb = crashLoss(t, P);
+      if (Lb > L0 + 1e-9) { if (La <= L0) { const lf = (rem - q) * (L0 - La) / Math.max(Lb - La, 1e-12); setQ(q, lf); }
+        else { let lo = u0[k] * t.unit, hi = q; for (let it = 0; it < 30; it++) { const m = (lo + hi) / 2; setQ(m, 0); if (crashLoss(t, P) > L0) hi = m; else lo = m; } q = lo; setQ(q, 0); } } }
+    else setQ(q, rem - q);
+    t.legs[k].why += ` → golden pocket (10/10, friss) ${f3(o.G)} felé méretezve`;
     t.gpTp = o.G; wlog(t, `${side(d)} DCA${k} a golden pocketre: ${f3(q)} db, cél ${f3(o.G)}`); };
   // kísérlet (V.useFund; 2026-12-02): funding – óránként (a FUND táblából: óra → ráta), minden nyitott pozícióra:
   // fizetés = irány × ráta × nyitott mennyiség × ár (pozitív rátánál a long fizet, a short kap). A tablet a plans.js-ből kapja (cfg.fund).
@@ -650,6 +662,12 @@ export function* simulateSBGen(bars, cfg) {
     // v5 körkörös DCA: a láb a következő számlán nyílik külön körként
     if (V.circ && k >= 1 && t.sub && !t.ext && !t.hg && !t.rec && !t.v5k) { circChild(t, k, b, rate); return; }
     const l = t.legs[k]; if (l.p > b.h || l.p < b.l) l.p = Math.min(b.h, Math.max(b.l, l.p));   // JAVÍTVA 2026-12-06: a töltési ár sem lehet a gyertyán kívül
+    // 2026-12-07 (V.dynL, Zsófi: „a lebegő mínusz legfeljebb 65 %”): töltés előtti krach-keret – ha a láb (pl. GP-re, jelre vagy piacira húzva)
+    //  a számla azonos irányú köreivel együtt a stresszáron többet veszítene, mint a tőke crashEq-része, a láb mérete addig csökken, amíg belefér
+    if ((V.dynL || V.fillCap) && k >= 1 && t.sub && !t.ext && !t.hg && l.units > 0) { const a = t.sub, allow = (V.crashEq ?? cfg.crashEq ?? 0.9) * sizeEq(a, t);
+      const oth = trades.filter(x => x !== t && !x.ext && !x.hg && x.sub === a && x.dir === t.dir && (x.state === "aktív" || x.state === "vár")).reduce((y, x) => y + Math.max(0, crashLoss(x, l.p)), 0);
+      if (oth + crashLoss(t, l.p) > allow) { const u0 = l.units; let lo = 0, hi = u0; for (let it = 0; it < 30; it++) { const m = (lo + hi) / 2; l.units = m; if (oth + crashLoss(t, l.p) > allow) hi = m; else lo = m; }
+        l.units = lo; l.why += ` (krach-keret: ${f3(u0 * t.unit)} → ${f3(lo * t.unit)} db)`; wlog(t, `${side(t.dir)} DCA${k} a krach-kerethez csökkentve: ${f3(lo * t.unit)} db`); } }
     const q = l.units * t.unit, fee = q * l.p * rate;
     if (t.sub) realSub[t.sub] = (realSub[t.sub] || 0) - fee;
     // JAVÍTVA 2026-12-06 (a független ellenőrző találta): az átlagár a NYITOTT rész átlaga – eddig egy részleges zárás (rész-TP,
