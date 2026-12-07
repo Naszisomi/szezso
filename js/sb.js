@@ -912,6 +912,7 @@ export function* simulateSBGen(bars, cfg) {
     // élő kereskedések: belépő/DCA-k, TP, lejárat
     for (const t of live()) {
       const d = t.dir;
+      if (t.state !== "vár" && t.state !== "aktív") continue;   // 2026-12-07 javítás (a független ellenőrző találta): ugyanabban a gyertyában már likvidált/lezárt kör nem tölthet DCA-t
       if (t.hg) continue;
       if (t.ido) { idoManage(t, b); continue; }
       if (t.v5k) { v5Manage(t, b); continue; }   // v5 körök: csak a saját lábaik és a saját céljuk (a többi kilépési szabály nem vonatkozik rájuk)
