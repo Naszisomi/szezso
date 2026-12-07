@@ -53,7 +53,7 @@ const OPENS = [["TWO", 18 * 60, true], ["TDO", 0], ["TAO", 20 * 60 + 30], ["TLO"
 //  felület darabolva tudja futtatni (simulateSB = egyben, a régi módon)
 export function simulateSB(bars, cfg) { const g = simulateSBGen(bars, cfg); let r = g.next(); while (!r.done) r = g.next(); return r.value; }
 export function* simulateSBGen(bars, cfg) {
-  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["patGap", "pgX", "rtUnload", "crashAbsL", "crashAbsS", "tailL", "tailS", "tailStep", "ultraX", "dynL", "dlL", "dlS", "dlAbs", "dlAbsL", "dlAbsS", "dlStep", "dlF", "etap", "etapLeg", "etapMin", "etapX", "etapH", "zoneSz", "zoneMin", "zoneLv", "anchor", "anchorZ", "plusClose", "plusOpp", "coolH", "letraTp", "letraFlt", "letraMin", "letraFltMin", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace", "sigVbDir", "ts", "lsw", "lswN", "sbL4u", "cupX", "cmeOne", "sz", "szOnly", "szX", "szExt", "szConf", "szSize", "htf", "wyConf", "eqFloor", "noShortZ", "noLongZ", "resv", "trimStr", "xtr", "trimNoRe", "blockT", "boostT", "boostCap", "pnlG", "pnlGF", "maxDca", "dcaW", "dcaStop", "riskPct", "zoneN", "zoneWin", "zoneTol", "patFilt", "patTp", "patStop", "cdl", "vote", "voteBig", "voteX", "voteW", "circ", "circTp", "circUnload", "stink", "stinkMove", "mom", "momMove", "momRev", "momFlip", "momFrac", "swing", "vesz", "reserve", "v5Lev"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
+  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["sClamp", "fillCap", "gpBud", "patGap", "pgX", "rtUnload", "crashAbsL", "crashAbsS", "tailL", "tailS", "tailStep", "ultraX", "dynL", "dlL", "dlS", "dlAbs", "dlAbsL", "dlAbsS", "dlStep", "dlF", "etap", "etapLeg", "etapMin", "etapX", "etapH", "zoneSz", "zoneMin", "zoneLv", "anchor", "anchorZ", "plusClose", "plusOpp", "coolH", "letraTp", "letraFlt", "letraMin", "letraFltMin", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace", "sigVbDir", "ts", "lsw", "lswN", "sbL4u", "cupX", "cmeOne", "sz", "szOnly", "szX", "szExt", "szConf", "szSize", "htf", "wyConf", "eqFloor", "noShortZ", "noLongZ", "resv", "trimStr", "xtr", "trimNoRe", "blockT", "boostT", "boostCap", "pnlG", "pnlGF", "maxDca", "dcaW", "dcaStop", "riskPct", "zoneN", "zoneWin", "zoneTol", "patFilt", "patTp", "patStop", "cdl", "vote", "voteBig", "voteX", "voteW", "circ", "circTp", "circUnload", "stink", "stinkMove", "mom", "momMove", "momRev", "momFlip", "momFrac", "swing", "vesz", "reserve", "v5Lev"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
   // tükrözött piac (globalThis.SZ_ZMIR = C, ár → C/ár): Zsófi abszolút szintjei is tükrözve – a long szintek a short szintek tükörképei és fordítva
   if (globalThis.SZ_ZMIR && (V.dlAbs || V.crashAbsL || V.crashAbsS || V.tailL || V.tailS)) { const C = globalThis.SZ_ZMIR, m = x => x ? C / x : x;
     const aL = V.dlAbsL || [56.6, 38.8, 28.8], aS = V.dlAbsS || [90, 110, 150]; V.dlAbsL = aS.map(m); V.dlAbsS = aL.map(m);
@@ -126,7 +126,7 @@ export function* simulateSBGen(bars, cfg) {
     //  szinthez (long 25, short 150) igazodik, ha a belépő legalább 5 %-ra van tőle; különben a százalékos krach-próba marad
     //  2026-12-07 javítás: a szint csak akkor számít, ha a belépőhöz képest valóban mély (long legalább −50 %, short legalább +50 %); közelebbi
     //  szintnél (pl. a 2025-ös 30-as árak és a 25) a −50 % / +50 % a próba – különben a méret abszurd nagy lett
-    if (t.dir > 0 && V.crashAbsL) cp = Math.max(cp, Math.min(V.crashAbsL, r0 * 0.5)); if (t.dir < 0 && V.crashAbsS) cp = Math.max(r0 * 2, Math.min(V.crashAbsS, r0 * 2.5)); /* 2026-12-07: a long −50 % tükörképe +100 % (ár → C/ár) */ let q = t.open || 0, c = (t.open || 0) * (t.avg || 0);
+    if (t.dir > 0 && V.crashAbsL) cp = Math.max(cp, Math.min(V.crashAbsL, r0 * 0.5)); if (t.dir < 0 && V.crashAbsS) cp = Math.max(r0 * (V.sClamp ?? 1.5), Math.min(V.crashAbsS, r0 * 2.5)); /* V.sClamp = 2: a long −50 % tükörképe +100 % (ár → C/ár) */ let q = t.open || 0, c = (t.open || 0) * (t.avg || 0);
     t.legs.forEach((l, k) => { if (k >= (t.filled || 0) && t.dir * (l.p - cp) > 0) { q += l.units * t.unit; c += l.units * t.unit * l.p; } });
     return q > 0 ? -t.dir * (cp - c / q) * q : 0; };
   // a méret felső határa: a számla összes köre + az új kör együtt is túlélje az összeomlást (a tőke 90 %-áig)
@@ -193,7 +193,7 @@ export function* simulateSBGen(bars, cfg) {
     const qNeed = Q * d * (A0 - tgt) / (d * (tgt - o.G)); let rem = 0; for (let j = k; j < t.legs.length; j++) rem += t.legs[j].units * t.unit;
     // V.lvlSize = "leg": a nem-GP szinteken (GY, VPOC) csak a soron következő láb mérete (a láb csak az árszintre kerül)
     const q = (V.lvlSize ?? cfg.lvlSize) === "leg" && !/golden/.test(o.src) ? Math.min(qNeed, t.legs[k].units * t.unit) : Math.min(qNeed, rem); if (!(q > 0)) return;
-    const restU = t.legs.slice(k).reduce((x, l) => x + l.units, 0), left = rem - q, L0 = (V.dynL || V.gpBud) ? crashLoss(t, P) : null;
+    const restU = t.legs.slice(k).reduce((x, l) => x + l.units, 0), left = rem - q, L0 = V.gpBud ? crashLoss(t, P) : null;
     t.legs.splice(k, 0, { p: o.G, why: `DCA${k} a(z) ${o.src} szintjén (${f3(o.G)}), az átlagár ≈ 1 %-ra fölé – golden pocket DCA`, units: q / t.unit });
     for (let j = k + 1; j < t.legs.length; j++) t.legs[j].units = restU > 0 ? t.legs[j].units / restU * left / t.unit : 0;
     t.legs = t.legs.slice(0, 4);
@@ -213,7 +213,7 @@ export function* simulateSBGen(bars, cfg) {
     const setQ = (qq, lf) => { t.legs[k].units = qq / t.unit; for (let j = k + 1; j < t.legs.length; j++) t.legs[j].units = restU > 0 ? u0[j] / restU * lf / t.unit : 0; };
     // 2026-12-07 javítás (V.dynL): a GP-láb nem növelheti a krach-próba veszteségét – a mélyebb egységek sekélyebbre húzása többet veszít a
     //  stresszáron, ez okozta a tükörpiaci likvidálást. Ilyenkor a mélyebb lábak csökkennek (a teljes mennyiség kisebb lesz), és ha ez sem elég, a GP-láb is.
-    if (V.dynL || V.gpBud) { const L0 = crashLoss(t, P); setQ(q, 0); const La = crashLoss(t, P); setQ(q, rem - q); const Lb = crashLoss(t, P);
+    if (V.gpBud) { const L0 = crashLoss(t, P); setQ(q, 0); const La = crashLoss(t, P); setQ(q, rem - q); const Lb = crashLoss(t, P);
       if (Lb > L0 + 1e-9) { if (La <= L0) { const lf = (rem - q) * (L0 - La) / Math.max(Lb - La, 1e-12); setQ(q, lf); }
         else { let lo = u0[k] * t.unit, hi = q; for (let it = 0; it < 30; it++) { const m = (lo + hi) / 2; setQ(m, 0); if (crashLoss(t, P) > L0) hi = m; else lo = m; } q = lo; setQ(q, 0); } } }
     else setQ(q, rem - q);
@@ -664,7 +664,7 @@ export function* simulateSBGen(bars, cfg) {
     const l = t.legs[k]; if (l.p > b.h || l.p < b.l) l.p = Math.min(b.h, Math.max(b.l, l.p));   // JAVÍTVA 2026-12-06: a töltési ár sem lehet a gyertyán kívül
     // 2026-12-07 (V.dynL, Zsófi: „a lebegő mínusz legfeljebb 65 %”): töltés előtti krach-keret – ha a láb (pl. GP-re, jelre vagy piacira húzva)
     //  a számla azonos irányú köreivel együtt a stresszáron többet veszítene, mint a tőke crashEq-része, a láb mérete addig csökken, amíg belefér
-    if ((V.dynL || V.fillCap) && k >= 1 && t.sub && !t.ext && !t.hg && l.units > 0) { const a = t.sub, allow = (V.crashEq ?? cfg.crashEq ?? 0.9) * sizeEq(a, t);
+    if (V.fillCap && k >= 1 && t.sub && !t.ext && !t.hg && l.units > 0) { const a = t.sub, allow = (V.crashEq ?? cfg.crashEq ?? 0.9) * sizeEq(a, t);
       const oth = trades.filter(x => x !== t && !x.ext && !x.hg && x.sub === a && x.dir === t.dir && (x.state === "aktív" || x.state === "vár")).reduce((y, x) => y + Math.max(0, crashLoss(x, l.p)), 0);
       if (oth + crashLoss(t, l.p) > allow) { const u0 = l.units; let lo = 0, hi = u0; for (let it = 0; it < 30; it++) { const m = (lo + hi) / 2; l.units = m; if (oth + crashLoss(t, l.p) > allow) hi = m; else lo = m; }
         l.units = lo; l.why += ` (krach-keret: ${f3(u0 * t.unit)} → ${f3(lo * t.unit)} db)`; wlog(t, `${side(t.dir)} DCA${k} a krach-kerethez csökkentve: ${f3(lo * t.unit)} db`); } }
