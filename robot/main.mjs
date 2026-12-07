@@ -206,6 +206,10 @@ async function cycle() {
     eng.setFlows(S.flows);
     const { sim, lastBar, price } = await eng.run(); status.lastBar = lastBar; status.price = price;
     const stale = Date.now() - (lastBar + 300000) > cfg.staleMs + 300000;   // lastBar = az utolsó LEZÁRT 5m gyertya (2026-12-05): egy gyertyányi csúszás belefér
+    // 2026-12-07 (Zsófi: „Somáé érdekes lett” – 21:05:13 nyitott, 21:05:31 zárt egy shortot): ha már lezárult egy újabb gyertya, mint amiből a
+    //  stratégia számolt (pl. induláskor a 20:55-ös a 21:00-ás helyett), a robot ebben a ciklusban nem ad új megbízást – a lemaradó adatból
+    //  nyitott pozíciót a következő ciklus a friss gyertyával azonnal visszazárná (díj + csúszás). Csak a törlések mennek ki.
+    const behind = Date.now() >= lastBar + 600000 + 3000;
     // szünetben csak a szünet előtt nyílt körök és az engedett (esés-alji long) típusok számítanak; a többi kört a robot nem nyitja meg
     const want = desiredState(sim, { rkSplit: 0.5, keep: S.paused ? t => (t.fills[0] && t.fills[0].t < (S.pausedAt || 0)) || PAUSE_OK.test(t.window || "") : null }); status.actions = [];
     for (const sub of Object.keys(cfg.accounts)) {
@@ -218,6 +222,7 @@ async function cycle() {
       let acts = plan(d, act, inst, { price });
       if (S.halt) acts = acts.filter(a => a.type.startsWith("cancel")).concat(act.orders.filter(x => (x.clOrdId || "").startsWith("sz")).map(x => ({ type: "cancel", clOrdId: x.clOrdId, why: "vészleállító" })));
       if (stale) { acts = acts.filter(a => a.type.startsWith("cancel")); log("figyelmeztetés", `${sub}: elavult adat – új megbízás nem megy ki`); }
+      else if (behind) { const n0 = acts.length; acts = acts.filter(a => a.type.startsWith("cancel")); if (acts.length < n0) log("figyelmeztetés", `${sub}: a stratégia egy gyertyával lemaradt (${new Date(lastBar).toLocaleTimeString("hu-HU")}) – új megbízás csak a következő ciklusban`); }
       const res = await execute(o, TRADE_ID, acts, inst);
       for (const r of res) log(r.ok ? "megbízás" : "elutasítva", `${sub}: ${r.type} ${r.side || ""} ${r.posSide || ""} ${r.px || ""} × ${r.sz || ""} – ${r.why}${r.ok ? "" : " – " + r.err}`);
       const bad = res.filter(r => !r.ok).length; rejects = bad ? rejects + bad : 0;
