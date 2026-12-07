@@ -52,7 +52,7 @@ const OPENS = [["TWO", 18 * 60, true], ["TDO", 0], ["TAO", 20 * 60 + 30], ["TLO"
 //  felület darabolva tudja futtatni (simulateSB = egyben, a régi módon)
 export function simulateSB(bars, cfg) { const g = simulateSBGen(bars, cfg); let r = g.next(); while (!r.done) r = g.next(); return r.value; }
 export function* simulateSBGen(bars, cfg) {
-  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["dynL", "dlL", "dlS", "dlAbs", "dlAbsL", "dlAbsS", "dlStep", "dlF", "etap", "etapLeg", "etapMin", "etapX", "etapH", "zoneSz", "zoneMin", "zoneLv", "anchor", "anchorZ", "plusClose", "plusOpp", "coolH", "letraTp", "letraFlt", "letraMin", "letraFltMin", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace", "sigVbDir", "ts", "lsw", "lswN", "sbL4u", "cupX", "cmeOne", "sz", "szOnly", "szX", "szExt", "szConf", "szSize", "htf", "wyConf", "eqFloor", "noShortZ", "noLongZ", "resv", "trimStr", "xtr", "trimNoRe", "blockT", "boostT", "boostCap", "pnlG", "pnlGF", "maxDca", "dcaW", "dcaStop", "riskPct", "zoneN", "zoneWin", "zoneTol", "patFilt", "patTp", "patStop", "cdl", "vote", "voteBig", "voteX", "voteW", "circ", "circTp", "circUnload", "stink", "stinkMove", "mom", "momMove", "momRev", "momFlip", "momFrac", "swing", "vesz", "reserve", "v5Lev"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
+  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["crashAbsL", "crashAbsS", "tailL", "tailS", "tailStep", "ultraX", "dynL", "dlL", "dlS", "dlAbs", "dlAbsL", "dlAbsS", "dlStep", "dlF", "etap", "etapLeg", "etapMin", "etapX", "etapH", "zoneSz", "zoneMin", "zoneLv", "anchor", "anchorZ", "plusClose", "plusOpp", "coolH", "letraTp", "letraFlt", "letraMin", "letraFltMin", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace", "sigVbDir", "ts", "lsw", "lswN", "sbL4u", "cupX", "cmeOne", "sz", "szOnly", "szX", "szExt", "szConf", "szSize", "htf", "wyConf", "eqFloor", "noShortZ", "noLongZ", "resv", "trimStr", "xtr", "trimNoRe", "blockT", "boostT", "boostCap", "pnlG", "pnlGF", "maxDca", "dcaW", "dcaStop", "riskPct", "zoneN", "zoneWin", "zoneTol", "patFilt", "patTp", "patStop", "cdl", "vote", "voteBig", "voteX", "voteW", "circ", "circTp", "circUnload", "stink", "stinkMove", "mom", "momMove", "momRev", "momFlip", "momFrac", "swing", "vesz", "reserve", "v5Lev"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
   // kísérlet (V.dcaPct, pl. 0.05): a DCA-lábak távolsága az előző láb árának %-a a fix 3 $ / 4 $ helyett (árszinthez igazodik)
   // V.wyConf (2026-12-05, Zsófi): a Wyckoff-tiltás csak MEGERŐSÍTETT tartományban – az UT-ig a re-akkumuláció és a disztribúció
   //  ugyanúgy néz ki (BC, AR, ST), ezért disztribúció csak UTAD + SOW után, akkumuláció csak Spring + SOS után tilt; előtte semleges.
@@ -116,7 +116,10 @@ export function* simulateSBGen(bars, cfg) {
   // a számla alaptőkéje t-kor: a beállított kezdőegyenleg + az addig rögzített átpakolások
   const base = (a, t) => (cfg.subBal ? cfg.subBal(a) : 17000) + (cfg.xfer ? cfg.xfer(a, t) : 0);
   // összeomlás-próba egy körre (long −50 %, short +30 % a ref. árhoz képest, a ki nem töltött lábakkal együtt)
-  const crashLoss = (t, ref) => { const cp = (t.crashRef ?? (t.legs && t.legs[0] ? t.legs[0].p : ref)) * (t.dir > 0 ? 1 - (V.crashDn ?? cfg.crashDn ?? 0.5) : 1 + (V.crashUp ?? cfg.crashUp ?? 0.3)); let q = t.open || 0, c = (t.open || 0) * (t.avg || 0);
+  const crashLoss = (t, ref) => { const r0 = t.crashRef ?? (t.legs && t.legs[0] ? t.legs[0].p : ref); let cp = r0 * (t.dir > 0 ? 1 - (V.crashDn ?? cfg.crashDn ?? 0.5) : 1 + (V.crashUp ?? cfg.crashUp ?? 0.3));
+    // V.crashAbsL / V.crashAbsS (Zsófi, 2026-12-07 – „a piac hullámokban mozog, nincs 80 %-os esés egy nap alatt”): a méretezés a legmélyebb valószerű
+    //  szinthez (long 25, short 150) igazodik, ha a belépő legalább 5 %-ra van tőle; különben a százalékos krach-próba marad
+    if (t.dir > 0 && V.crashAbsL && r0 > V.crashAbsL * 1.05) cp = V.crashAbsL; if (t.dir < 0 && V.crashAbsS && r0 < V.crashAbsS / 1.05) cp = V.crashAbsS; let q = t.open || 0, c = (t.open || 0) * (t.avg || 0);
     t.legs.forEach((l, k) => { if (k >= (t.filled || 0) && t.dir * (l.p - cp) > 0) { q += l.units * t.unit; c += l.units * t.unit * l.p; } });
     return q > 0 ? -t.dir * (cp - c / q) * q : 0; };
   // a méret felső határa: a számla összes köre + az új kör együtt is túlélje az összeomlást (a tőke 90 %-áig)
@@ -842,7 +845,7 @@ export function* simulateSBGen(bars, cfg) {
 
   const B4 = (cfg.bars4h || []).filter(x => x.done !== false), A4 = []; { let v = 0; for (let k = 0; k < B4.length; k++) { const x = B4[k], p = B4[k - 1] || x, tr = Math.max(x.h - x.l, Math.abs(x.h - p.c), Math.abs(x.l - p.c)); v = k < 14 ? (v * k + tr) / (k + 1) : (v * 13 + tr) / 14; A4.push(v); } }
   let g4 = 2, curLines = []; const gaps4 = [];
-  const PLC = { until: 0, opp: null };   // V.plusClose: lehűlés vége és az első ellenirányú belépő korlátja
+  const PLC = { until: 0, opp: null }; var TAILN = {};   // V.plusClose: lehűlés vége és az első ellenirányú belépő korlátja
   while (g4 < B4.length && B4[g4].t + 14400000 <= (bars[0] ? bars[0].t : 0)) g4++;
   for (let i = 2; i < bars.length; i++) {
     if ((i & 511) === 0) yield i / bars.length;
@@ -1221,7 +1224,7 @@ export function* simulateSBGen(bars, cfg) {
           for (const t of act) closePart(t, t.open, b.c, b, `összlebegő plusz (${Math.round(V.plusClose * 100)} % a tőkéhez) – minden zár`, TAKER_);
           PLC.until = b.t + (V.coolH ?? 0) * 3600000; PLC.opp = { p: b.c, d: net > 0 ? -1 : 1 }; } }
     }
-    if ((V.circ || V.stink || V.mom || V.reserve) && S4) v5Step(i, b);
+    if ((V.circ || V.stink || V.mom || V.reserve || V.tailL || V.tailS) && S4) v5Step(i, b);
     if ((V.sz || V.szTp || V.etap) && S4) szStep(i, b);
     if (V.cupGap && S4 && (V.cupAE || V.cupBO)) cgScenStep(i, b);
     if (V.d1Tgt && IDO && S4) d1Step(i, b);
@@ -1656,6 +1659,19 @@ export function* simulateSBGen(bars, cfg) {
     const T = b.t + 300000; if (T % 3600000 !== 0 || halted || V.noSB || sbDead || (cfg.startT && b.t < cfg.startT)) return;
     const F = fltPrep(), k = F.idx.get(T); if (k == null || k < 100) return; const H = F.H, c = b.c, tk2 = 2 * tick;
     if (V.reserve) { const day = Math.floor(b.t / 86400000); if (RDAY !== day) { for (const a of Object.keys(realSub)) { const g = (realSub[a] || 0) - (RD0[a] ?? (realSub[a] || 0)); if (RDAY != null && g > 0) RESV[a] = (RESV[a] || 0) + V.reserve * g; RD0[a] = realSub[a] || 0; } RDAY = day; } }
+    // V.tailL / V.tailS (Zsófi, 2026-12-07 – vészmegoldás, „hozam maradjon”): ha az 1h zárás a legmélyebb valószerű szint (long 25, short 150)
+    //  alatt/fölött van, a legrosszabb helyen lévő azonos irányú kör 50 %-át leadja; minden további V.tailStep (10 %) után a következőt.
+    //  Ultra stink bid (V.reserve mellett): ugyanott a tartalék V.ultraX-szeres (2×) értékű, DCA nélküli kör a fordulás irányába, cél +10 %.
+    if (V.tailL || V.tailS) for (const d of [1, -1]) { const lim = d > 0 ? V.tailL : V.tailS; if (!lim) continue; const st = V.tailStep ?? 0.1;
+      TAILN[d] = TAILN[d] || 0; const thr = d > 0 ? lim * (1 - st * TAILN[d]) : lim * (1 + st * TAILN[d]);
+      if (d > 0 ? c > lim * 1.1 : c < lim / 1.1) TAILN[d] = 0;           // visszajött a szint fölé/alá: a számláló újraindul
+      else if (d > 0 ? c < thr : c > thr) { const op = trades.filter(x => !x.ext && x.dir === d && x.state === "aktív" && x.open > 0 && !x.ultra);
+        if (op.length) { const w = op.reduce((a2, x) => d * (x.avg - c) > d * (a2.avg - c) ? x : a2); closePart(w, w.open * 0.5, c - d * tk2, b, `vészmegoldás: ${d > 0 ? "25 alatt" : "150 fölött"} a legrosszabb kör 50 %-a leadva`, TAKER_); }
+        TAILN[d]++;
+        if (V.reserve && !trades.some(x => x.ultra && x.state === "aktív")) for (const a of Object.keys(RESV)) { const rv = RESV[a] || 0; if (!(rv > 0)) continue;
+          const q = capQty(a, d, c, (V.ultraX ?? 2) * rv / c, [{ p: c, units: 1 }]); if (!(q > 0)) continue;
+          const u = mkTrade(a, d, [{ p: c, why: "ultra stink bid a tartalékból", units: 1 }], q, "Ultra stink bid", `${d > 0 ? "25 alatt" : "150 fölött"} – a tartalék ${Math.round(rv)} $`, b, atr[i]);
+          u.ultra = true; setTp(u, c * (1 + d * 0.10), "ultra stink bid: +10 %", b); fill(u, 0, b, TAKER_); } } }
     // tehermentesítés a legrosszabb lábbal + hullám + újra-DCA
     if (V.circUnload) for (const g of GRP.values()) {
       const open = g.mem.filter(x => x.state === "aktív" && x.open > 0); if (!open.length) continue; const d = g.d;
