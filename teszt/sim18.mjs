@@ -24,6 +24,7 @@ if (process.env.FUND) globalThis.szezsoFund = JSON.parse(fs.readFileSync(process
 if (process.env.CME) globalThis.szezsoCme = JSON.parse(fs.readFileSync(process.env.CME, 'utf8'));   // a BTC CME-rései (teszt/cme: a BTC 1h gyertyákból)
 const { PlanManager, REAL_V } = await import(path.join(ROOT, 'js/plans.js'));
 // céllétra-események a V.letraTp / V.letraFlt kísérlethez (teszt/gen_letra_ev.py): LETRA_DIR/<adatfájl neve>.json
+if (process.env.ZMIR) { const Dz = JSON.parse(fs.readFileSync(process.env.DATA, 'utf8')), bz = Dz.b5 || Dz.b1h; globalThis.SZ_ZMIR = bz.reduce((m, x) => Math.min(m, x[3]), Infinity) * bz.reduce((m, x) => Math.max(m, x[2]), -Infinity); }   // tükrözött piac: a zónák is tükrözve
 if (process.env.LETRA_DIR) globalThis.SZ_LETRA = JSON.parse(fs.readFileSync(path.join(process.env.LETRA_DIR, path.basename(process.env.DATA || 'data/h18-hype.json', '.json') + '.json'), 'utf8'));
 Object.assign(REAL_V, JSON.parse(process.env.VJ || '{}'));
 const pm = Object.create(PlanManager.prototype);

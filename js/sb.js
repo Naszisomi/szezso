@@ -52,7 +52,7 @@ const OPENS = [["TWO", 18 * 60, true], ["TDO", 0], ["TAO", 20 * 60 + 30], ["TLO"
 //  felület darabolva tudja futtatni (simulateSB = egyben, a régi módon)
 export function simulateSB(bars, cfg) { const g = simulateSBGen(bars, cfg); let r = g.next(); while (!r.done) r = g.next(); return r.value; }
 export function* simulateSBGen(bars, cfg) {
-  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["anchor", "anchorZ", "plusClose", "plusOpp", "coolH", "letraTp", "letraFlt", "letraMin", "letraFltMin", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace", "sigVbDir", "ts", "lsw", "lswN", "sbL4u", "cupX", "cmeOne", "sz", "szOnly", "szX", "szExt", "szConf", "szSize", "htf", "wyConf", "eqFloor", "noShortZ", "noLongZ", "resv", "trimStr", "xtr", "trimNoRe", "blockT", "boostT", "boostCap", "pnlG", "pnlGF", "maxDca", "dcaW", "dcaStop", "riskPct", "zoneN", "zoneWin", "zoneTol", "patFilt", "patTp", "patStop", "cdl", "vote", "voteBig", "voteX", "voteW", "circ", "circTp", "circUnload", "stink", "stinkMove", "mom", "momMove", "momRev", "momFlip", "momFrac", "swing", "vesz", "reserve", "v5Lev"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
+  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["zoneSz", "zoneMin", "zoneLv", "anchor", "anchorZ", "plusClose", "plusOpp", "coolH", "letraTp", "letraFlt", "letraMin", "letraFltMin", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace", "sigVbDir", "ts", "lsw", "lswN", "sbL4u", "cupX", "cmeOne", "sz", "szOnly", "szX", "szExt", "szConf", "szSize", "htf", "wyConf", "eqFloor", "noShortZ", "noLongZ", "resv", "trimStr", "xtr", "trimNoRe", "blockT", "boostT", "boostCap", "pnlG", "pnlGF", "maxDca", "dcaW", "dcaStop", "riskPct", "zoneN", "zoneWin", "zoneTol", "patFilt", "patTp", "patStop", "cdl", "vote", "voteBig", "voteX", "voteW", "circ", "circTp", "circUnload", "stink", "stinkMove", "mom", "momMove", "momRev", "momFlip", "momFrac", "swing", "vesz", "reserve", "v5Lev"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
   // kísérlet (V.dcaPct, pl. 0.05): a DCA-lábak távolsága az előző láb árának %-a a fix 3 $ / 4 $ helyett (árszinthez igazodik)
   // V.wyConf (2026-12-05, Zsófi): a Wyckoff-tiltás csak MEGERŐSÍTETT tartományban – az UT-ig a re-akkumuláció és a disztribúció
   //  ugyanúgy néz ki (BC, AR, ST), ezért disztribúció csak UTAD + SOW után, akkumuláció csak Spring + SOS után tilt; előtte semleges.
@@ -1504,6 +1504,14 @@ export function* simulateSBGen(bars, cfg) {
     if (V.boostT && t.unit > 0) { for (const [w, x] of Object.entries(V.boostT)) if ((t.window || "").startsWith(w)) { const u0 = t.unit; t.unit *= x;
       if (V.boostCap && t.sub) t.unit = Math.max(u0, Math.min(t.unit, Math.floor(crashCapUnit(t.sub, t.dir, t.legs, t.legs[0].p, sizeEq(t.sub, b.t)) * 10) / 10));   // a krach-próba fölé nem
       t.boost = t.unit / u0; break; } }
+    // V.zoneSz (Zsófi, 2026-12-07 – a meridiános ötlet pontosítása): 60 alatt a long a nagyobb, 60–90 semleges, 90 fölött a short
+    //  a nagyobb. A kedvezett irány V.zoneSz-szeres (a krach-próba fölé nem), a másik V.zoneMin-szeres (0,5). V.zoneLv = [60, 90].
+    //  A tükrözött piacon (globalThis.SZ_ZMIR = C, ár → C/ár) a zónák is tükrözve: C/90 alatt long, C/60 fölött short.
+    if (V.zoneSz && t.unit > 0) { const [L0, H0] = V.zoneLv || [60, 90], C = globalThis.SZ_ZMIR, lo = C ? C / H0 : L0, hi = C ? C / L0 : H0, e0 = t.legs[0].p;
+      const fav = e0 < lo ? 1 : e0 > hi ? -1 : 0;
+      if (fav) { const u0 = t.unit; if (fav === t.dir) { t.unit *= V.zoneSz; if (t.sub) t.unit = Math.max(u0, Math.min(t.unit, Math.floor(crashCapUnit(t.sub, t.dir, t.legs, e0, sizeEq(t.sub, b.t)) * 10) / 10)); }
+        else t.unit = Math.max(0.1, Math.floor(u0 * (V.zoneMin ?? 0.5) * 10) / 10);
+        t.zone = t.unit / u0; } }
     const d = t.dir, e = t.legs[0].p, T = b.t + 300000;
     if (V.vesz && veszRed(b.t)) { t.state = "lejárt"; t.closeT = b.t; t.zoneBlocked = true; return; }
     // V.patFilt (Zsófi, 2026-12-06 – „a kialakuló mintákat tessék komolyan venni”): nem nyílik kör egy alakuló 4h/1D minta ellen,

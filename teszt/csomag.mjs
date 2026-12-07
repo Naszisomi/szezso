@@ -9,15 +9,22 @@ const S = [
   ['valós 18 hó', { DATA: 'data/h18-hype.json' }],
   ['valós 2 év', { DATA: 'data/h24-hype.json' }],
   ['mélyebb zuhanás (−61 %)', { DATA: 'data/stressz/h24-m119.json' }],
-  ['tükrözött piac', { DATA: 'data/stressz/h24-tukor.json', BTCF: 'data/stressz/btc-mirror.json' }],
+  ['tükrözött piac', { DATA: 'data/stressz/h24-tukor.json', BTCF: 'data/stressz/btc-mirror.json', ZMIR: '1' }],
   ['A: a rajz', { DATA: 'data/stressz/fk-a.json', BTCF: 'data/stressz/fk-a-btc.json', KIND: 'elo', LIVE: NOW }],
   ['B: disztribúció, mosttól', { DATA: 'data/stressz/fk-b.json', BTCF: 'data/stressz/fk-b-btc.json', KIND: 'elo', LIVE: NOW }],
   ['B2: re-akkumuláció, mosttól', { DATA: 'data/stressz/fk-b2.json', BTCF: 'data/stressz/fk-b2-btc.json', KIND: 'elo', LIVE: NOW }],
   ['B: a SOW után (friss tőke)', { DATA: 'data/stressz/fk-b.json', BTCF: 'data/stressz/fk-b-btc.json', KIND: 'elo', LIVE: String(T('2027-08-28')) }],
   ['B: az UT után, disztribúció', { DATA: 'data/stressz/fk-b.json', BTCF: 'data/stressz/fk-b-btc.json', KIND: 'elo', LIVE: String(T('2028-01-02')) }],
   ['B2: az UT után, re-akkumuláció', { DATA: 'data/stressz/fk-b2.json', BTCF: 'data/stressz/fk-b2-btc.json', KIND: 'elo', LIVE: String(T('2028-01-02')) }],
+  // C (Zsófi, 2026-12-07 – észszerű lefutás: VPOC 81 decemberben, januári SOW 38 / 54, Spring a febr. eleji Gann-ablakban; utána reakk vagy disztribúció)
+  ...(process.env.CSOMAG_C === '0' ? [] : [
+  ['C1R: SOW 38, reakk', { DATA: 'data/stressz/fk-c1r.json', BTCF: 'data/stressz/fk-c1r-btc.json', KIND: 'elo', LIVE: NOW }],
+  ['C1D: SOW 38, disztribúció', { DATA: 'data/stressz/fk-c1d.json', BTCF: 'data/stressz/fk-c1d-btc.json', KIND: 'elo', LIVE: NOW }],
+  ['C2R: SOW 54, reakk', { DATA: 'data/stressz/fk-c2r.json', BTCF: 'data/stressz/fk-c2r-btc.json', KIND: 'elo', LIVE: NOW }],
+  ['C2D: SOW 54, disztribúció', { DATA: 'data/stressz/fk-c2d.json', BTCF: 'data/stressz/fk-c2d-btc.json', KIND: 'elo', LIVE: NOW }]]),
 ];
 const name = process.argv[2] || 'x', out = [];
+if (process.env.CSOMAG_ONLY) { const re = new RegExp(process.env.CSOMAG_ONLY); for (let i = S.length - 1; i >= 0; i--) if (!re.test(S[i][0])) S.splice(i, 1); }   // csak a megadott piacok
 const run = ([label, env]) => new Promise(res => { let o = ''; const dump = process.env.CSOMAG_DUMP ? { DUMP: `${process.env.CSOMAG_DUMP}/${label.replace(/[^A-Za-z0-9]+/g, '_')}.json` } : {}; const p = spawn('node', ['--max-old-space-size=3000', 'teszt/sim18.mjs'], { env: { ...process.env, ...env, ...dump } });
   p.stdout.on('data', d => o += d); p.stderr.on('data', d => o += d);
   p.on('close', () => { const g = re => (o.match(re) || [])[1];

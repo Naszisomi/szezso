@@ -21,6 +21,19 @@ W = [('2026-12-20', 47.9, 'AR'), ('2027-01-01', 73.0, ''), ('2027-02-12', 54.1, 
 REACC = [('2028-03-12', 110.0, 'LPS'), ('2028-04-24', 170.0, ''), ('2028-07-25', 135.0, 'LPS'), ('2028-09-04', 200.0, ''), ('2028-10-07', 240.0, 'markup')]
 if which == 'B2': W = [(d, 25.0 if n == 'SOW' else 150.0 if n == 'UT' else p, n) for d, p, n in W if d <= '2028-01-01'] + REACC
 if which == 'B': W = [(d, 25.0 if n == 'SOW' else 150.0 if n == 'UT' else p, n) for d, p, n in W]   # Zsófi: SOW 25, UT 150
+# C (Zsófi, 2026-12-07 – „észszerű lefutás”): reakk hanyatlás után. December: a VPOC-ig (~81, a VP 1D POC-ja); január: SOW
+#  (C1 mélyebb, 38-ig; C2 sekélyebb, 54); Spring a jan. 27–febr. 3-i Gann-ablakban (súly 11), Test, kitörés 77 fölött (SOS ~90,
+#  márc. 20–24), LPS ~78, ST ~108 (ápr. 27–máj. 1). Utána két ág: R = re-akkumuláció (a kék „lehetséges”, 2028-ra 135–150),
+#  D = disztribúció a rajz szintjein, a 38–48-as zónáig (43). A fordulók a Gann-ablakokon (js/engine/gann.js).
+C_COMMON = lambda low, test: [('2026-12-13', 70.5, ''), ('2026-12-17', 64.0, ''), ('2026-12-23', 81.3, 'VPOC'), ('2027-01-15', 66.0, ''),
+    ('2027-01-21', 72.0, ''), ('2027-01-31', low, 'SOW/Spring'), ('2027-02-10', test, 'Test'), ('2027-03-22', 90.0, 'SOS'), ('2027-04-08', 78.0, 'LPS'),
+    ('2027-04-29', 108.0, 'ST')]
+C_R = [('2027-06-18', 82.0, ''), ('2027-07-26', 118.0, ''), ('2027-09-18', 88.0, 'LPS'), ('2028-02-02', 135.0, ''), ('2028-05-01', 110.0, 'LPS'), ('2028-10-07', 150.0, 'markup')]
+C_D = [('2027-06-18', 79.1, ''), ('2027-07-26', 96.1, ''), ('2027-09-18', 59.2, 'SOW'), ('2027-10-16', 76.8, ''), ('2027-11-14', 102.5, ''), ('2027-12-19', 85.3, ''),
+    ('2028-01-01', 116.7, 'UT'), ('2028-03-12', 58.9, 'LPSY'), ('2028-04-24', 90.7, 'LPSY'), ('2028-07-25', 47.3, ''), ('2028-09-04', 74.4, 'LPSY'), ('2028-10-07', 43.0, 'markdown')]
+if which in ('C1R', 'C1D', 'C2R', 'C2D'):
+    W = C_COMMON(38.0, 48.0) if which[1] == '1' else C_COMMON(54.0, 58.0)
+    W = W + (C_R if which[2] == 'R' else C_D)
 rng = np.random.default_rng(7)
 lr = np.diff(np.log(b5[:, 4])); N0 = len(b5)
 t, p = b5[-1, 0], b5[-1, 4]; out = []
