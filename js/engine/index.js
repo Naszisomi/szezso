@@ -28,6 +28,7 @@ import { wyckoffScan, wyckoffLayer } from "./wyckoff2.js";
 import { ipaScan, ipaLayer } from "./ipa.js";
 import { liqLayer } from "./liqmap.js";
 import { candleLayer } from "./candles2.js";
+import { scenarioLayer } from "./scenario.js";
 
 export const LAYERS = [
   { key: "kz",     label: "Killzone",  def: true },
@@ -51,6 +52,7 @@ export const LAYERS = [
   { key: "cf",     label: "Egyezés",   def: true },
   { key: "ict",    label: "ICT-rajz",  def: true },
   { key: "plan",   label: "Javaslat",  def: true },
+  { key: "fk",     label: "Forgatókönyv", def: false },   // Zsófi C-terve (csak HYPE)
 ];
 
 // input: { bars, barSec, daily, layers:{kz:true,...} } -> { items, ctx, barColors }
@@ -112,6 +114,7 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
   if (layers.ipa) { try { items.push(...ipaLayer(bars, ipaScan(bars.filter(b => b.done !== false)), 10)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.wy) { try { items.push(...wyckoffLayer(bars, wyckoffScan(bars.filter(b => b.done !== false)), 2)); } catch (e) { /* a Wyckoff-réteg hibája ne állítsa meg a motort */ } }
   if (layers.mt && ctx.pat2) { try { items.push(...patterns2Layer(bars, barSec, ctx.pat2)); } catch (e) { /* ne állítsa meg a motort */ } }
+  if (layers.fk && tick === 0.001) { try { items.push(...scenarioLayer(bars)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.cme) { try { items.push(...cmeLayer(bars, ny)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.sz) { try { items.push(...structsLayer(bars, barSec, structsNow(bars, barSec, daily))); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.vob) { try { items.push(...vobLayer(bars, daily)); } catch (e) { /* ne állítsa meg a motort */ } }

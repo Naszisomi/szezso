@@ -441,6 +441,9 @@ class ChartPanel {
     this.candles.setData(bars.map((b, i) => candlePoint(b, ds && ds.colorAt(i))));
     if (this.volume) this.volume.setData(bars.map(b => b.ext ? { time: chartTime(b.t) } :
       { time: chartTime(b.t), value: b.v, color: (b.c >= b.o ? UP : DOWN) + "66" }));
+    // Forgatókönyv-réteg: jobbra hely a jövőbeli pályának (legfeljebb 160 gyertya; tovább húzással látszik)
+    if (bars.length) { const want = layers.fk && this.ds.inst && this.ds.inst.tick === 0.001 ? Math.min(160, Math.max(8, Math.round((Date.parse("2028-10-07") - bars[bars.length - 1].t) / 1000 / this.barSec()))) : 8;
+      if (this._ro !== want) { this._ro = want; ts.applyOptions({ rightOffset: want }); } }
     if (bars.length && this.first) {
       this.candles.priceScale().applyOptions({ autoScale: true });   // új idősík/termék: ár-tengely újra automatikus
       ts.scrollToRealTime(); this.first = false;

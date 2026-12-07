@@ -1,0 +1,44 @@
+// Forgatókönyv-réteg (Zsófi, 2026-12-07 – „a rajzolt Wyckoffokat potenciális tervként csatolni kellene, igazából az árszintek
+//  a fontosak, illetve az irány”). Csak HYPE. A C-terv (teszt/forgatokonyv.py C1R/C1D/C2R/C2D, ugyanezek a pontok): december a
+//  VPOC-ig (~81), januári SOW (C1: 38-ig, C2: 54), Spring a jan. 27–febr. 3-i Gann-ablakban, Test, kitörés 77 fölött (SOS ~90),
+//  LPS ~78, ST ~108; utána két ág: reakk (a kék „lehetséges”, 2028-ra 135–150) vagy disztribúció a rajz szintjein, a 38–48-as
+//  zónáig. Tervrajz, nem jel: a robot nem ebből kereskedik.
+const D = s => Date.parse(s + "T00:00:00Z");
+const COMMON = (low, test) => [["2026-12-13", 70.5, ""], ["2026-12-17", 64.0, ""], ["2026-12-23", 81.3, "VPOC"], ["2027-01-15", 66.0, ""],
+  ["2027-01-21", 72.0, ""], ["2027-01-31", low, "SOW / Spring"], ["2027-02-10", test, "Test"], ["2027-03-22", 90.0, "SOS"], ["2027-04-08", 78.0, "LPS"],
+  ["2027-04-29", 108.0, "ST"]];
+const REAKK = [["2027-06-18", 82.0, ""], ["2027-07-26", 118.0, ""], ["2027-09-18", 88.0, "LPS"], ["2028-02-02", 135.0, ""], ["2028-05-01", 110.0, "LPS"], ["2028-10-07", 150.0, "markup"]];
+const DISZT = [["2027-06-18", 79.1, ""], ["2027-07-26", 96.1, ""], ["2027-09-18", 59.2, "SOW"], ["2027-10-16", 76.8, ""], ["2027-11-14", 102.5, ""], ["2027-12-19", 85.3, ""],
+  ["2028-01-01", 116.7, "UT"], ["2028-03-12", 58.9, "LPSY"], ["2028-04-24", 90.7, "LPSY"], ["2028-07-25", 47.3, ""], ["2028-09-04", 74.4, "LPSY"], ["2028-10-07", 43.0, "markdown"]];
+export const SCEN = {
+  C2: { name: "C2 (SOW 54)", pts: COMMON(54.0, 58.0), color: "#2962FF" },
+  C1: { name: "C1 (SOW 38)", pts: COMMON(38.0, 48.0), color: "#F23645" },
+  R: { name: "reakk", pts: REAKK, color: "#089981" },
+  D: { name: "disztribúció", pts: DISZT, color: "#9C27B0" },
+};
+export const SCEN_LEVELS = [[81.3, "VPOC (1D)"], [90, "90 – fölötte a short a nagyobb"], [60, "60 – alatta a long a nagyobb"], [51.06, "51 – az 1. reakk alja (söprés?)"],
+  [48, "SOW-zóna teteje (48)"], [38, "SOW-zóna alja (38)"], [110, "a folyosó teteje (110)"]];
+
+// bars: a chart gyertyái; a pálya az utolsó gyertyától indul, és csak a jövőbe rajzol
+export function scenarioLayer(bars) {
+  const items = [];
+  if (!bars.length) return items;
+  const last = bars[bars.length - 1], start = { t: last.t, p: last.c };
+  const path = (pts, from, color, width, style, labels) => {
+    let a = from;
+    for (const [d, p, n] of pts) { const t = D(d); if (t <= a.t) { a = { t, p }; continue; }
+      items.push({ type: "line", t1: a.t, p1: a.p, t2: t, p2: p, color, width, style });
+      if (labels && n) items.push({ type: "label", t, p, text: `${n} ${p.toFixed(1)}`, color, size: 11 });
+      a = { t, p }; }
+    return a;
+  };
+  const endC2 = path(SCEN.C2.pts, start, SCEN.C2.color, 2, "dashed", true);
+  // C1 csak ott tér el (a januári SOW-tól a Testig), halványabban
+  const c1 = SCEN.C1.pts, k = c1.findIndex(x => x[2].startsWith("SOW"));
+  const prev = SCEN.C2.pts[k - 1], next = SCEN.C2.pts[k + 2];
+  path([c1[k], c1[k + 1], next], { t: D(prev[0]), p: prev[1] }, SCEN.C1.color, 1, "dotted", true);
+  path(SCEN.R.pts, endC2, SCEN.R.color, 1, "dashed", true);
+  path(SCEN.D.pts, endC2, SCEN.D.color, 1, "dashed", true);
+  for (const [p, text] of SCEN_LEVELS) items.push({ type: "hline", p, color: "#787B86", style: "dotted", width: 1, text: `Forgatókönyv: ${text}`, t1: last.t });
+  return items;
+}
