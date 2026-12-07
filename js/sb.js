@@ -52,7 +52,7 @@ const OPENS = [["TWO", 18 * 60, true], ["TDO", 0], ["TAO", 20 * 60 + 30], ["TLO"
 //  felület darabolva tudja futtatni (simulateSB = egyben, a régi módon)
 export function simulateSB(bars, cfg) { const g = simulateSBGen(bars, cfg); let r = g.next(); while (!r.done) r = g.next(); return r.value; }
 export function* simulateSBGen(bars, cfg) {
-  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["zoneSz", "zoneMin", "zoneLv", "anchor", "anchorZ", "plusClose", "plusOpp", "coolH", "letraTp", "letraFlt", "letraMin", "letraFltMin", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace", "sigVbDir", "ts", "lsw", "lswN", "sbL4u", "cupX", "cmeOne", "sz", "szOnly", "szX", "szExt", "szConf", "szSize", "htf", "wyConf", "eqFloor", "noShortZ", "noLongZ", "resv", "trimStr", "xtr", "trimNoRe", "blockT", "boostT", "boostCap", "pnlG", "pnlGF", "maxDca", "dcaW", "dcaStop", "riskPct", "zoneN", "zoneWin", "zoneTol", "patFilt", "patTp", "patStop", "cdl", "vote", "voteBig", "voteX", "voteW", "circ", "circTp", "circUnload", "stink", "stinkMove", "mom", "momMove", "momRev", "momFlip", "momFrac", "swing", "vesz", "reserve", "v5Lev"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
+  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["etap", "etapLeg", "etapMin", "etapX", "etapH", "zoneSz", "zoneMin", "zoneLv", "anchor", "anchorZ", "plusClose", "plusOpp", "coolH", "letraTp", "letraFlt", "letraMin", "letraFltMin", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace", "sigVbDir", "ts", "lsw", "lswN", "sbL4u", "cupX", "cmeOne", "sz", "szOnly", "szX", "szExt", "szConf", "szSize", "htf", "wyConf", "eqFloor", "noShortZ", "noLongZ", "resv", "trimStr", "xtr", "trimNoRe", "blockT", "boostT", "boostCap", "pnlG", "pnlGF", "maxDca", "dcaW", "dcaStop", "riskPct", "zoneN", "zoneWin", "zoneTol", "patFilt", "patTp", "patStop", "cdl", "vote", "voteBig", "voteX", "voteW", "circ", "circTp", "circUnload", "stink", "stinkMove", "mom", "momMove", "momRev", "momFlip", "momFrac", "swing", "vesz", "reserve", "v5Lev"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
   // kísérlet (V.dcaPct, pl. 0.05): a DCA-lábak távolsága az előző láb árának %-a a fix 3 $ / 4 $ helyett (árszinthez igazodik)
   // V.wyConf (2026-12-05, Zsófi): a Wyckoff-tiltás csak MEGERŐSÍTETT tartományban – az UT-ig a re-akkumuláció és a disztribúció
   //  ugyanúgy néz ki (BC, AR, ST), ezért disztribúció csak UTAD + SOW után, akkumuláció csak Spring + SOS után tilt; előtte semleges.
@@ -1100,7 +1100,7 @@ export function* simulateSBGen(bars, cfg) {
         if (AGEX === "cut") { closePart(t, t.open, b.c - d * 2 * tk, b, `időkorlát (${MAXAGE} nap) – zárás`, TAKER_); continue; }
         const p = posStop(t.avg, d); setTp(t, p, `időkorlát (${MAXAGE} nap): nullszaldó + díj`, b); t.noTp1 = true; t.tp1 = null; t.ageBE = true; wlog(t, `${side(d)} időkorlát: TP → ${f3(p)}`); }
       if (t.lastFill === b.t) continue;
-      if (V.anchor && t.anchor) continue;   // a horgonynak nincs TP-je és stopja
+      if (V.anchor && t.anchor) { if (t.sub && (V.subLiq ?? cfg.subLiq)) subLiqCheck(t.sub, b); continue; }   // a horgonynak nincs TP-je és stopja (a likvidáció-ellenőrzés marad)
       const hit = p => d > 0 ? b.h >= p + tk : b.l <= p - tk;
       if (t.rk) { t.xLo = Math.min(t.xLo ?? Infinity, b.l); t.xHi = Math.max(t.xHi ?? -Infinity, b.h); if (t.mfeF !== t.lastFill) { t.mfe = 0; t.mfeF = t.lastFill; } t.mfe = Math.max(t.mfe || 0, d * ((d > 0 ? b.h : b.l) - t.avg)); }
       if (t.be2 != null && t.be2F !== t.lastFill) t.be2 = null;               // DCA után a pozitív stop az új átlagárhoz újra kell
@@ -1195,6 +1195,7 @@ export function* simulateSBGen(bars, cfg) {
     if (V.ts && S4) tsStep(i, b);
     if (V.lsw && S4) lswStep(i, b);
     if (V.liqLim && S4) liqLimStep(i, b);
+    if (V.etap && S4) etapStep(i, b);
     // V.pnlG (Zsófi, 2026-12-06 – „két lépés előre, egy hátra”): ha a mínuszos körök lebegő vesztesége eléri az eddigi össznyereség
     //  pnlG-részét (de legalább a kezdőtőke pnlGF-részét), a mínuszos körök zárnak; a pluszosak futnak tovább. Óránként nézi.
     if (V.pnlG && b.t % 3600000 === 0) {
@@ -1219,7 +1220,7 @@ export function* simulateSBGen(bars, cfg) {
           PLC.until = b.t + (V.coolH ?? 0) * 3600000; PLC.opp = { p: b.c, d: net > 0 ? -1 : 1 }; } }
     }
     if ((V.circ || V.stink || V.mom || V.reserve) && S4) v5Step(i, b);
-    if ((V.sz || V.szTp) && S4) szStep(i, b);
+    if ((V.sz || V.szTp || V.etap) && S4) szStep(i, b);
     if (V.cupGap && S4 && (V.cupAE || V.cupBO)) cgScenStep(i, b);
     if (V.d1Tgt && IDO && S4) d1Step(i, b);
     if (V.patRev && S4) ptStep(i, b, lines);
@@ -1724,6 +1725,49 @@ export function* simulateSBGen(bars, cfg) {
   //  kitett vételi (és tükörben eladási) limit az ár alatti legerősebb likviditási zsebhez (egyenlő aljak, ≥ V.liqLimN pivot, még ki
   //  nem söpörve, 2–8 %-ra az ártól), V.liqLimOff-fal a zseb fölé (a söprés gyakran előtte megáll); TP V.liqLimTp (3 %), utána a
   //  szokásos DCA-létra. A régi, ki nem töltött limitet minden órában lecseréli.
+  // V.etap (Zsófi, 2026-12-07 – etapkereskedés: a mozgást szakaszokban kereskedjük): minden impulzusláb (1h, A → B, legalább V.etapLeg
+  //  = 6 %) után a korrekcióban (ABC / mini reakk) előre kitett létra: belépő a láb közepén (50 %), DCA 0,618-nál és 0,786-nál (1-1-2),
+  //  és az A söprésénél (Spring, 1-1-2-4), mindegyik egy nyitott rés széle fölé igazítva (long: a rés teteje fölé; short: az alja alá). Cél a tervezett közeli: a láb csúcsa (B),
+  //  a rés szabály szerint elé igazítva (long: a rés alja alá). Haszonkulcs: a cél legalább V.etapMin (1,5 %) a belépőtől, különben nincs
+  //  etap. Az élő minták (Szerkezetek 4h/1D): ellenirányú, ≥ 3 %-os céllal, ha az összesítés is arra mutat → nincs etap; azonos irányú cél a B-n túl (legfeljebb B + láb)
+  //  → az a cél. Short csak a 60 napos tartomány felső felében (diszkontban nincs új short). Érvénytelen, ha az ár A-n túl zár.
+  var ETG = null, ETK = null;
+  function etapGaps() { if (ETG) return ETG; const B = fltPrep().H, AA = atrG(B), ev = [], out = [];
+    const G = computeGaps(B, 3600, AA, { ...GAP_DEFAULTS, max: 1e9 }, ev), end = new Map(); for (const e of ev) if (e.k === "close") end.set(e.g, B[e.i].t + 3600000);
+    const all = new Set([...G, ...ev.map(e => e.g)]); for (const g of all) out.push({ lo: g.bot, hi: g.top, from: B[g.i].t + 3600000, to: end.get(g) ?? Infinity });
+    ETG = out; return out; }
+  function etapStep(i, b) { const T = b.t + 300000; if (T % 3600000 !== 0 || halted || V.noSB || sbDead) return; const F = fltPrep(), k = F.idx.get(T); if (k == null || k < 300) return; const H = F.H;
+    const LEG = V.etapLeg ?? 0.06, MIN = V.etapMin ?? 0.015, gp = etapGaps().filter(g => g.from <= T && T < g.to), px = H[k - 1].c, R = rng60(T);
+    for (const d of [1, -1]) {
+      // a láb: B = a szélső pont az utolsó 48 órában (legalább 3 gyertyája lezárva), A = az ellentétes szélső a B előtti 96 órában
+      let iB = -1; for (let q = k - 4; q >= k - 48; q--) if (iB < 0 || (d > 0 ? H[q].h > H[iB].h : H[q].l < H[iB].l)) iB = q;
+      const DG = globalThis.__etapDiag = globalThis.__etapDiag || {}; const dg = k2 => DG[k2] = (DG[k2] || 0) + 1;
+      if (iB < 0) continue; const Bp = d > 0 ? H[iB].h : H[iB].l; let ok = true; for (let q = iB + 1; q < k; q++) if (d > 0 ? H[q].h > Bp : H[q].l < Bp) { ok = false; break; } if (!ok) continue;
+      let iA = iB; for (let q = iB; q >= Math.max(0, iB - 96); q--) if (d > 0 ? H[q].l < H[iA].l : H[q].h > H[iA].h) iA = q;
+      const Ap = d > 0 ? H[iA].l : H[iA].h, L = Math.abs(Bp - Ap); if (L / Ap < LEG) { dg('rövid láb'); continue; }
+      if (!ETK) ETK = new Map(); const key = d + ":" + H[iB].t, old = ETK.get(d);
+      // érvénytelen: az ár az A-n túl zárt → a várakozó létra törlődik
+      if (d * (px - Ap) <= 0) { if (old && old.t.state === "vár") { old.t.state = "lejárt"; old.t.closeT = b.t; } continue; }
+      if (old && old.key === key) continue;
+      if (d < 0 && R && (px - R.L) / (R.H - R.L) < 0.5) { dg('short diszkontban'); continue; }
+      const snap = lv => { const c = gp.map(g => d > 0 ? g.hi : g.lo).filter(x => d * (lv - x) >= 0 && Math.abs(lv - x) / lv <= 0.004).sort((x, y) => d * (y - x))[0]; return c != null ? c + d * 3 * tick : lv; };
+      const E = snap(Bp - d * 0.5 * L), D1 = snap(Bp - d * 0.618 * L), D2 = snap(Bp - d * 0.786 * L);
+      if (d * (px - E) <= 0) { dg('a belépő az ár másik oldalán'); continue; }                  // a belépő már az ár másik oldalán: nem limit
+      // a tervezett közeli cél: B, a rés elé igazítva; élő minták
+      let tp = Bp, why = "a láb csúcsa (B)";
+      const hy = szNow ? szNow.hyps.filter(h => (h.tf === "4h" || h.tf === "1D") && (h.state === "alakul" || h.state === "kitört")) : [];
+      if (szNow && szNow.sum && szNow.sum.dir === -d && hy.some(h => h.dir === -d && d * (E - h.target) / E >= 0.03)) { dg('ellenirányú élő minták (az összesítés is)'); continue; }
+      const same = hy.filter(h => h.dir === d && d * (h.target - Bp) > 0 && d * (h.target - Bp) <= L).sort((x, y) => d * (x.target - y.target))[0];
+      if (same) { tp = same.target; why = `élő ${same.tf} ${same.name} célja`; }
+      const gb = gp.map(g => d > 0 ? g.lo : g.hi).filter(x => d * (x - E) > 0 && d * (tp - x) >= 0).sort((x, y) => d * (x - y))[0];
+      if (gb != null && d * (gb - E) / E >= MIN) { tp = gb - d * 2 * tick; why += " (a rés elé)"; }
+      if (d * (tp - E) / E < MIN) { dg('nincs haszonkulcs'); continue; }             // nincs meg a haszonkulcs
+      if (old && old.t.state === "vár") { old.t.state = "lejárt"; old.t.closeT = b.t; }
+      const t = openRk(d, b, E, null, V.etapX ?? 1, d > 0 ? "Etap long" : "Etap short", `etap: láb ${f3(Ap)} → ${f3(Bp)} (${(100 * L / Ap).toFixed(1)} %), belépő a közép, cél ${f3(tp)}`, atr[i], "LIMIT", curLines);
+      if (!t) { dg('openRk elutasította'); continue; } dg('létra kitéve');
+      t.legs = [{ p: E, why: "etap belépő (a láb közepe)", units: 1 }, { p: D1, why: "etap DCA1 (0,618)", units: 1 }, { p: D2, why: "etap DCA2 (0,786)", units: 2 }, { p: Ap - d * 0.002 * Ap, why: "etap DCA3 (az A söprése – Spring)", units: 4 }];
+      t.limExp = b.t + (V.etapH ?? 72) * 3600000; t.etap = true; t.fixTp = true; setTp(t, tp, `etap: ${why}`, b); ETK.set(d, { key, t });
+    } }
   function liqLimStep(i, b) { const T = b.t + 300000; if (T % 3600000 !== 0 || halted || V.noSB || sbDead) return; const F = fltPrep(), k = F.idx.get(T); if (k == null || k < 650) return; const H = F.H;
     if (!LSW) lswStep(i, b);   // a zseb-előkészítés (LSW) egyszeri
     if (!LSW) return; const a = LSW.a[k - 1], NN = V.liqLimN ?? 2, px = b.c;

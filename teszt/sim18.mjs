@@ -51,3 +51,4 @@ for (const b of B) { while (j < ev.length && ev[j].t <= b.t + 3599999) real += e
   if (u < worst.u) worst = { u, t: b.t }; }
 console.log('legrosszabb nyitott mínusz', Math.round(worst.u), '$', worst.t ? new Date(worst.t).toISOString() : '');
 if (process.env.DUMP) fs.writeFileSync(process.env.DUMP, JSON.stringify({ trades: tr, events: s.events, liqs: s.liqs }));
+if (globalThis.__etapDiag) console.log('etap-diag ' + JSON.stringify(globalThis.__etapDiag));
