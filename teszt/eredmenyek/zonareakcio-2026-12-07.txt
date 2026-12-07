@@ -1,0 +1,11 @@
+# Zóna-reakció (2026-12-07), HYPE 2 év, 1h; a Volumatic OB delta-erőssége itt 0 (a gyertyák forrás-volumenéből nem számolódott) – erősség szerint nem bontható
+Volumatic OB – mind            n=2411  fordul ≥2 % 72% (tetszőleges 68%)
+Volumatic OB – 1. félév        n=1242  fordul ≥2 % 80% (tetszőleges 78%)
+Volumatic OB – 2. félév        n=1169  fordul ≥2 % 63% (tetszőleges 58%)
+Volumatic OB – erősebb fele    n=   0  fordul ≥2 % - (tetszőleges -)
+Volumatic OB – gyengébb fele   n=2411  fordul ≥2 % 72% (tetszőleges 68%)
+golden pocket – mind           n=2160  fordul ≥2 % 76% (tetszőleges 72%)
+golden pocket – 1. félév       n=1121  fordul ≥2 % 81% (tetszőleges 80%)
+golden pocket – 2. félév       n=1039  fordul ≥2 % 70% (tetszőleges 63%)
+golden pocket – erősebb fele   n= 806  fordul ≥2 % 76% (tetszőleges 74%)
+golden pocket – gyengébb fele  n=1354  fordul ≥2 % 76% (tetszőleges 71%)
