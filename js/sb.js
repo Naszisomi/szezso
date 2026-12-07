@@ -119,7 +119,9 @@ export function* simulateSBGen(bars, cfg) {
   const crashLoss = (t, ref) => { const r0 = t.crashRef ?? (t.legs && t.legs[0] ? t.legs[0].p : ref); let cp = r0 * (t.dir > 0 ? 1 - (V.crashDn ?? cfg.crashDn ?? 0.5) : 1 + (V.crashUp ?? cfg.crashUp ?? 0.3));
     // V.crashAbsL / V.crashAbsS (Zsófi, 2026-12-07 – „a piac hullámokban mozog, nincs 80 %-os esés egy nap alatt”): a méretezés a legmélyebb valószerű
     //  szinthez (long 25, short 150) igazodik, ha a belépő legalább 5 %-ra van tőle; különben a százalékos krach-próba marad
-    if (t.dir > 0 && V.crashAbsL && r0 > V.crashAbsL * 1.05) cp = V.crashAbsL; if (t.dir < 0 && V.crashAbsS && r0 < V.crashAbsS / 1.05) cp = V.crashAbsS; let q = t.open || 0, c = (t.open || 0) * (t.avg || 0);
+    //  2026-12-07 javítás: a szint csak akkor számít, ha a belépőhöz képest valóban mély (long legalább −50 %, short legalább +50 %); közelebbi
+    //  szintnél (pl. a 2025-ös 30-as árak és a 25) a −50 % / +50 % a próba – különben a méret abszurd nagy lett
+    if (t.dir > 0 && V.crashAbsL) cp = Math.max(cp, Math.min(V.crashAbsL, r0 * 0.5)); if (t.dir < 0 && V.crashAbsS) cp = Math.max(r0 * 1.5, Math.min(V.crashAbsS, r0 * 2.5)); let q = t.open || 0, c = (t.open || 0) * (t.avg || 0);
     t.legs.forEach((l, k) => { if (k >= (t.filled || 0) && t.dir * (l.p - cp) > 0) { q += l.units * t.unit; c += l.units * t.unit * l.p; } });
     return q > 0 ? -t.dir * (cp - c / q) * q : 0; };
   // a méret felső határa: a számla összes köre + az új kör együtt is túlélje az összeomlást (a tőke 90 %-áig)
@@ -1663,6 +1665,8 @@ export function* simulateSBGen(bars, cfg) {
     //  alatt/fölött van, a legrosszabb helyen lévő azonos irányú kör 50 %-át leadja; minden további V.tailStep (10 %) után a következőt.
     //  Ultra stink bid (V.reserve mellett): ugyanott a tartalék V.ultraX-szeres (2×) értékű, DCA nélküli kör a fordulás irányába, cél +10 %.
     if (V.tailL || V.tailS) for (const d of [1, -1]) { const lim = d > 0 ? V.tailL : V.tailS; if (!lim) continue; const st = V.tailStep ?? 0.1;
+      // csak a mostani árszinten él: long – a 60 napos csúcs legalább a szint kétszerese (onnan zuhant ide); short – a 60 napos alj legfeljebb a fele
+      { const R6 = rng60(T); if (!R6 || (d > 0 ? R6.H < 2 * lim : R6.L > lim / 2)) { TAILN[d] = 0; continue; } }
       TAILN[d] = TAILN[d] || 0; const thr = d > 0 ? lim * (1 - st * TAILN[d]) : lim * (1 + st * TAILN[d]);
       if (d > 0 ? c > lim * 1.1 : c < lim / 1.1) TAILN[d] = 0;           // visszajött a szint fölé/alá: a számláló újraindul
       else if (d > 0 ? c < thr : c > thr) { const op = trades.filter(x => !x.ext && x.dir === d && x.state === "aktív" && x.open > 0 && !x.ultra);
