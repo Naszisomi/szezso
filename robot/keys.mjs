@@ -3,6 +3,7 @@
 //   node robot/keys.mjs add Fő demo   – demó-kulcs (OKX demó-kereskedés)
 //   node robot/keys.mjs list          – a tárolt kulcsok NEVEI (a kulcsot nem mutatja)
 //   node robot/keys.mjs del Fő [demo] – törlés
+//   node robot/keys.mjs github        – privát GitHub-tároló az állapot-tükörhöz (Claude óránkénti figyelése)
 //   node robot/keys.mjs check         – minden kulcs jogainak ellenőrzése az OKX-en (kivonási jog esetén figyelmeztet)
 import readline from "readline";
 import { saveKeys, loadKeys, hasKeys } from "./keystore.mjs";
@@ -29,6 +30,14 @@ if (cmd === "add" && name) {
   try { const c = await o.checkPerm(); console.log(`Rendben: jogok ${c.perm}, pozíció-mód ${c.posMode}.`); }
   catch (e) { console.log("Nem mentettem: " + e.message); process.exit(1); }
   keys[slot(name)] = { key, secret, pass }; saveKeys(pin, keys); console.log("Elmentve, titkosítva.");
+} else if (cmd === "github") {
+  // 2026-12-07: az állapot-tükör privát GitHub-tárolóba (ghstate.mjs) – finomhangolt token, csak ehhez a tárolóhoz, csak Contents írás
+  console.log("GitHub-állapot: PRIVÁT tároló + finomhangolt token (Repository access: csak ez a tároló; Permissions: Contents – Read and write).");
+  const repo = await ask("Tároló (tulajdonos/név, pl. Naszisomi/szezso-allapot): "), token = await ask("Token: ", true);
+  const { GhState } = await import("./ghstate.mjs");
+  try { const g = new GhState({ token, repo }); const n = await g.check(); await g.put({ v: 1, t: Date.now(), proba: true }, "próba – a robot beállítása"); console.log(`Rendben: ${n} privát, az írás működik.`); }
+  catch (e) { console.log("Nem mentettem: " + e.message); process.exit(1); }
+  keys.github = { token, repo }; saveKeys(pin, keys); console.log("Elmentve, titkosítva. A robot a következő indulástól óránként ide írja az állapotot.");
 } else if (cmd === "del" && name) { delete keys[slot(name)]; saveKeys(pin, keys); console.log("Törölve."); }
-else if (cmd === "check") { for (const [n, c] of Object.entries(keys)) { if (n === "google") { console.log("google (Drive-engedély)", c.email || ""); continue; } try { const r = await new Okx(c, { demo: /:demo$/.test(n), name: n }).checkPerm(); console.log(n, "OK", r.perm); } catch (e) { console.log(n, "HIBA:", e.message); } } }
+else if (cmd === "check") { for (const [n, c] of Object.entries(keys)) { if (n === "google") { console.log("google (Drive-engedély)", c.email || ""); continue; } if (n === "github") { console.log("github (állapot-tükör)", c.repo); continue; } try { const r = await new Okx(c, { demo: /:demo$/.test(n), name: n }).checkPerm(); console.log(n, "OK", r.perm); } catch (e) { console.log(n, "HIBA:", e.message); } } }
 else console.log("Tárolt kulcsok:", Object.keys(keys).join(", ") || "(nincs)");

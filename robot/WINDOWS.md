@@ -27,6 +27,18 @@ A PIN-t Soma választja; a kulcs csak ezen a gépen van, titkosítva (robot\data
 **EU-s (EEA) fióknál** (az OKX a `my.okx.com` címen nyílik) a `robot\data\config.json`-ba kell: `"rest": "https://eea.okx.com"` –
 az EU-s kulcs csak ott érvényes. (A `keys.mjs` is ezt használja, ezért ez a beállítás a kulcs hozzáadása előtt kell.)
 
+### 2b. Állapot-tükör Claude figyeléséhez (2026-12-07, privát GitHub-tároló)
+A robot óránként a saját **állapotát** (tőke, pozíciók, megbízások, napló – **kulcs soha**) egy privát tárolóba írja, hogy Claude
+óránként ellenőrizni tudja. Soma csinálja, egyszer:
+1. GitHub → **New repository** → név: `szezso-allapot`, **Private** (fontos: nyilvánosba a robot nem ír) → Create.
+2. GitHub → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token:
+   - Repository access: **Only select repositories** → `szezso-allapot`
+   - Permissions → Repository permissions → **Contents: Read and write** (minden más: No access)
+   - lejárat: 90 nap (lejárat előtt újat kell adni ugyanígy)
+3. PowerShell-ben: `node robot\keys.mjs github` → tároló: `Naszisomi/szezso-allapot`, token: a most kapott (nem látszik gépelés közben).
+   A program kipróbálja (privát-e, tud-e írni), csak akkor menti, titkosítva, a PIN-nel.
+4. A robot újraindítása után óránként ír. Claude-nak a tárolóhoz olvasási hozzáférés kell (a claude.ai GitHub-kapcsolatán).
+
 ## 3. Indítás
 ```
 node robot\main.mjs

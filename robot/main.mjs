@@ -18,6 +18,7 @@ import { desiredState } from "./desired.mjs";
 import { plan, execute, readActual, idOf } from "./reconcile.mjs";
 import { pnlSummary } from "./pnl.mjs";
 import { Drive, loadClient } from "./drive.mjs";
+import { GhState } from "./ghstate.mjs";
 import { whyNot } from "./why.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ICONS = path.join(HERE, "..", "icons");
@@ -115,7 +116,18 @@ function guard(sub, eq) {
 let drive = null, driveErr = null;
 if (keys.google) { try { drive = new Drive(loadClient(), keys.google.refresh); log("indulás", `Drive: az állapot ide megy: ${keys.google.email || "?"} – szezso mappa`); }
   catch (e) { log("figyelmeztetés", "Drive: " + e.message); } }
+// GitHub-állapot (2026-12-07): óránként (és szünetnél) a privát tárolóba – Claude óránkénti figyelése ebből olvas. Kulcs nincs benne.
+let gh = null, ghErr = null;
+if (keys.github) { try { gh = new GhState(keys.github); log("indulás", `GitHub-állapot: ${keys.github.repo} (óránként)`); } catch (e) { log("figyelmeztetés", "GitHub-állapot: " + e.message); } }
+async function pushGh(force) {
+  if (!gh || (!force && Date.now() - gh.last < 3600000)) return;
+  try { if (!gh.checked) { await gh.check(); gh.checked = true; }
+    await gh.put({ v: 1, t: Date.now(), ...status, capital: cfg.accounts, start: cfg.start, instId: TRADE_ID, log: recent.slice(-80) });
+    if (ghErr) { log("GitHub", "az állapot-feltöltés újra működik"); ghErr = null; } }
+  catch (e) { gh.last = Date.now(); if (!ghErr) log("figyelmeztetés", "GitHub-állapot sikertelen (a kereskedést nem érinti): " + e.message); ghErr = e.message; }
+}
 async function pushDrive() {
+  pushGh();
   if (!drive) return;
   try { await drive.put("szezso-robot-allapot.json", { v: 1, t: Date.now(), ...status, capital: cfg.accounts, start: cfg.start, instId: TRADE_ID, log: recent.slice(-40) });
     if (driveErr) { log("Drive", "a feltöltés újra működik"); driveErr = null; } }
