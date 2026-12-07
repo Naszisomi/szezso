@@ -52,7 +52,7 @@ const OPENS = [["TWO", 18 * 60, true], ["TDO", 0], ["TAO", 20 * 60 + 30], ["TLO"
 //  felület darabolva tudja futtatni (simulateSB = egyben, a régi módon)
 export function simulateSB(bars, cfg) { const g = simulateSBGen(bars, cfg); let r = g.next(); while (!r.done) r = g.next(); return r.value; }
 export function* simulateSBGen(bars, cfg) {
-  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["etap", "etapLeg", "etapMin", "etapX", "etapH", "zoneSz", "zoneMin", "zoneLv", "anchor", "anchorZ", "plusClose", "plusOpp", "coolH", "letraTp", "letraFlt", "letraMin", "letraFltMin", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace", "sigVbDir", "ts", "lsw", "lswN", "sbL4u", "cupX", "cmeOne", "sz", "szOnly", "szX", "szExt", "szConf", "szSize", "htf", "wyConf", "eqFloor", "noShortZ", "noLongZ", "resv", "trimStr", "xtr", "trimNoRe", "blockT", "boostT", "boostCap", "pnlG", "pnlGF", "maxDca", "dcaW", "dcaStop", "riskPct", "zoneN", "zoneWin", "zoneTol", "patFilt", "patTp", "patStop", "cdl", "vote", "voteBig", "voteX", "voteW", "circ", "circTp", "circUnload", "stink", "stinkMove", "mom", "momMove", "momRev", "momFlip", "momFrac", "swing", "vesz", "reserve", "v5Lev"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
+  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["dynL", "dlL", "dlS", "dlAbs", "dlAbsL", "dlAbsS", "dlStep", "dlF", "etap", "etapLeg", "etapMin", "etapX", "etapH", "zoneSz", "zoneMin", "zoneLv", "anchor", "anchorZ", "plusClose", "plusOpp", "coolH", "letraTp", "letraFlt", "letraMin", "letraFltMin", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace", "sigVbDir", "ts", "lsw", "lswN", "sbL4u", "cupX", "cmeOne", "sz", "szOnly", "szX", "szExt", "szConf", "szSize", "htf", "wyConf", "eqFloor", "noShortZ", "noLongZ", "resv", "trimStr", "xtr", "trimNoRe", "blockT", "boostT", "boostCap", "pnlG", "pnlGF", "maxDca", "dcaW", "dcaStop", "riskPct", "zoneN", "zoneWin", "zoneTol", "patFilt", "patTp", "patStop", "cdl", "vote", "voteBig", "voteX", "voteW", "circ", "circTp", "circUnload", "stink", "stinkMove", "mom", "momMove", "momRev", "momFlip", "momFrac", "swing", "vesz", "reserve", "v5Lev"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
   // kísérlet (V.dcaPct, pl. 0.05): a DCA-lábak távolsága az előző láb árának %-a a fix 3 $ / 4 $ helyett (árszinthez igazodik)
   // V.wyConf (2026-12-05, Zsófi): a Wyckoff-tiltás csak MEGERŐSÍTETT tartományban – az UT-ig a re-akkumuláció és a disztribúció
   //  ugyanúgy néz ki (BC, AR, ST), ezért disztribúció csak UTAD + SOW után, akkumuláció csak Spring + SOS után tilt; előtte semleges.
@@ -517,6 +517,7 @@ export function* simulateSBGen(bars, cfg) {
     for (const o of L) { const dir = o.d; let sub = null; for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < SLN) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } }
       if (!sub) continue; const e = b.c, legs = [{ p: e, why: `minta-belépő (${o.why})`, units: U0 }];
       for (let q = 1; q < 4; q++) { const prev = legs[q - 1].p, st = stepD(prev, 4); legs.push({ p: prev - dir * st, why: `DCA${q}`, units: LU[q] }); }
+      if (V.dynL) dynLegs(dir, legs);   // Zsófi mély, fix helyű létrája (2026-12-07)
       const worst = legs[3].p - dir * stepD(legs[3].p, 4), wl = legs.reduce((y, l) => y + l.units * dir * (l.p - worst), 0), eq2 = sizeEq(sub, T);
       const cap = 10 * eq2 / legs.reduce((y, l) => y + l.units * l.p, 0), uFull = Math.min((RISK ?? 0.25) * eq2 / wl, cap), unit = Math.floor(Math.min(uFull, crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10;
       if (!(unit > 0) || unit < MINF * uFull) continue;
@@ -1361,6 +1362,7 @@ export function* simulateSBGen(bars, cfg) {
         if (!sub || halted || V.noSB || sbDead) continue;
         const e = lvl, legs = [{ p: e, why: `${m > 0 ? "sell the first bounce" : "buy the first dip"} (${BNC})`, units: U0 }];
         for (let q = 1; q < 4; q++) { const prev = legs[q - 1].p, st = stepD(prev, 4); legs.push({ p: prev - dir * st, why: `DCA${q}`, units: LU[q] }); }
+        if (V.dynL) dynLegs(dir, legs);   // Zsófi mély, fix helyű létrája (2026-12-07)
         const worst = legs[3].p - dir * stepD(legs[3].p, 4), wl = legs.reduce((y, l) => y + l.units * dir * (l.p - worst), 0), eq2 = sizeEq(sub, b.t);
         const cap = 10 * eq2 / legs.reduce((y, l) => y + l.units * l.p, 0), uFull = Math.min((RISK ?? 0.25) * eq2 / wl, cap), unit = Math.floor(Math.min(uFull, crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10;
         if (!(unit > 0) || unit < MINF * uFull) continue;
@@ -1381,6 +1383,7 @@ export function* simulateSBGen(bars, cfg) {
     const dir = -1; let sub = null; for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < SLN) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } }
     if (!sub) return; const e = b.c, legs = [{ p: e, why: "gyors emelkedés short (piaci)", units: U0 }];
     for (let q = 1; q < 4; q++) { const prev = legs[q - 1].p, st = stepD(prev, 4); legs.push({ p: prev - dir * st, why: `DCA${q}`, units: LU[q] }); }
+    if (V.dynL) dynLegs(dir, legs);   // Zsófi mély, fix helyű létrája (2026-12-07)
     const worst = legs[3].p - dir * stepD(legs[3].p, 4), wl = legs.reduce((y, l) => y + l.units * dir * (l.p - worst), 0), eq2 = sizeEq(sub, T);
     const cap = 10 * eq2 / legs.reduce((y, l) => y + l.units * l.p, 0), uFull = Math.min((RISK ?? 0.25) * eq2 / wl * (V.idoUpX ?? 1), cap), unit = Math.floor(Math.min(uFull, crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10;
     if (!(unit > 0) || unit < MINF * uFull) return;
@@ -1407,6 +1410,7 @@ export function* simulateSBGen(bars, cfg) {
         let lo = Infinity; for (let q = k - 47; q <= k; q++) lo = Math.min(lo, IH[q].l); if (lo < b.c * 0.997) { e = lo * 1.001; lim = true; } }
       const legs = [{ p: e, why: lim ? "gyors esés long (limit a likviditáson)" : "gyors esés long (piaci)", units: U0 }];
       for (let q = 1; q < 4; q++) { const prev = legs[q - 1].p, st = stepD(prev, 4); legs.push({ p: prev - dir * st, why: `DCA${q}`, units: LU[q] }); }
+      if (V.dynL) dynLegs(dir, legs);   // Zsófi mély, fix helyű létrája (2026-12-07)
       const worst = legs[3].p - dir * stepD(legs[3].p, 4), wl = legs.reduce((y, l) => y + l.units * dir * (l.p - worst), 0), eq2 = sizeEq(sub, T);
       const cap = 10 * eq2 / legs.reduce((y, l) => y + l.units * l.p, 0), uFull = Math.min((RISK ?? 0.25) * eq2 / wl, cap), unit = Math.floor(Math.min(uFull, crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10;
       if (!(unit > 0) || unit < MINF * uFull) return;
@@ -1435,6 +1439,7 @@ export function* simulateSBGen(bars, cfg) {
           wkey: "pt" + b.t + dir, fvg: null, target: null, L: null, atr: o.A, fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true, why: o.why };
         setTp(t, e + dir * 2 * o.A, `2 ATR (${o.tf}) a mintacéltól`, b); trades.push(htfAdj(t, b)); fill(t, 0, b, MAKER); continue; }
       for (let q = 1; q < 4; q++) { const prev = legs[q - 1].p, st = stepD(prev, 4); legs.push({ p: prev - dir * st, why: `DCA${q}`, units: LU[q] }); }
+      if (V.dynL) dynLegs(dir, legs);   // Zsófi mély, fix helyű létrája (2026-12-07)
       const worst = legs[3].p - dir * stepD(legs[3].p, 4), wl = legs.reduce((x, l) => x + l.units * dir * (l.p - worst), 0), eq2 = sizeEq(sub, b.t);
       const cap = 10 * eq2 / legs.reduce((x, l) => x + l.units * l.p, 0), uFull = Math.min((RISK ?? 0.25) * eq2 / wl, cap), unit = Math.floor(Math.min(uFull, crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10;
       if (!(unit > 0) || unit < MINF * uFull) continue;
@@ -1712,6 +1717,7 @@ export function* simulateSBGen(bars, cfg) {
     const T = b.t + 300000, pool = [...(cfg.ob1dAt ? cfg.ob1dAt(T, dir) : []), ...(cfg.userLines ? cfg.userLines(T).map(x => x.p) : []), ...(V.vobDca ? vobAlive(T, dir).map(o => o.poc) : [])], legs = [{ p: e, why: "entry", units: U0 }];
     for (let q = 1; q < 4; q++) { const prev = legs[q - 1].p, st = stepD(prev, 4), g = pool.filter(p => dir * (prev - p) >= st).sort((x, y) => dir * (y - x))[0];
       legs.push({ p: g ?? prev - dir * st, why: g != null ? `DCA${q} (1d order blokk / rajzolt vonal, ≥ 4 $)` : DP ? `DCA${q} (${Math.round(DP * 1000) / 10} %)` : `DCA${q} (4 $)`, units: LU[q] }); }
+    if (V.dynL) dynLegs(dir, legs);   // Zsófi mély, fix helyű létrája (2026-12-07)
     const worst = legs[3].p - dir * stepD(legs[3].p, 4), wl = legs.reduce((x, l) => x + l.units * dir * (l.p - worst), 0), eq2 = sizeEq(sub, T);
     const cap = 10 * eq2 / legs.reduce((x, l) => x + l.units * l.p, 0), uFull = Math.min((RISK ?? 0.25) * eq2 / wl * frac, cap), unit = Math.floor(Math.min(uFull, crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10;
     if (!(unit > 0)) return null;
@@ -1726,6 +1732,21 @@ export function* simulateSBGen(bars, cfg) {
   //  kitett vételi (és tükörben eladási) limit az ár alatti legerősebb likviditási zsebhez (egyenlő aljak, ≥ V.liqLimN pivot, még ki
   //  nem söpörve, 2–8 %-ra az ártól), V.liqLimOff-fal a zseb fölé (a söprés gyakran előtte megáll); TP V.liqLimTp (3 %), utána a
   //  szokásos DCA-létra. A régi, ki nem töltött limitet minden órában lecseréli.
+  // V.dynL (Zsófi, 2026-12-07 – „a dcázáson kell változtatni … az első dca a gyorsabb szabadulás, 10 dollárral lejjebb, 2-es fixen 56.6,
+  //  3-as 38.8, 4-es 28.8 … az átlagár legyen fix a dcákkal … a c, ahol keveredhet … az entry méretét is meghatározhatja, a dcákét
+  //  is, és a helyüket is; az optimális átlagárat te mondd meg”): mély, fix helyű létra. Helyek: V.dlAbs (a mostani árszint fix szintjei:
+  //  long 56,6 / 38,8 / 28,8, short 90 / 110 / 150; az 1. DCA a belépő ∓ 10 $ és az első fix szint közül a közelebbi), különben arányosan
+  //  (long −10 % / −37,4 % / −53,5 %, short +10 % / +45 % / +77 % – a 62-es árhoz mért fix szintek). Méretek (a „c” keverék): az 1. DCA
+  //  akkora, hogy utána az átlag a belépő és a DCA1 közti V.dlF-pontra (0,5) kerüljön (gyors szabadulás); a mélyebb lábak az addigi
+  //  pozíció 1-szerese és 2-szerese (1-1-2-4 jellegű). Az alapláb a meglévő kockázat- és krach-korlátból (a mély lábakkal számolva).
+  function dynLegs(dir, legs) { const e = legs[0].p, rel = dir > 0 ? (V.dlL || [0.10, 0.374, 0.535]) : (V.dlS || [0.10, 0.45, 0.77]);
+    let P = rel.map(r => e * (1 - dir * r));
+    if (V.dlAbs) { const fx = (dir > 0 ? (V.dlAbsL || [56.6, 38.8, 28.8]) : (V.dlAbsS || [90, 110, 150])).filter(x => dir * (e - x) >= 0.03 * e).sort((x, y) => dir * (y - x));
+      if (fx.length) { const near = e - dir * (V.dlStep ?? 10), d1 = dir > 0 ? Math.max(near, fx[0]) : Math.min(near, fx[0]); const rest = fx.filter(x => dir * (d1 - x) > 0.02 * e);
+        P = [d1, ...rest, ...P.filter(x => dir * ((rest.length ? rest[rest.length - 1] : d1) - x) > 0.02 * e)].slice(0, 3); } }
+    const F = V.dlF ?? 0.5, q1 = (1 - F) / F, c2 = 1 + q1, U = legs[0].units || 1;
+    legs.length = 1;
+    legs.push({ p: P[0], why: "DCA1 (gyors szabadulás – az átlag a belépő és a DCA1 közé)", units: U * q1 }, { p: P[1], why: "DCA2 (mély, fix szint)", units: U * c2 }, { p: P[2], why: "DCA3 (legmélyebb, fix szint)", units: U * 2 * c2 }); }
   // V.etap (Zsófi, 2026-12-07 – etapkereskedés: a mozgást szakaszokban kereskedjük): minden impulzusláb (1h, A → B, legalább V.etapLeg
   //  = 6 %) után a korrekcióban (ABC / mini reakk) előre kitett létra: belépő a láb közepén (50 %), DCA 0,618-nál és 0,786-nál (1-1-2),
   //  és az A söprésénél (Spring, 1-1-2-4), mindegyik egy nyitott rés széle fölé igazítva (long: a rés teteje fölé; short: az alja alá). Cél a tervezett közeli: a láb csúcsa (B),
@@ -1834,6 +1855,7 @@ export function* simulateSBGen(bars, cfg) {
       const e = b15[k].c, pool = [...(cfg.ob1dAt ? cfg.ob1dAt(T, dir) : []), ...(cfg.userLines ? cfg.userLines(T).map(x => x.p) : []), ...(V.vobDca ? vobAlive(T, dir).map(o => o.poc) : [])], legs = [{ p: e, why: "entry (piaci, a 15m záráskor)", units: U0 }];
       for (let q = 1; q < 4; q++) { const prev = legs[q - 1].p, st = stepD(prev, 4), g = pool.filter(p => dir * (prev - p) >= st).sort((x, y) => dir * (y - x))[0];
         legs.push({ p: g ?? prev - dir * st, why: g != null ? `DCA${q} (1d order blokk / rajzolt vonal, ≥ 4 $)` : DP ? `DCA${q} (${Math.round(DP * 1000) / 10} %)` : `DCA${q} (4 $)`, units: LU[q] }); }
+      if (V.dynL) dynLegs(dir, legs);   // Zsófi mély, fix helyű létrája (2026-12-07)
       const worst = legs[3].p - dir * stepD(legs[3].p, 4), wl = legs.reduce((x, l) => x + l.units * dir * (l.p - worst), 0);
       const eq2 = sizeEq(sub, T), vd = cfg.vdAt ? cfg.vdAt(T) : 0, boost = vd === dir ? VDB : 1;
       const cap = 10 * eq2 / legs.reduce((x, l) => x + l.units * l.p, 0);          // teljes kitöltésnél se legyen több 10× áttétnél
