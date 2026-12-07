@@ -53,6 +53,10 @@ const OPENS = [["TWO", 18 * 60, true], ["TDO", 0], ["TAO", 20 * 60 + 30], ["TLO"
 export function simulateSB(bars, cfg) { const g = simulateSBGen(bars, cfg); let r = g.next(); while (!r.done) r = g.next(); return r.value; }
 export function* simulateSBGen(bars, cfg) {
   const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["crashAbsL", "crashAbsS", "tailL", "tailS", "tailStep", "ultraX", "dynL", "dlL", "dlS", "dlAbs", "dlAbsL", "dlAbsS", "dlStep", "dlF", "etap", "etapLeg", "etapMin", "etapX", "etapH", "zoneSz", "zoneMin", "zoneLv", "anchor", "anchorZ", "plusClose", "plusOpp", "coolH", "letraTp", "letraFlt", "letraMin", "letraFltMin", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace", "sigVbDir", "ts", "lsw", "lswN", "sbL4u", "cupX", "cmeOne", "sz", "szOnly", "szX", "szExt", "szConf", "szSize", "htf", "wyConf", "eqFloor", "noShortZ", "noLongZ", "resv", "trimStr", "xtr", "trimNoRe", "blockT", "boostT", "boostCap", "pnlG", "pnlGF", "maxDca", "dcaW", "dcaStop", "riskPct", "zoneN", "zoneWin", "zoneTol", "patFilt", "patTp", "patStop", "cdl", "vote", "voteBig", "voteX", "voteW", "circ", "circTp", "circUnload", "stink", "stinkMove", "mom", "momMove", "momRev", "momFlip", "momFrac", "swing", "vesz", "reserve", "v5Lev"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
+  // tükrözött piac (globalThis.SZ_ZMIR = C, ár → C/ár): Zsófi abszolút szintjei is tükrözve – a long szintek a short szintek tükörképei és fordítva
+  if (globalThis.SZ_ZMIR && (V.dlAbs || V.crashAbsL || V.crashAbsS || V.tailL || V.tailS)) { const C = globalThis.SZ_ZMIR, m = x => x ? C / x : x;
+    const aL = V.dlAbsL || [56.6, 38.8, 28.8], aS = V.dlAbsS || [90, 110, 150]; V.dlAbsL = aS.map(m); V.dlAbsS = aL.map(m);
+    const cL = V.crashAbsL, cS = V.crashAbsS, tL = V.tailL, tS = V.tailS; V.crashAbsL = m(cS); V.crashAbsS = m(cL); V.tailL = m(tS); V.tailS = m(tL); }
   // kísérlet (V.dcaPct, pl. 0.05): a DCA-lábak távolsága az előző láb árának %-a a fix 3 $ / 4 $ helyett (árszinthez igazodik)
   // V.wyConf (2026-12-05, Zsófi): a Wyckoff-tiltás csak MEGERŐSÍTETT tartományban – az UT-ig a re-akkumuláció és a disztribúció
   //  ugyanúgy néz ki (BC, AR, ST), ezért disztribúció csak UTAD + SOW után, akkumuláció csak Spring + SOS után tilt; előtte semleges.
@@ -1808,6 +1812,8 @@ export function* simulateSBGen(bars, cfg) {
       const t = openRk(d, b, E, null, V.etapX ?? 1, d > 0 ? "Etap long" : "Etap short", `etap: láb ${f3(Ap)} → ${f3(Bp)} (${(100 * L / Ap).toFixed(1)} %), belépő a közép, cél ${f3(tp)}`, atr[i], "LIMIT", curLines);
       if (!t) { dg('openRk elutasította'); continue; } dg('létra kitéve');
       t.legs = [{ p: E, why: "etap belépő (a láb közepe)", units: 1 }, { p: D1, why: "etap DCA1 (0,618)", units: 1 }, { p: D2, why: "etap DCA2 (0,786)", units: 2 }, { p: Ap - d * 0.002 * Ap, why: "etap DCA3 (az A söprése – Spring)", units: 4 }];
+      { const cu = crashCapUnit(t.sub, d, t.legs, E, sizeEq(t.sub, b.t)); if (isFinite(cu)) t.unit = Math.max(0, Math.min(t.unit, Math.floor(cu * 10) / 10)); }   // 2026-12-07 javítás: a méret a saját (sekély) létrájával is férjen bele a krach-próbába
+      if (!(t.unit > 0)) { t.state = "lejárt"; t.closeT = b.t; continue; }
       t.limExp = b.t + (V.etapH ?? 72) * 3600000; t.etap = true; t.fixTp = true; setTp(t, tp, `etap: ${why}`, b); ETK.set(d, { key, t });
     } }
   function liqLimStep(i, b) { const T = b.t + 300000; if (T % 3600000 !== 0 || halted || V.noSB || sbDead) return; const F = fltPrep(), k = F.idx.get(T); if (k == null || k < 650) return; const H = F.H;
