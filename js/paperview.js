@@ -514,11 +514,24 @@ function robotPnl() {
   const tot = { upl: 0, real: 0, today: 0, value: 0 };
   let h = `<div style="clear:both;border:1px solid #bfe3d6;background:#f3fbf8;border-radius:8px;padding:6px 10px;margin:4px 0 8px">📊 <b>Robot – eredmény</b> <span class="muted">(${d.mode === "demo" ? "DEMÓ, játékpénz" : d.mode === "live" ? "ÉLES" : "száraz futás"} · az OKX adataiból · ${tm(d.t)})</span>`;
   // 2026-12-07 (Zsófi: „kiírnád ezt a papíron követhetőre?”): a TELJES eredmény a robot indulása óta, egy helyen – ez szabályváltáskor sem ugrik
-  { const F = accs.map(([a, x]) => [a, x.pnl.first, x.pnl]).filter(([, f]) => f);
+  // A robot első mérési szakaszának kezdete (12.05. 18:09) – amíg a robot nem küldi a pnl.first-öt, ebből számolunk (a robot saját státuszából)
+  const FIRST0 = { "Fő": { t: 1796490557959, eq0: 50984.624316755224 }, "Al1": { t: 1796490558610, eq0: 50984.70901207622 } };
+  // Optimalizációs költség (új rendszer bevezetése) – Zsófi döntése (2026-12-08): a v4.75 → v4.76 → v4.77 átállás piaci igazításai,
+  //  tételesen, a robot óránkénti állapotaiból (szezso-allapot) számolva; csak rögzített tétel kerülhet ide, becslés nem
+  const OPTC = [
+    { t: 1796670300000, acc: "Al1", amt: -368.44, text: "London long: 148 HYPE piaci áron leadva a v4.76 átméretezésekor (12.07. 20:05)" },
+    { t: 1796672940000, acc: "Fő", amt: -15.24, text: "v4.76 short a Fő-n, a v4.77 átálláskor piaci áron zárva (12.07. 20:05–20:49)" },
+    { t: 1796673840000, acc: "Al1", amt: -11.76, text: "a short az Al1-re áthelyezve, 21:04 előtt zárva (12.07. 20:49–21:04)" },
+    { t: 1796673931000, acc: "Al1", amt: -4.56, text: "short a frissítés utáni első ciklusban nyitva, 18 mp múlva zárva (12.07. 21:05)" } ];
+  { const F = accs.map(([a, x]) => [a, x.pnl.first || (FIRST0[a] && { ...FIRST0[a], flows: 0, change: x.pnl.eq - FIRST0[a].eq0, realized: x.pnl.eq - FIRST0[a].eq0 - x.pnl.upl, periods: 2, periodT: x.pnl.since }), x.pnl]).filter(([, f]) => f);
     if (F.length) { const T = F.reduce((o, [, f, p]) => ({ eq0: o.eq0 + f.eq0, eq: o.eq + p.eq, ch: o.ch + f.change, re: o.re + f.realized, up: o.up + p.upl }), { eq0: 0, eq: 0, ch: 0, re: 0, up: 0 });
       h += `<div style="background:#fff;border:2px solid #089981;border-radius:6px;padding:6px 8px;margin-top:4px"><b>Teljes eredmény a robot indulása óta</b> <span class="muted">(${tm(Math.min(...F.map(([, f]) => f.t)))})</span>`;
       h += `<div style="font-size:15px;margin:2px 0"><b>${usd(T.ch)}</b> <span class="muted">· a két számla együtt: ${n(T.eq0)} $ → ${n(T.eq)} $</span></div>`;
       h += `<div>ebből realizált ${usd(T.re)} · lebegő (nyitott pozíciók) ${usd(T.up)}</div>`;
+      const oc = OPTC.filter(c => F.some(([a]) => a === c.acc)), ocS = oc.reduce((y, c) => y + c.amt, 0);
+      if (oc.length) { h += `<div style="margin-top:4px"><b>ebből optimalizációs költség (új rendszer bevezetése): ${usd(ocS)}</b></div>`;
+        h += `<div class="muted" style="font-size:12px">${oc.map(c => `· ${esc(c.acc)}: ${esc(c.text)}: ${usd(c.amt)}`).join("<br>")}</div>`;
+        h += `<div style="margin-top:2px"><b>A stratégia eredménye a költség nélkül: ${usd(T.ch - ocS)}</b></div>`; }
       h += `<div class="muted" style="font-size:12px">${F.map(([a, f, p]) => `${esc(a)}: ${n(f.eq0)} → ${n(p.eq)} $ (${f.change >= 0 ? "+" : ""}${n(f.change)} $)`).join(" · ")}${F.some(([, f]) => f.flows) ? " · a be/kivett pénz nélkül" : ""}</div>`;
       const per = F.find(([, f]) => f.periods > 1);
       if (per) h += `<div class="muted" style="font-size:12px">Lent számlánként a mostani mérési szakasz látszik (kezdete: ${tm(per[1].periodT)}): szabályváltáskor új szakasz indul, ezért ott a realizált újraindul – a teljes eredmény ettől nem változik.</div>`;
