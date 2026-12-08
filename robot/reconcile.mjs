@@ -20,6 +20,12 @@ export function plan(desired, actual, inst, { posTol = 0.02, price = null } = {}
   }
   const want = new Map();
   for (const o of desired.orders) { const sz = ct(o.qty); if (sz < inst.minSz) continue; want.set(idOf(o), { ...o, sz }); }
+  // 2026-12-08 javítás (a robot 08:05–08:45 között minden ciklusban törölte és újra kitette a London TP-t – „méret változott”): az OKX a
+  //  csökkentő (reduce-only) limitek összegét a pozíció méretére vágja. Ha a pozíció a tűrésen belül kisebb, mint a stratégiáé (pl. 1764 vs 1766),
+  //  a TP-k összege (1764 + 1) túllépte, az OKX lecsípte, a robot pedig visszaállította – végtelenül. Ezért a csökkentő limitek összegét
+  //  oldalanként a valós pozícióhoz igazítjuk (arányosan, lefelé kerekítve), így a kért méret és a tőzsdei méret egyezik.
+  for (const side of ["long", "short"]) { const R = [...want.values()].filter(o => o.reduce && !o.stop && o.side === side), tot = R.reduce((x, o) => x + o.sz, 0), cap = actual.pos[side] || 0;
+    if (tot > cap + 1e-9 && tot > 0) { const f = cap / tot; for (const o of R) { o.sz = Math.floor((o.sz * f) / inst.lotSz + 1e-9) * inst.lotSz; if (o.sz < inst.minSz) for (const [k, v] of want) if (v === o) want.delete(k); } } }
   const haveO = new Map(actual.orders.filter(o => (o.clOrdId || "").startsWith(PREFIX)).map(o => [o.clOrdId, o]));
   const haveA = new Map(actual.algos.filter(o => (o.algoClOrdId || "").startsWith(PREFIX)).map(o => [o.algoClOrdId, o]));
   for (const [id, o] of haveO) if (!want.has(id) || want.get(id).stop) acts.push({ type: "cancel", clOrdId: id, why: "már nem kell" });
