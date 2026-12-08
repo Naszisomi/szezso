@@ -63,6 +63,19 @@ function ask(q) { return new Promise(res => { const rl = readline.createInterfac
 const pin = process.env.SZEZSO_PIN || await ask("PIN: ");
 const keys = loadKeys(pin), demo = cfg.mode === "demo";
 const ex = {}; for (const sub of Object.keys(cfg.accounts)) { const k = keys[sub + (demo ? ":demo" : "")]; if (k) ex[sub] = new Okx(k, { demo, name: sub }); }
+// 2026-12-08 (Zsófi: „a valóságban egy számlán, virtuálisan az eredeti koncepció szerint” – „maradjon a 60 %”): cfg.oneAccount = a valós
+//  OKX-számla neve (pl. "Fő"). A stratégia a cfg.accounts virtuális számláival számol (a v4.81 közös krach-kerettel), a robot MINDEN kört
+//  ezen az egy cross számlán vezet: a pozíció oldalanként összeadódik, minden TP / láb / stop körönként külön (csökkentő) megbízás.
+const ONE = cfg.oneAccount && cfg.accounts[cfg.oneAccount] ? cfg.oneAccount : null, VIRT = Object.keys(cfg.accounts);
+if (ONE) for (const k of Object.keys(ex)) if (k !== ONE) delete ex[k];
+// biztonság: ha a szabályok közös (egy számlás) krach-kerettel méreteznek, de a robot több külön számlán fut, a közös keret túlméretezne
+//  (a számlák nem fedezik egymást) – ilyenkor a robot számlánkénti kerettel számol
+if (!ONE && REAL_V.oneAcct) { REAL_V.oneAcct = 0; console.error("figyelmeztetés: a szabályok egy cross számlára szólnak, de nincs oneAccount a config.json-ban – számlánkénti kerettel futok"); }
+// a virtuális számlák kezdőtőkéje az átálláskor: a valós tőke egyenlő része; az átállás előtti pénzmozgások nem számítanak (a pénz már mind itt van)
+if (ONE && ex[ONE] && !S.oneBal) { try { const [b0] = await ex[ONE].balance(), MC0 = [].concat(cfg.marginCcy || ["USDC", "USD"]);
+    const e0 = (b0.details || []).filter(d => MC0.includes(d.ccy)).reduce((t, d) => t + (+d.eqUsd || +d.eq || 0), 0);
+    if (e0 > 0) { S.oneBal = Object.fromEntries(VIRT.map(v => [v, e0 / VIRT.length])); S.oneSince = Date.now(); saveState(); } } catch (e) { console.error("egy számla: tőke nem olvasható – " + e.message); } }
+const engFlows = () => !ONE ? S.flows : S.flows.filter(f => f.t >= (S.oneSince || 0)).flatMap(f => VIRT.map(v => ({ ...f, from: f.from === ONE ? v : f.from, to: f.to === ONE ? v : f.to, amt: f.amt / VIRT.length })));
 // a kereskedett szerződés (2026-12-05): élesben a beállított (cfg.instId). DEMÓBAN az OKX demó saját, AZONOS CSALÁDÚ
 //  szerződése – a demóban más a lejárati kód (pl. HYPE-USD_UM_XPERP-310801 a valós …-310523 helyett), a valós azonosító ott
 //  „nem létezik”. A gyertyák/árak továbbra is a valós szerződésről jönnek. Ha nincs egyező demó-szerződés: a robot NEM indul.
@@ -99,7 +112,8 @@ if (!inst) {
 }
 log("indulás", `szezso robot, mód: ${cfg.mode}, OKX: ${REST}, szabályok v${RULES.v.toFixed(2)}, számlák: ${Object.keys(cfg.accounts).join(", ")}, termék ${TRADE_ID}${TRADE_ID !== cfg.instId ? ` (árak: ${cfg.instId})` : ""} (kontraktus ${inst.ctVal} HYPE)`);
 
-const eng = await makeEngine({ instId: cfg.instId, start: cfg.start, bal: cfg.accounts });
+const eng = await makeEngine({ instId: cfg.instId, start: cfg.start, bal: ONE && S.oneBal ? S.oneBal : cfg.accounts });
+if (ONE) log("indulás", `EGY CROSS SZÁMLA: ${ONE} – virtuális számlák: ${VIRT.map(v => `${v} ${Math.round((S.oneBal || cfg.accounts)[v])} $`).join(", ")}`);
 const status = { mode: cfg.mode, rules: RULES.v, started: Date.now(), last: null, lastBar: null, price: null, accounts: {}, actions: [], paused: S.paused, halt: S.halt, errors: 0 };
 
 // ── védőkorlátok (Zsófi döntései) ──
@@ -145,7 +159,7 @@ function addFlow(sub, amt, src, t = Date.now(), billId = null) {
   const f = amt > 0 ? { t, from: "Külső", to: sub, amt: +amt.toFixed(2) } : { t, from: sub, to: "Külső", amt: +(-amt).toFixed(2) };
   S.flows.push({ ...f, src, billId }); if (billId) S.billSeen = [...S.billSeen, billId].slice(-500);
   if (S.peak[sub] != null) S.peak[sub] = Math.max(0, S.peak[sub] + amt);
-  saveState(); eng.setFlows(S.flows);
+  saveState(); eng.setFlows(engFlows());
   log("pénzmozgás", `${sub}: ${amt > 0 ? "befizetés" : "kivét"} ${Math.abs(amt).toFixed(2)} $ (${src}) – a stratégia innentől ezzel számol, a nyitott körök változatlanok`);
 }
 // a kereskedési számla átvezetései (OKX bills, type=1) a megfigyelés kezdete óta
@@ -208,7 +222,7 @@ async function cycle() {
   if (running) return; running = true; const t0 = Date.now();
   try {
     if (fs.existsSync(path.join(DATA_DIR, "STOP"))) { if (!S.halt) { S.halt = true; saveState(); log("vészleállító", "STOP fájl – minden függő megbízás törlése, új nem nyílik"); } }
-    eng.setFlows(S.flows);
+    eng.setFlows(engFlows());
     const { sim, lastBar, price } = await eng.run(); status.lastBar = lastBar; status.price = price;
     const stale = Date.now() - (lastBar + 300000) > cfg.staleMs + 300000;   // lastBar = az utolsó LEZÁRT 5m gyertya (2026-12-05): egy gyertyányi csúszás belefér
     // 2026-12-07 (Zsófi: „Somáé érdekes lett” – 21:05:13 nyitott, 21:05:31 zárt egy shortot): ha már lezárult egy újabb gyertya, mint amiből a
@@ -217,7 +231,10 @@ async function cycle() {
     const behind = Date.now() >= lastBar + 600000 + 3000;
     // szünetben csak a szünet előtt nyílt körök és az engedett (esés-alji long) típusok számítanak; a többi kört a robot nem nyitja meg
     const want = desiredState(sim, { rkSplit: 0.5, keep: S.paused ? t => (t.fills[0] && t.fills[0].t < (S.pausedAt || 0)) || PAUSE_OK.test(t.window || "") : null }); status.actions = [];
-    for (const sub of Object.keys(cfg.accounts)) {
+    if (ONE) { const m = { pos: { long: 0, short: 0 }, orders: [] }; status.virtual = {};
+      for (const v of VIRT) { const w = want[v]; if (!w) continue; m.pos.long += w.pos.long; m.pos.short += w.pos.short; m.orders.push(...w.orders); status.virtual[v] = { long: w.pos.long, short: w.pos.short, orders: w.orders.length }; }
+      for (const k of Object.keys(want)) if (!VIRT.includes(k)) delete want[k]; for (const v of VIRT) delete want[v]; want[ONE] = m; status.oneAccount = ONE; }
+    for (const sub of ONE ? [ONE] : Object.keys(cfg.accounts)) {
       const d = want[sub] || { pos: { long: 0, short: 0 }, orders: [] };
       if (cfg.mode === "dry" || !ex[sub]) { status.accounts[sub] = { want: d.pos, orders: d.orders.length, note: "száraz futás" }; status.actions.push({ sub, plan: d.orders.map(o => `${o.kind} ${o.side} ${o.px.toFixed(3)} × ${o.qty.toFixed(1)} – ${o.why}`) }); continue; }
       const o = ex[sub], act = await readActual(o, TRADE_ID);
@@ -257,7 +274,13 @@ async function cycle() {
         pnl.histErr = histErr[sub] || null;
         // 2026-12-07 (Zsófi: „kiírnád ezt a papíron követhetőre?”): a TELJES eredmény a robot első mérési szakaszának kezdete óta – szabályváltáskor
         //  új szakasz indul, de ez a szám nem ugrik: tőke most − az első szakasz kezdőtőkéje − a közben be/kivett pénz; realizált = ez − a mostani lebegő
-        { const arch = (S.pnlArch || []).filter(x => x.key === PNL_KEY && x.p0 && x.p0[sub]), f0 = arch.length ? arch[0].p0[sub] : S.pnl0[PNL_KEY][sub];
+        // egy számla módban a teljes eredmény a két (régi, valós) számla első kezdőtőkéjének ÖSSZEGÉHEZ mér, és csak a kívülről jött/kivett pénzt
+        //  vonja le (a számlák közti átvezetés nem pénzmozgás)
+        if (ONE && sub === ONE) { const archA = (S.pnlArch || []).filter(x => x.key === PNL_KEY && x.p0), firstOf = v => { for (const x of archA) if (x.p0[v]) return x.p0[v]; return S.pnl0[PNL_KEY][v] || null; };
+          const fs0 = VIRT.map(firstOf).filter(Boolean); if (fs0.length) { const t0f = Math.min(...fs0.map(f => f.t)), e0f = fs0.reduce((x, f) => x + f.eq, 0);
+            const flx = S.flows.filter(f => f.t >= t0f && !(VIRT.includes(f.from) && VIRT.includes(f.to))).reduce((x, f) => x + (VIRT.includes(f.to) ? f.amt : VIRT.includes(f.from) ? -f.amt : 0), 0);
+            pnl.first = { t: t0f, eq0: e0f, flows: flx, change: eq - e0f - flx, realized: eq - e0f - flx - pnl.upl, periods: archA.length + 1, periodT: S.pnl0[PNL_KEY][sub] ? S.pnl0[PNL_KEY][sub].t : null, one: true }; } }
+        else         { const arch = (S.pnlArch || []).filter(x => x.key === PNL_KEY && x.p0 && x.p0[sub]), f0 = arch.length ? arch[0].p0[sub] : S.pnl0[PNL_KEY][sub];
           if (f0) { const fl = S.flows.filter(f => f.t >= f0.t).reduce((x, f) => x + (f.to === sub ? f.amt : f.from === sub ? -f.amt : 0), 0);
             pnl.first = { t: f0.t, eq0: f0.eq, flows: fl, change: eq - f0.eq - fl, realized: eq - f0.eq - fl - pnl.upl, periods: arch.length + 1, periodT: S.pnl0[PNL_KEY][sub] ? S.pnl0[PNL_KEY][sub].t : null }; } }
       } catch (e) { log("figyelmeztetés", `${sub}: eredmény-összesítő – ${e.message}`); }
@@ -318,7 +341,7 @@ http.createServer((req, res) => {
       if (!isFinite(amt) || amt === 0) return r(400, "Az összeg nem lehet 0 (befizetés: pozitív, kivét: negatív)."); addFlow(sub, amt, "kézi"); return r(200, "Rögzítve."); }
     if (req.url === "/flowdel") { const k = +j.idx, f = S.flows[k]; if (!f) return r(404, "Nincs ilyen tétel.");
       S.flows.splice(k, 1); const sub = f.to === "Külső" ? f.from : f.to, amt = f.to === "Külső" ? f.amt : -f.amt; if (S.peak[sub] != null) S.peak[sub] = Math.max(0, S.peak[sub] + amt);
-      saveState(); eng.setFlows(S.flows); log("pénzmozgás", `törölve: ${f.from} → ${f.to} ${f.amt} $ (${f.src})`); return r(200, "Törölve."); }
+      saveState(); eng.setFlows(engFlows()); log("pénzmozgás", `törölve: ${f.from} → ${f.to} ${f.amt} $ (${f.src})`); return r(200, "Törölve."); }
     if (req.url === "/resume") { S.paused = false; S.halt = false; S.warned = {}; try { fs.unlinkSync(path.join(DATA_DIR, "STOP")); } catch {} saveState(); log("folytatás", "a Robot fülről (PIN)"); cycle(); return r(200, "Folytatás."); }
     if (req.url === "/closeall") { S.halt = true; saveState(); log("mindent lezár", "a Robot fülről (PIN, dupla megerősítés)");
       for (const [sub, o] of Object.entries(ex)) { try { const a = await readActual(o, TRADE_ID); const acts = a.orders.filter(x => (x.clOrdId || "").startsWith("sz")).map(x => ({ type: "cancel", clOrdId: x.clOrdId, why: "mindent lezár" }))

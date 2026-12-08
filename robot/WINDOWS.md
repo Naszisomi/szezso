@@ -67,3 +67,17 @@ Riaszt: lebegő mínusz a tőke 40 %-a fölött (55 % fölött RIASZTÁS), likvi
 3. A tokent Zsófi személyesen adja át Somának (ne chatben, ne e-mailben, ne Claude-nak).
 4. Soma a robot gépén: `node robot/keys.mjs telegram` → beírja a tokent. A robot megkeresi Zsófi üzenetét, küld egy próbaüzenetet Zsófinak, és titkosítva elmenti.
 5. A robot újraindítása után a naplóban: „Telegram-riasztás: be”.
+
+## 2d. Egy cross számla (v4.81, 2026-12-08 – Zsófi döntése)
+
+A stratégia virtuálisan továbbra is két számlával (Fő, Al1) számol, de a valóságban MINDEN kör egyetlen OKX cross számlán fut
+(közös fedezet, közös 60 %-os krach-keret). Átállás demóban:
+
+1. Robot oldal → **Mindent lezár (PIN)** (minden pozíció zárva, a robot megáll).
+2. OKX demóban: az **Al1 teljes egyenlegét át kell vezetni a Fő számlára** (alszámla → fő számla átvezetés).
+3. `robot/data/config.json`-ba egy új sor: `"oneAccount": "Fő",` (az `accounts` marad: `{ "Fő": 51000, "Al1": 51000 }` – ezek a virtuális számlák).
+4. A robot újraindítása (vagy a frissítés megvárása). Induláskor a naplóban: „EGY CROSS SZÁMLA: Fő – virtuális számlák: Fő …, Al1 …”
+   (a robot a Fő mostani tőkéjét osztja fel egyenlően a két virtuális számla között).
+5. Robot oldal → **Folytatás (PIN)**.
+
+Ha a config.json-ban nincs `oneAccount`, a robot a régi módon, számlánként fut, és számlánkénti kerettel méretez.
