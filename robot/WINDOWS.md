@@ -56,3 +56,14 @@ Az ablak maradjon nyitva (a robot benne fut). Újraindítás után újra el kell
    „Hozzáadás a kezdőképernyőhöz”. Ez a robot saját Robot-oldala (ugyanaz, mint az app Robot füle), a robot címéről jön, így a
    böngésző nem blokkolja. (Az app Robot fülén „+ robot”-tal hozzáadva a Chrome a github.io → Tailscale-cím kérést letiltja.)
 Így a vezérlés csak a ti két eszközötök között, titkosítva megy; az internetre semmi nincs kinyitva.
+
+## 2c. Riasztás Zsófi Telegramjára (2026-12-08)
+
+A robot csak baj esetén ír, plusz reggel 8-kor egy napi életjelet (ha ez elmarad, a robot vagy a gép leállt).
+Riaszt: lebegő mínusz a tőke 40 %-a fölött (55 % fölött RIASZTÁS), likvidálás, vészleállítás, 3 ciklus óta eltérő kívánt/valós pozíció, 3 egymás utáni hibás ciklus. Ugyanazt legfeljebb óránként egyszer.
+
+1. **Zsófi a saját telefonján**, Telegramban: `@BotFather` → `/newbot` → név (pl. „szezso riasztás”) → felhasználónév (pl. `szezso_zsofi_bot`) → a BotFather küld egy **tokent**.
+2. Zsófi megnyitja az új botot, és ír neki egy üzenetet (pl. „szia”). Ebből tudja a robot, hogy KINEK küldjön – ezért fontos, hogy Zsófi írjon, ne Soma.
+3. A tokent Zsófi személyesen adja át Somának (ne chatben, ne e-mailben, ne Claude-nak).
+4. Soma a robot gépén: `node robot/keys.mjs telegram` → beírja a tokent. A robot megkeresi Zsófi üzenetét, küld egy próbaüzenetet Zsófinak, és titkosítva elmenti.
+5. A robot újraindítása után a naplóban: „Telegram-riasztás: be”.

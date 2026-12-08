@@ -3,6 +3,7 @@
 //   node robot/keys.mjs add Fő demo   – demó-kulcs (OKX demó-kereskedés)
 //   node robot/keys.mjs list          – a tárolt kulcsok NEVEI (a kulcsot nem mutatja)
 //   node robot/keys.mjs del Fő [demo] – törlés
+//   node robot/keys.mjs telegram      – riasztás Telegramon (csak baj esetén)
 //   node robot/keys.mjs github        – privát GitHub-tároló az állapot-tükörhöz (Claude óránkénti figyelése)
 //   node robot/keys.mjs check         – minden kulcs jogainak ellenőrzése az OKX-en (kivonási jog esetén figyelmeztet)
 import readline from "readline";
@@ -38,6 +39,13 @@ if (cmd === "add" && name) {
   try { const g = new GhState({ token, repo }); const n = await g.check(); await g.put({ v: 1, t: Date.now(), proba: true }, "próba – a robot beállítása"); console.log(`Rendben: ${n} privát, az írás működik.`); }
   catch (e) { console.log("Nem mentettem: " + e.message); process.exit(1); }
   keys.github = { token, repo }; saveKeys(pin, keys); console.log("Elmentve, titkosítva. A robot a következő indulástól óránként ide írja az állapotot.");
+} else if (cmd === "telegram") {
+  // 2026-12-08: riasztás Telegramon – @BotFather → /newbot → a kapott token; utána a telefonon írj egy üzenetet (pl. „szia”) az új botnak
+  console.log("Telegram-riasztás: 1) Telegramban @BotFather → /newbot → add meg a nevet → kapsz egy tokent. 2) Nyisd meg az új botot, és írj neki egy üzenetet. 3) Utána folytasd itt.");
+  const token = await ask("Bot-token: ", true); const { Tg } = await import("./telegram.mjs");
+  try { const probe = new Tg({ token, chat: "0" }); const chat = await probe.findChat(); if (!chat) throw new Error("nem találtam üzenetet – előbb írj a botnak a telefonról, aztán futtasd újra");
+    const t = new Tg({ token, chat }); await t.send("szezso robot: a riasztás beállítva ✓ (csak baj esetén írok)"); keys.telegram = { token, chat }; saveKeys(pin, keys); console.log("Elmentve, titkosítva. Kaptál egy próbaüzenetet a telefonodra."); }
+  catch (e) { console.log("Nem mentettem: " + e.message); process.exit(1); }
 } else if (cmd === "del" && name) { delete keys[slot(name)]; saveKeys(pin, keys); console.log("Törölve."); }
-else if (cmd === "check") { for (const [n, c] of Object.entries(keys)) { if (n === "google") { console.log("google (Drive-engedély)", c.email || ""); continue; } if (n === "github") { console.log("github (állapot-tükör)", c.repo); continue; } try { const r = await new Okx(c, { demo: /:demo$/.test(n), name: n }).checkPerm(); console.log(n, "OK", r.perm); } catch (e) { console.log(n, "HIBA:", e.message); } } }
+else if (cmd === "check") { for (const [n, c] of Object.entries(keys)) { if (n === "google") { console.log("google (Drive-engedély)", c.email || ""); continue; } if (n === "github") { console.log("github (állapot-tükör)", c.repo); continue; } if (n === "telegram") { console.log("telegram (riasztás)", "chat " + c.chat); continue; } try { const r = await new Okx(c, { demo: /:demo$/.test(n), name: n }).checkPerm(); console.log(n, "OK", r.perm); } catch (e) { console.log(n, "HIBA:", e.message); } } }
 else console.log("Tárolt kulcsok:", Object.keys(keys).join(", ") || "(nincs)");

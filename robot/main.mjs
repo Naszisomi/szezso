@@ -51,7 +51,11 @@ const recent = [];
 function log(kind, msg, extra = {}) { const e = { t: Date.now(), kind, msg, ...extra }; recent.push(e); if (recent.length > 300) recent.shift(); fs.appendFileSync(LOG_F, JSON.stringify(e) + "\n"); console.log(new Date(e.t).toLocaleString("hu-HU"), kind, msg); }
 if (PEAK_RESET) log("beállítás", `tőke-alap: csak ${EQ_BASIS.split(":")[1]} (a fedezet) – a csúcsok újraindulnak`);
 // értesítés CSAK ezen az eszközön (Termux:API, ha telepítve van)
-function notify(title, text) { execFile("termux-notification", ["--title", title, "--content", text, "--priority", "high"], () => {}); log("értesítés", title + ": " + text); }
+let tg = null;   // Telegram-riasztás (2026-12-08) – a keys betöltése után jön létre
+const NOTI = {}, MISM = {}; let ERRN = 0;  // ugyanaz a riasztás legfeljebb óránként egyszer
+function notify(title, text, key) { const k = key || title + text; if (NOTI[k] && Date.now() - NOTI[k] < 3600000) return; NOTI[k] = Date.now();
+  execFile("termux-notification", ["--title", title, "--content", text, "--priority", "high"], () => {}); log("értesítés", title + ": " + text);
+  if (tg) tg.send(`${title}\n${text}`).catch(e => log("figyelmeztetés", "Telegram: " + e.message)); }
 
 function ask(q) { return new Promise(res => { const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
   rl._writeToOutput = s => rl.output.write(/\r|\n/.test(s) ? "\n" : s.startsWith(q) ? q : "•"); rl.question(q, a => { rl.close(); res(a.trim()); }); }); }
@@ -118,6 +122,7 @@ if (keys.google) { try { drive = new Drive(loadClient(), keys.google.refresh); l
   catch (e) { log("figyelmeztetés", "Drive: " + e.message); } }
 // GitHub-állapot (2026-12-07): óránként (és szünetnél) a privát tárolóba – Claude óránkénti figyelése ebből olvas. Kulcs nincs benne.
 let gh = null, ghErr = null;
+if (keys.telegram) { try { const { Tg } = await import("./telegram.mjs"); tg = new Tg(keys.telegram); log("indulás", "Telegram-riasztás: be"); } catch (e) { log("figyelmeztetés", "Telegram: " + e.message); } }
 if (keys.github) { try { gh = new GhState(keys.github); log("indulás", `GitHub-állapot: ${keys.github.repo} (óránként)`); } catch (e) { log("figyelmeztetés", "GitHub-állapot: " + e.message); } }
 async function pushGh(force) {
   if (!gh || (!force && Date.now() - gh.last < 3600000)) return;
@@ -253,10 +258,25 @@ async function cycle() {
     const idle = Object.values(want).every(d => !d.orders.length && !d.pos.long && !d.pos.short);
     try { status.why = idle ? whyNot(DATA_DIR) : null; } catch (e) { status.why = null; }
     if (status.why && status.why.t !== lastWhyT) { lastWhyT = status.why.t; log("nincs belépő", status.why.text); }
+    // 2026-12-08 (Zsófi: „a robot maga figyelmeztessen”): riasztások – Telegramon (ha be van állítva) és a naplóban, ugyanaz legfeljebb óránként
+    for (const [sub, x] of Object.entries(status.accounts)) { if (!x || !x.pnl || !(x.eq > 0)) continue;
+      const fl = -Math.min(0, x.pnl.upl || 0) / x.eq;
+      if (fl >= 0.4) notify(fl >= 0.55 ? "szezso – RIASZTÁS: nagy lebegő mínusz" : "szezso – figyelmeztetés: lebegő mínusz", `${sub}: a lebegő mínusz a tőke ${Math.round(fl * 100)} %-a (határ: 65 %) – ár ${price}`, "upl:" + sub + ":" + (fl >= 0.55 ? 2 : 1));
+      for (const c of x.pnl.closed || []) if (c.liq && !S.liqSeen?.[c.id || c.t]) { S.liqSeen = S.liqSeen || {}; S.liqSeen[c.id || c.t] = 1; notify("szezso – LIKVIDÁLÁS", `${sub}: ${c.side} ${c.hype} HYPE likvidálva @ ${c.closePx}`); saveState(); }
+      const dW = Math.abs((x.want?.long || 0) - (x.haveHype?.long || 0)) + Math.abs((x.want?.short || 0) - (x.haveHype?.short || 0));
+      MISM[sub] = dW > 0.1 ? (MISM[sub] || 0) + 1 : 0;
+      if (MISM[sub] >= 3) notify("szezso – eltérés", `${sub}: a kívánt és a valós pozíció 3 ciklus óta eltér (kívánt L ${x.want?.long ?? 0} / S ${x.want?.short ?? 0}, valós L ${x.haveHype?.long ?? 0} / S ${x.haveHype?.short ?? 0})`, "mism:" + sub); }
+    if (S.halt) notify("szezso – VÉSZLEÁLLÍTÁS", "a robot vészleállított állapotban van", "halt");
+    // napi életjel reggel 8-kor (budapesti idő): ha ez elmarad, a robot vagy a gép leállt
+    { const bp = new Date(new Date().toLocaleString("en-US", { timeZone: "Europe/Budapest" })), day = bp.toISOString().slice(0, 10);
+      if (bp.getHours() >= 8 && S.dailyDay !== day) { S.dailyDay = day; saveState();
+        const A = Object.entries(status.accounts).filter(([, x]) => x && x.pnl && x.pnl.first), ch = A.reduce((y, [, x]) => y + x.pnl.first.change, 0);
+        const pos = Object.entries(status.accounts).map(([sub, x]) => x && x.haveHype ? `${sub}: ${x.haveHype.long ? "L " + x.haveHype.long : ""}${x.haveHype.short ? " S " + x.haveHype.short : ""}`.trim() : "").filter(z => z && !/: $/.test(z)).join(", ") || "nincs pozíció";
+        notify("szezso – napi jelentés", `él, ${cfg.mode === "demo" ? "demó" : cfg.mode}, v${RULES.v}, hibák: ${status.errors}; ár ${price}; ${A.length ? `összesen ${ch >= 0 ? "+" : ""}${ch.toFixed(0)} $ az indulás óta; ` : ""}pozíciók: ${pos}`, "daily:" + day); } }
     status.flows = S.flows.slice(-12).map((f, k, A) => ({ ...f, idx: S.flows.length - A.length + k }));
-    status.last = Date.now(); status.paused = S.paused; status.halt = S.halt; status.ms = Date.now() - t0;
+    ERRN = 0; status.last = Date.now(); status.paused = S.paused; status.halt = S.halt; status.ms = Date.now() - t0;
     log("ciklus", `kész ${((Date.now() - t0) / 1000).toFixed(1)} mp alatt, ár ${price}, utolsó gyertya ${new Date(lastBar).toLocaleTimeString("hu-HU")}`);
-  } catch (e) { status.errors++; log("hiba", e.stack || e.message); }
+  } catch (e) { status.errors++; ERRN++; log("hiba", e.stack || e.message); if (ERRN >= 3) notify("szezso – ismétlődő hiba", `${ERRN} ciklus egymás után hibával ért véget: ${String(e.message).slice(0, 200)}`, "errn"); }
   finally { running = false; if (updWant && WATCHED) doUpdate(); else pushDrive(); }
 }
 
