@@ -53,7 +53,7 @@ const OPENS = [["TWO", 18 * 60, true], ["TDO", 0], ["TAO", 20 * 60 + 30], ["TLO"
 //  felület darabolva tudja futtatni (simulateSB = egyben, a régi módon)
 export function simulateSB(bars, cfg) { const g = simulateSBGen(bars, cfg); let r = g.next(); while (!r.done) r = g.next(); return r.value; }
 export function* simulateSBGen(bars, cfg) {
-  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["beArm", "tailOwn", "reCap", "gpCap", "sClamp", "fillCap", "gpBud", "patGap", "pgX", "rtUnload", "crashAbsL", "crashAbsS", "tailL", "tailS", "tailStep", "ultraX", "dynL", "dlL", "dlS", "dlAbs", "dlAbsL", "dlAbsS", "dlStep", "dlF", "etap", "etapLeg", "etapMin", "etapX", "etapH", "zoneSz", "zoneMin", "zoneLv", "anchor", "anchorZ", "plusClose", "plusOpp", "coolH", "letraTp", "letraFlt", "letraMin", "letraFltMin", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace", "sigVbDir", "ts", "lsw", "lswN", "sbL4u", "cupX", "cmeOne", "sz", "szOnly", "szX", "szExt", "szConf", "szSize", "htf", "wyConf", "eqFloor", "noShortZ", "noLongZ", "resv", "trimStr", "xtr", "trimNoRe", "blockT", "boostT", "boostCap", "pnlG", "pnlGF", "maxDca", "dcaW", "dcaStop", "riskPct", "zoneN", "zoneWin", "zoneTol", "patFilt", "patTp", "patStop", "cdl", "vote", "voteBig", "voteX", "voteW", "circ", "circTp", "circUnload", "stink", "stinkMove", "mom", "momMove", "momRev", "momFlip", "momFrac", "swing", "vesz", "reserve", "v5Lev"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
+  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["oneAcct", "beArm", "tailOwn", "reCap", "gpCap", "sClamp", "fillCap", "gpBud", "patGap", "pgX", "rtUnload", "crashAbsL", "crashAbsS", "tailL", "tailS", "tailStep", "ultraX", "dynL", "dlL", "dlS", "dlAbs", "dlAbsL", "dlAbsS", "dlStep", "dlF", "etap", "etapLeg", "etapMin", "etapX", "etapH", "zoneSz", "zoneMin", "zoneLv", "anchor", "anchorZ", "plusClose", "plusOpp", "coolH", "letraTp", "letraFlt", "letraMin", "letraFltMin", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace", "sigVbDir", "ts", "lsw", "lswN", "sbL4u", "cupX", "cmeOne", "sz", "szOnly", "szX", "szExt", "szConf", "szSize", "htf", "wyConf", "eqFloor", "noShortZ", "noLongZ", "resv", "trimStr", "xtr", "trimNoRe", "blockT", "boostT", "boostCap", "pnlG", "pnlGF", "maxDca", "dcaW", "dcaStop", "riskPct", "zoneN", "zoneWin", "zoneTol", "patFilt", "patTp", "patStop", "cdl", "vote", "voteBig", "voteX", "voteW", "circ", "circTp", "circUnload", "stink", "stinkMove", "mom", "momMove", "momRev", "momFlip", "momFrac", "swing", "vesz", "reserve", "v5Lev"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
   // tükrözött piac (globalThis.SZ_ZMIR = C, ár → C/ár): Zsófi abszolút szintjei is tükrözve – a long szintek a short szintek tükörképei és fordítva
   if (globalThis.SZ_ZMIR && (V.dlAbs || V.crashAbsL || V.crashAbsS || V.tailL || V.tailS)) { const C = globalThis.SZ_ZMIR, m = x => x ? C / x : x;
     const aL = V.dlAbsL || [56.6, 38.8, 28.8], aS = V.dlAbsS || [90, 110, 150]; V.dlAbsL = aS.map(m); V.dlAbsS = aL.map(m);
@@ -134,8 +134,12 @@ export function* simulateSBGen(bars, cfg) {
     t.legs.forEach((l, k) => { if (k >= (t.filled || 0) && t.dir * (l.p - cp) > 0) { q += l.units * t.unit; c += l.units * t.unit * l.p; } });
     return q > 0 ? -t.dir * (cp - c / q) * q : 0; };
   // a méret felső határa: a számla összes köre + az új kör együtt is túlélje az összeomlást (a tőke 90 %-áig)
+  // V.oneAcct (Zsófi, 2026-12-08 – „a valóságban egy számlán, virtuálisan az eredeti koncepció szerint”): a virtuális számlák köreit EGY
+  //  cross számla fedezi – a krach-keret a teljes tőkére és MINDEN azonos irányú körre szól, a likvidáció is a közös tőkén számolódik
+  const SUBS1 = () => [...new Set(trades.filter(t => t.sub && !t.ext).map(t => t.sub).concat(cfg.sbAccs || []))];
   const crashCapUnit = (sub, dir, legs, ref, eq) => { if (!(V.crashCap ?? cfg.crashCap)) return Infinity;
-    const other = trades.filter(t => !t.ext && !t.hg && t.sub === sub && t.dir === dir && (t.state === "aktív" || t.state === "vár")).reduce((x, t) => x + Math.max(0, crashLoss(t, ref)), 0);
+    if (V.oneAcct) eq = SUBS1().reduce((x, a) => x + sizeEq(a, tNow), 0) || eq;
+    const other = trades.filter(t => !t.ext && !t.hg && (V.oneAcct || t.sub === sub) && t.dir === dir && (t.state === "aktív" || t.state === "vár")).reduce((x, t) => x + Math.max(0, crashLoss(t, ref)), 0);
     const one = crashLoss({ dir, legs, unit: 1, filled: 0, open: 0 }, ref); return one > 0 ? Math.max(0, ((V.crashEq ?? cfg.crashEq ?? 0.9) * eq - other) / one) : Infinity; };
   // v4.2: számlánkénti cross likvidáció (Fő, Al1–Al4, SB): ha a számla saját tőkéje a gyertya legrosszabb árán a fenntartási
   // margin (a pozíció értékének 1 %-a) alá esik, a számla összes köre ott zárul. Óvatos: a gyertyán belül előbb a rossz irány jön.
@@ -606,6 +610,13 @@ export function* simulateSBGen(bars, cfg) {
       (liqs = liqs || []).push({ t: b.t, sub: a, eq: eqAt(a, P) });
       return true;
     }
+    if (V.oneAcct) { const ts1 = trades.filter(t => !t.ext && t.sub && t.state === "aktív" && t.open > 0), w1 = t => t.dir > 0 ? b.l : b.h; if (!ts1.length) return false;
+      const S1 = SUBS1(), e0 = S1.reduce((x, s) => x + base(s, b.t) + (realSub[s] || 0), 0), e1 = e0 + ts1.reduce((x, t) => x + t.dir * (w1(t) - t.avg) * t.open, 0);
+      const r1 = e0 > 0 ? e1 / e0 : 1; if (!minEq["együtt"] || r1 < minEq["együtt"].r) minEq["együtt"] = { r: r1, t: b.t, eq: e1, eq0: e0 };
+      if (e1 > ts1.reduce((x, t) => x + (V.mm ?? 0.01) * t.open * w1(t), 0)) return false;
+      for (const t of ts1) { closePart(t, t.open, w1(t), b, "LIKVIDÁLVA (a közös cross számla tőkéje elfogyott)", TAKER_); wlog(t, "közös számla likvidálva"); }
+      for (const t of trades) if (!t.ext && t.sub && t.state === "vár") { t.state = "lejárt"; t.closeT = b.t; }
+      (liqs = liqs || []).push({ t: b.t, sub: "együtt", eq: e1 }); return true; }
     const ts = trades.filter(t => !t.ext && t.sub === a && t.state === "aktív" && t.open > 0), w = t => t.dir > 0 ? b.l : b.h;
     if (!ts.length) return false;   // 2026-12-06 javítás: nyitott pozíció nélkül nincs mit likvidálni (a kiürült számla minden gyertyán újra „likvidált”)
     const eq0 = base(a, b.t) + (realSub[a] || 0), eq = eq0 + ts.reduce((x, t) => x + t.dir * (w(t) - t.avg) * t.open, 0);
