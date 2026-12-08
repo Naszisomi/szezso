@@ -124,7 +124,8 @@ export function renderPaper(el, plans, key, rerender) {
   // a rács és a silver bullet külön: így a rácsos kereskedés statisztikája tiszta marad
   if (V4) {
     // átpakolási figyelmeztetés: ha egy számla a teljes kitöltést (10×) vagy az összeomlás-próbát (long −50 %, short +30 %) nem bírja
-    const ss = (sim.sb && sim.sb.subStat) || {}, need = Object.entries(ss).filter(([, x]) => x.need >= 100);
+    // v4.81 (egy cross számla): a számlák nem külön fedezetek – átpakolás nem kell; a közös tőkét a 60 %-os közös krach-keret méretezi
+    const ss = (sim.sb && sim.sb.subStat) || {}, need = sim.sb && sim.sb.oneAcct ? [] : Object.entries(ss).filter(([, x]) => x.need >= 100);
     for (const [a, x] of need) {
       const amt = Math.ceil(x.need / 100) * 100;
       // csak olyan forrás jöhet szóba, amelyik az átadás után is bírja a saját köreit (összeomlás-próba és 10× margin)
