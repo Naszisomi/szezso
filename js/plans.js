@@ -358,7 +358,7 @@ export class PlanManager {
     // belépési szűrő (volumendivergencia 5m/15m + RSI/KDJ): a rácsra és a silver bulletre is
     const b5 = d.bars5 ? d.bars5.filter(b => b.t >= (days[0] ? days[0].T - 86400000 : 0)) : null;
     const filter = makeFilter(b5, b5 ? to15(b5) : d.bars15);
-    const bal = (src && src.bal) || this.balances(), tick = this.insts[key].tick, V = (src && src.v) || this.variant || {}, X = V.stake || 1;
+    const bal = (src && src.bal) || this.balances(), tick = this.insts[key].tick, V = (src && src.v) || this.variant || (RULES.v >= 4.76 ? REAL_V : {}), X = V.stake || 1;   /* 2026-12-08 javítás: az Élő nézet K1-e eddig üres változattal ({}) számolt, nem a REAL_V-vel – így a papír nem azt számolta, amit a robot */
     const trend = V.trend || V.extTrend ? trendFn(d.daily, V.trend || V.extTrend) : null;
     const gridCfg = { v: V, noSwing: RULES.v >= 3.2, bePlus: RULES.v >= 3.3 ? 0.1 : null, trend, filter, tick, bal, remMode: getPref("paper.remMode", "a"), swan: SWAN, six: hype ? 6 : null, sized: hype, minTp2: (avg, p) => hype ? 2 : Math.max(2 * ((p && p.atr) || avg * 0.004), avg * 0.004) };
     // v3.0 SB: az indikátor Wyckoffja (1h, óránként, csak lezárt gyertyákból) és a rajzolt nyilak iránya
@@ -488,7 +488,7 @@ export class PlanManager {
   // A / B párhuzamos papír (Zsófi, 2026-12-03): B = a v4.64 új jelei (visszapattanás-minőség, relatív erő) teljes mérettel
   simB(key) { const d = this.data.get(key); if (!d || !d.bars15.length) return null; const lt = d.bars15[d.bars15.length - 1].t;
     if (this.simBc && this.simBc.key === key && this.simBc.lt === lt && this.simBc.n === this.sims.size) return this.simBc.sim;
-    const sim = this.runSim(key, { d, st: this.store(key), v: { ...(this.variant || {}), ...(RULES.v >= 4.69 ? ALT_V : { sigX: RULES.v >= 4.67 ? 0.5 : 1 }) }, startT: RULES.v >= 4.66 ? +getPref("paper.liveStart", 1795647600000) : 0 }); this.simBc = { key, lt, sim, n: this.sims.size }; return sim; }
+    const sim = this.runSim(key, { d, st: this.store(key), v: RULES.v >= 4.76 ? REAL_V_475 : { ...(this.variant || {}), ...(RULES.v >= 4.69 ? ALT_V : { sigX: RULES.v >= 4.67 ? 0.5 : 1 }) }, startT: RULES.v >= 4.66 ? +getPref("paper.liveStart", 1795647600000) : 0 }); this.simBc = { key, lt, sim, n: this.sims.size }; return sim; }
   // v4.68: egy nézet egyszerre csak egyszer számol (a darabolt futás alatt jövő újrarajzolások ugyanarra várnak)
   prepOssz(key, kind = "ossz") { this.osszPend = this.osszPend || {}; if (this.osszPend[kind]) return this.osszPend[kind];
     const pr = this._prepOssz(key, kind).finally(() => { delete this.osszPend[kind]; }); this.osszPend[kind] = pr; return pr; }
