@@ -228,6 +228,17 @@ async function cycle() {
       if (S.halt) acts = acts.filter(a => a.type.startsWith("cancel")).concat(act.orders.filter(x => (x.clOrdId || "").startsWith("sz")).map(x => ({ type: "cancel", clOrdId: x.clOrdId, why: "vészleállító" })));
       if (stale) { acts = acts.filter(a => a.type.startsWith("cancel")); log("figyelmeztetés", `${sub}: elavult adat – új megbízás nem megy ki`); }
       else if (behind) { const n0 = acts.length; acts = acts.filter(a => a.type.startsWith("cancel")); if (acts.length < n0) log("figyelmeztetés", `${sub}: a stratégia egy gyertyával lemaradt (${new Date(lastBar).toLocaleTimeString("hu-HU")}) – új megbízás csak a következő ciklusban`); }
+      // 2026-12-08 (Zsófi: „miért nem teljesült a limit?” – „tégy így”): ha a robot piaci áron zár/csökkent (pozíció-igazítás), mert a stratégia
+      //  szerint a TP / stop már teljesült, a naplóba kerül a valós és a demó-szerződés legalacsonyabb/legmagasabb ára az elmúlt 30 percben,
+      //  és a még nyitott limitek ára – így kimutatható, hogy a limit miért nem teljesült (pl. a demó-könyvben nem kereskedtek ott)
+      const redM = acts.filter(a => a.type === "market" && a.reduceOnly);
+      if (redM.length) { try {
+        const lim = act.orders.filter(x => (x.clOrdId || "").startsWith("sz") && redM.some(m => m.posSide === x.posSide)).map(x => `${x.side || ""} ${x.px}`).join(", ") || "nincs";
+        const since = Date.now() - 30 * 60000, rng = rows => { const r = rows.filter(z => +z[0] >= since); return r.length ? `${Math.min(...r.map(z => +z[3]))} – ${Math.max(...r.map(z => +z[2]))}` : "?"; };
+        const real = await (await fetch(`${REST}/api/v5/market/candles?instId=${encodeURIComponent(cfg.instId)}&bar=1m&limit=40`)).json();
+        const dm = demo && TRADE_ID !== cfg.instId ? await o.req("GET", `/api/v5/market/candles?instId=${encodeURIComponent(TRADE_ID)}&bar=1m&limit=40`) : null;
+        log("teljesülés-ellenőrzés", `${sub}: piaci igazítás (${redM.map(m => `${m.posSide} ${m.sz}`).join(", ")}); a nyitott limitek: ${lim}; az elmúlt 30 perc ára – valós szerződés: ${rng(real.data || [])}${dm ? `, demó-szerződés: ${rng(Array.isArray(dm) ? dm : dm.data || [])}` : ""}`); }
+        catch (e) { log("figyelmeztetés", "teljesülés-ellenőrzés: " + e.message); } }
       const res = await execute(o, TRADE_ID, acts, inst);
       for (const r of res) log(r.ok ? "megbízás" : "elutasítva", `${sub}: ${r.type} ${r.side || ""} ${r.posSide || ""} ${r.px || ""} × ${r.sz || ""} – ${r.why}${r.ok ? "" : " – " + r.err}`);
       const bad = res.filter(r => !r.ok).length; rejects = bad ? rejects + bad : 0;
