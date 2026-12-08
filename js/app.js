@@ -12,7 +12,8 @@ import { runEngine, LAYERS } from "./engine/index.js";
 import { PlanManager } from "./plans.js";
 import { renderData, biasText } from "./dataview.js";
 import { renderPaper } from "./paperview.js";
-import { renderRobot } from "./robotview.js";
+import { renderRobot, setFallback } from "./robotview.js";
+import { cloudState, refreshRobot } from "./cloud.js";
 import { DrawController, drawItems, drawState, buildDrawBar } from "./drawings.js";
 
 // Rétegek ki-be kapcsolása (a részletes beállítások az 5. lépésben jönnek)
@@ -546,7 +547,7 @@ function renderInfoTab(key) {
   const v = views.get(current);
   if (!v) return;
   const top = v.el.scrollTop;
-  if (tab.robot) { if (!v.el.dataset.robot) { v.el.dataset.robot = 1; renderRobot(v.el); } return; }
+  if (tab.robot) { if (!v.el.dataset.robot) { v.el.dataset.robot = 1; setFallback(() => { const c = cloudState(); if (c.signedIn) refreshRobot(); return c.robot; }); renderRobot(v.el); } return; }
   if (tab.paper) renderPaper(v.el, plans, key, () => renderInfoTab(key));
   else renderData(v.el, key, INSTRUMENTS[key], plans);
   v.el.scrollTop = top;

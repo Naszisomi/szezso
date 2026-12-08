@@ -6,14 +6,17 @@ import { FIRST0, OPTC } from "./optc.js";
 const RK = "szezso.secret.robots";
 const robots = () => { try { const r = JSON.parse(localStorage.getItem(RK)); if (Array.isArray(r) && r.length) return r; } catch {} return [{ name: "Saját", url: "http://127.0.0.1:8787", token: "" }]; };
 const saveRobots = r => { try { localStorage.setItem(RK, JSON.stringify(r)); } catch {} };
-let cur = 0, timer = null, last = null, err = null, rtab = "poz", racc = null;
+let cur = 0, timer = null, last = null, err = null, rtab = "poz", racc = null, ro = false, fb = null;
+// 2026-12-08 (Zsófi: az appomban a Robot fül „nem érhető el”): ha a választott robot nem elérhető, és az app megadott tartalékot
+//  (a Drive-ra feltöltött állapot), azt mutatja – csak olvasva, gombok nélkül. A robot saját oldala ezt nem használja.
+export const setFallback = f => { fb = f; };
 const R = () => robots()[cur] || robots()[0];
 const fmt = x => x == null ? "–" : Number(x).toLocaleString("hu-HU", { maximumFractionDigits: 2 });
 const tm = t => t ? new Date(t).toLocaleString("hu-HU", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "–";
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const hdr = () => ({ "X-Szezso-Token": R().token || "" });
-async function poll(el) { const rb = R(); try { const r = await fetch(rb.url.replace(/\/$/, "") + "/status", { cache: "no-store", headers: hdr() }); const j = await r.json(); if (r.status === 401) { last = null; err = "Hibás vagy hiányzó hozzáférési kód (a robot indításkor kiírja, és a robot/data/config.json-ban is megvan)."; } else { last = j; err = null; } }
-  catch (e) { last = null; err = `A(z) „${rb.name}” robot nem érhető el (${rb.url}). Fut? Távoli gépnél: be van kapcsolva a Tailscale mindkét eszközön, és fut a „tailscale serve”?`; } draw(el); }
+async function poll(el) { const rb = R(); try { const r = await fetch(rb.url.replace(/\/$/, "") + "/status", { cache: "no-store", headers: hdr() }); const j = await r.json(); if (r.status === 401) { last = null; err = "Hibás vagy hiányzó hozzáférési kód (a robot indításkor kiírja, és a robot/data/config.json-ban is megvan)."; } else { last = j; err = null; ro = false; } }
+  catch (e) { const d = fb && fb(); if (d && d.data && d.data.accounts) { last = d.data; ro = true; err = null; draw(el); return; } last = null; err = `A(z) „${rb.name}” robot nem érhető el (${rb.url}). Fut? Távoli gépnél: be van kapcsolva a Tailscale mindkét eszközön, és fut a „tailscale serve”?`; } draw(el); }
 async function post(el, p, body) { try { const r = await fetch(R().url.replace(/\/$/, "") + p, { method: "POST", headers: hdr(), body: JSON.stringify(body || {}) }); const j = await r.json(); alert(j.msg); } catch (e) { alert("Nem sikerült: " + e.message); } poll(el); }
 // 2026-12-08 (Zsófi: „Somáét úgy mutatni, ahogy az enyémet a papíron, plusz az OKX-kapcsolat adatai” – „ebben a másikban is”): részletes nézet –
 //  ugyanaz az appban (Robot fül) és a robot saját oldalán (Soma, barát): kártyák, teljes eredmény, fülek (körök, megbízások, kereskedések,
@@ -76,7 +79,8 @@ function draw(el) {
       + (u.auto && u.watched ? " – a robot a következő ciklus után magától telepíti." : ` <button data-r="update">Frissítés (PIN)</button>${u.watched ? "" : " <span class=\"muted\">(a figyelő nélkül csak kézi újraindítással)</span>"}`)
       + `<br><span class="muted" style="font-size:12px">${u.commits.map(esc).join("<br>")}</span></div>`);
     if (u && u.skipped) o.push(`<p style="color:#b71c1c">A legújabb verzió nem indult el, a robot visszaállt az előzőre, és azt futtatja – javítás kell.</p>`);
-    o.push(`<p><button data-r="stop" style="background:#b71c1c;color:#fff">Vészleállító</button> <button data-r="pause">Szünet</button> <button data-r="resume">Folytatás (PIN)</button> <button data-r="closeall">Mindent lezár (PIN)</button></p>`);
+    if (ro) o.push(`<p style="background:#f7f5fd;border:1px solid #d8d2ee;border-radius:6px;padding:5px 8px">☁️ <b>Soma gépe – a Drive-on lévő állapot</b> (csak olvasható; a robot minden ciklus után, kb. 5 percenként frissíti). A gombok itt nem működnek – azokhoz a robot közvetlen elérése kell.</p>`);
+    if (!ro) o.push(`<p><button data-r="stop" style="background:#b71c1c;color:#fff">Vészleállító</button> <button data-r="pause">Szünet</button> <button data-r="resume">Folytatás (PIN)</button> <button data-r="closeall">Mindent lezár (PIN)</button></p>`);
     o.push(`<div style="overflow-x:auto"><table><tr><th>Számla</th><th>Tőke</th><th>Csúcs</th><th>Kívánt long / short (HYPE)</th><th>Valós long / short (HYPE)</th><th>Megbízás / stop</th><th>Biztonságosan kivehető</th></tr>`);
     for (const [a, x] of Object.entries(s.accounts || {})) o.push(`<tr><td>${esc(a)}</td><td>${fmt(x.eq)}</td><td>${fmt(x.peak)}${x.eq && x.peak ? ` (${Math.round(x.eq / x.peak * 100)} %)` : ""}</td><td>${fmt(x.want?.long)} / ${fmt(x.want?.short)}</td><td>${x.haveHype ? `${fmt(x.haveHype.long)} / ${fmt(x.haveHype.short)}` : `${fmt(x.have?.long)} / ${fmt(x.have?.short)} kt`}</td><td>${x.orders ?? "–"} / ${x.algos ?? "–"}${x.note ? " · " + esc(x.note) : ""}</td><td>${x.safeWd != null ? fmt(x.safeWd) + " $" : "–"}</td></tr>`);
     o.push(`</table></div>`);
@@ -88,7 +92,7 @@ function draw(el) {
     { const F = s.flows || [];
       o.push(`<h3>Befizetés, kivét</h3><p class="muted" style="margin:.2em 0">A robot az OKX-számlakivonatból 5 percen belül magától felismeri, és innentől az új tőkével méretez (a nyitott körök változatlanok). „Biztonságosan kivehető”: ennyi vehető ki úgy, hogy a mostani pozíciók ${(s.rules || 0) >= 4.76 ? "a stratégia stresszárán (long −75 %, de legalább −50 % és legfeljebb a 25-ös szintig; short 60 alatt +150 %, fölötte 150, de legalább +100 %) a tőke 60 %-án belül maradjanak" : "egy összeomlást (−50 % / +30 %) a tőke 90 %-án belül átvészeljenek"}. Kivenni a lezárt nyereségből érdemes, amikor kevés a nyitott kör.</p>`
         + (F.length ? `<div style="overflow-x:auto"><table><tr><th>Mikor</th><th>Számla</th><th>Mozgás</th><th>Forrás</th><th></th></tr>${F.slice().reverse().map(f => `<tr><td>${tm(f.t)}</td><td>${esc(f.to === "Külső" ? f.from : f.to)}</td><td>${f.to === "Külső" ? "kivét −" : "befizetés +"}${fmt(f.amt)} $</td><td>${esc(f.src || "")}</td><td><button data-fdel="${f.idx}">törlés (PIN)</button></td></tr>`).join("")}</table></div>` : `<p class="muted">Még nincs rögzített pénzmozgás.</p>`)
-        + `<p><button data-r="flow">Kézi rögzítés (PIN)</button> <span class="muted">csak ha 10 percen belül nem jelent meg magától</span></p>`); }
+        + (ro ? "" : `<p><button data-r="flow">Kézi rögzítés (PIN)</button> <span class="muted">csak ha 10 percen belül nem jelent meg magától</span></p>`)); }
     if (s.mode === "dry") for (const a of s.actions || []) o.push(`<p class="muted"><b>${esc(a.sub)}</b> – kitenné: ${a.plan.length ? a.plan.map(esc).join("<br>") : "semmit"}</p>`);
     o.push(`<h3>Napló</h3><div style="font:12px monospace;max-height:50vh;overflow:auto">${(s.log || []).slice().reverse().map(e => `<div style="color:${/hiba|elutasítva|vész/.test(e.kind) ? "#b71c1c" : /figyelm|szünet/.test(e.kind) ? "#e65100" : "#333"}">${tm(e.t)} · ${esc(e.kind)} · ${esc(e.msg)}</div>`).join("")}</div>`);
   }
