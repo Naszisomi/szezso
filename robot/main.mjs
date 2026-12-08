@@ -307,6 +307,7 @@ async function cycle() {
         const A = Object.entries(status.accounts).filter(([, x]) => x && x.pnl && x.pnl.first), ch = A.reduce((y, [, x]) => y + x.pnl.first.change, 0);
         const pos = Object.entries(status.accounts).map(([sub, x]) => x && x.haveHype ? `${sub}: ${x.haveHype.long ? "L " + x.haveHype.long : ""}${x.haveHype.short ? " S " + x.haveHype.short : ""}`.trim() : "").filter(z => z && !/: $/.test(z)).join(", ") || "nincs pozíció";
         notify("szezso – napi jelentés", `él, ${cfg.mode === "demo" ? "demó" : cfg.mode}, v${RULES.v}, hibák: ${status.errors}; ár ${price}; ${A.length ? `összesen ${ch >= 0 ? "+" : ""}${ch.toFixed(0)} $ az indulás óta; ` : ""}pozíciók: ${pos}`, "daily:" + day); } }
+    if (ONE) { status.oneBal = S.oneBal || null; status.oneSince = S.oneSince || null; }
     status.flows = S.flows.slice(-12).map((f, k, A) => ({ ...f, idx: S.flows.length - A.length + k }));
     ERRN = 0; status.last = Date.now(); status.paused = S.paused; status.halt = S.halt; status.ms = Date.now() - t0;
     log("ciklus", `kész ${((Date.now() - t0) / 1000).toFixed(1)} mp alatt, ár ${price}, utolsó gyertya ${new Date(lastBar).toLocaleTimeString("hu-HU")}`);
