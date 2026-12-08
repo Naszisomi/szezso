@@ -23,7 +23,7 @@ import { whyNot } from "./why.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ICONS = path.join(HERE, "..", "icons");
 // a robot saját Robot-oldalának fájljai (kód nélkül is elérhetők, csak ezek a rögzített fájlok): oldal, Robot fül, telepíthetőség
-const PUBLIC = { "/": [path.join(HERE, "panel.html"), "text/html; charset=utf-8"], "/robotview.js": [path.join(HERE, "..", "js", "robotview.js"), "text/javascript; charset=utf-8"],
+const PUBLIC = { "/": [path.join(HERE, "panel.html"), "text/html; charset=utf-8"], "/robotview.js": [path.join(HERE, "..", "js", "robotview.js"), "text/javascript; charset=utf-8"], "/optc.js": [path.join(HERE, "..", "js", "optc.js"), "text/javascript; charset=utf-8"],
   "/manifest.webmanifest": [path.join(HERE, "panel.webmanifest"), "application/manifest+json"], "/sw.js": [path.join(HERE, "panel-sw.js"), "text/javascript; charset=utf-8"],
   "/icon-192.png": [path.join(ICONS, "icon-192.png"), "image/png"], "/icon-512.png": [path.join(ICONS, "icon-512.png"), "image/png"] };
 const CFG_F = path.join(DATA_DIR, "config.json"), STATE_F = path.join(DATA_DIR, "state.json"), LOG_F = path.join(DATA_DIR, "log.jsonl");
@@ -114,7 +114,7 @@ log("indulás", `szezso robot, mód: ${cfg.mode}, OKX: ${REST}, szabályok v${RU
 
 const eng = await makeEngine({ instId: cfg.instId, start: cfg.start, bal: ONE && S.oneBal ? S.oneBal : cfg.accounts });
 if (ONE) log("indulás", `EGY CROSS SZÁMLA: ${ONE} – virtuális számlák: ${VIRT.map(v => `${v} ${Math.round((S.oneBal || cfg.accounts)[v])} $`).join(", ")}`);
-const status = { mode: cfg.mode, rules: RULES.v, started: Date.now(), last: null, lastBar: null, price: null, accounts: {}, actions: [], paused: S.paused, halt: S.halt, errors: 0 };
+const status = { mode: cfg.mode, rules: RULES.v, instId: TRADE_ID, started: Date.now(), last: null, lastBar: null, price: null, accounts: {}, actions: [], paused: S.paused, halt: S.halt, errors: 0 };
 
 // ── védőkorlátok (Zsófi döntései) ──
 // figyelmeztetés a csúcs 70 %-ánál, utána minden további 1 %-nál; szünet 50 %-nál (új kör csak gyors esés long, V-visszapattanás
@@ -223,7 +223,12 @@ async function cycle() {
   try {
     if (fs.existsSync(path.join(DATA_DIR, "STOP"))) { if (!S.halt) { S.halt = true; saveState(); log("vészleállító", "STOP fájl – minden függő megbízás törlése, új nem nyílik"); } }
     eng.setFlows(engFlows());
-    const { sim, lastBar, price } = await eng.run(); status.lastBar = lastBar; status.price = price;
+    const { sim, lastBar, price } = await eng.run(); 
+    // 2026-12-08 (Zsófi: „Somáét úgy mutatni, ahogy az enyémet a papíron”): a stratégia nyitott körei a Robot oldalhoz (körönként, virtuális számlával)
+    try { status.trades = ((sim.sb && sim.sb.trades) || []).filter(t => t.state === "aktív" && t.sub && (t.open > 0 || (t.legs && t.filled < t.legs.length))).map(t => { const L = t.legs && t.legs[t.filled || 0];
+        return { id: t.id, sub: t.sub, w: t.window || "kör", dir: t.dir, open: +(t.open || 0).toFixed(2), avg: t.avg ? +t.avg.toFixed(4) : null, tp: t.tp && t.tp.p ? +t.tp.p.toFixed(4) : null, tpWhy: t.tp && t.tp.why ? String(t.tp.why).slice(0, 80) : "",
+          next: L && L.p > 0 ? { p: +L.p.toFixed(4), q: +((L.units || 1) * (t.unit || 0)).toFixed(2), why: String(L.why || "").slice(0, 60) } : null, t0: t.fills && t.fills[0] ? t.fills[0].t : null }; }); } catch { status.trades = null; }
+status.lastBar = lastBar; status.price = price;
     const stale = Date.now() - (lastBar + 300000) > cfg.staleMs + 300000;   // lastBar = az utolsó LEZÁRT 5m gyertya (2026-12-05): egy gyertyányi csúszás belefér
     // 2026-12-07 (Zsófi: „Somáé érdekes lett” – 21:05:13 nyitott, 21:05:31 zárt egy shortot): ha már lezárult egy újabb gyertya, mint amiből a
     //  stratégia számolt (pl. induláskor a 20:55-ös a 21:00-ás helyett), a robot ebben a ciklusban nem ad új megbízást – a lemaradó adatból
@@ -285,7 +290,10 @@ async function cycle() {
             pnl.first = { t: f0.t, eq0: f0.eq, flows: fl, change: eq - f0.eq - fl, realized: eq - f0.eq - fl - pnl.upl, periods: arch.length + 1, periodT: S.pnl0[PNL_KEY][sub] ? S.pnl0[PNL_KEY][sub].t : null }; } }
       } catch (e) { log("figyelmeztetés", `${sub}: eredmény-összesítő – ${e.message}`); }
       status.accounts[sub] = { eq, peak: S.peak[sub], want: d.pos, have: act.pos, haveHype: { long: act.pos.long * inst.ctVal, short: act.pos.short * inst.ctVal }, ctVal: inst.ctVal,
-        orders: act.orders.length, algos: act.algos.length, acts: res.length, safeWd: sw && sw.safe, crashLoss: sw && sw.crashLoss, pnl };
+        orders: act.orders.length, algos: act.algos.length, acts: res.length, safeWd: sw && sw.safe, crashLoss: sw && sw.crashLoss, pnl, imr: (act.raw.pos || []).reduce((x, q) => x + (+q.imr || +q.margin || 0), 0) };
+      // óránkénti tőke-előzmény (Egyenlegtörténet): az utolsó 60 nap
+      { S.eqHist = S.eqHist || {}; const H = S.eqHist[sub] = S.eqHist[sub] || [], hr = Date.now() - Date.now() % 3600000; if (!H.length || H[H.length - 1].t < hr) { H.push({ t: hr, eq: +eq.toFixed(2), upl: +((pnl && pnl.upl) || 0).toFixed(2) }); if (H.length > 1440) H.splice(0, H.length - 1440); saveState(); }
+        status.accounts[sub].eqHist = H.slice(-720); }
     }
     // „miért nincs belépő” (csak kijelzés): ha egyik számla sem kér pozíciót és megbízást, a legközelebbi jelek és a hiányzó feltételek;
     //  a naplóba 15 percenként egyszer (új 15m gyertyánál), a Robot fülön minden ciklusban frissül

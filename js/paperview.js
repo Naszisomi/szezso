@@ -10,6 +10,7 @@ import { mexcFutures, mexcSpot, binanceFutures, kucoinSpot, bitgetSpot, hyperliq
 import { okxDerivs } from "./okx.js";
 import { ofContext, ofHint } from "./ofhint.js";
 import { veszHtml } from "./vesz.js";
+import { FIRST0 as FIRST0_, OPTC as OPTC_ } from "./optc.js";
 import { VENUES, venue } from "./plans.js";
 
 const fmtT = new Intl.DateTimeFormat("hu-HU", { timeZone: "Europe/Budapest", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
@@ -529,14 +530,7 @@ function robotPnl() {
   let h = `<div style="clear:both;border:1px solid #bfe3d6;background:#f3fbf8;border-radius:8px;padding:6px 10px;margin:4px 0 8px">📊 <b>Robot – eredmény</b> <span class="muted">(${d.mode === "demo" ? "DEMÓ, játékpénz" : d.mode === "live" ? "ÉLES" : "száraz futás"} · az OKX adataiból · ${tm(d.t)})</span>`;
   // 2026-12-07 (Zsófi: „kiírnád ezt a papíron követhetőre?”): a TELJES eredmény a robot indulása óta, egy helyen – ez szabályváltáskor sem ugrik
   // A robot első mérési szakaszának kezdete (12.05. 18:09) – amíg a robot nem küldi a pnl.first-öt, ebből számolunk (a robot saját státuszából)
-  const FIRST0 = { "Fő": { t: 1796490557959, eq0: 50984.624316755224 }, "Al1": { t: 1796490558610, eq0: 50984.70901207622 } };
-  // Optimalizációs költség (új rendszer bevezetése) – Zsófi döntése (2026-12-08): a v4.75 → v4.76 → v4.77 átállás piaci igazításai,
-  //  tételesen, a robot óránkénti állapotaiból (szezso-allapot) számolva; csak rögzített tétel kerülhet ide, becslés nem
-  const OPTC = [
-    { t: 1796670300000, acc: "Al1", amt: -368.44, text: "London long: 148 HYPE piaci áron leadva a v4.76 átméretezésekor (12.07. 20:05)" },
-    { t: 1796672940000, acc: "Fő", amt: -15.24, text: "v4.76 short a Fő-n, a v4.77 átálláskor piaci áron zárva (12.07. 20:05–20:49)" },
-    { t: 1796673840000, acc: "Al1", amt: -11.76, text: "a short az Al1-re áthelyezve, 21:04 előtt zárva (12.07. 20:49–21:04)" },
-    { t: 1796673931000, acc: "Al1", amt: -4.56, text: "short a frissítés utáni első ciklusban nyitva, 18 mp múlva zárva (12.07. 21:05)" } ];
+  const FIRST0 = FIRST0_, OPTC = OPTC_;
   const ONEA = d.oneAccount || null, F0 = a => ONEA && a === ONEA ? { t: Math.min(...Object.values(FIRST0).map(f => f.t)), eq0: Object.values(FIRST0).reduce((x, f) => x + f.eq0, 0) } : FIRST0[a];
   { const F = accs.map(([a, x]) => [a, x.pnl.first || (F0(a) && { ...F0(a), flows: 0, change: x.pnl.eq - F0(a).eq0, realized: x.pnl.eq - F0(a).eq0 - x.pnl.upl, periods: 2, periodT: x.pnl.since }), x.pnl]).filter(([, f]) => f);
     if (F.length) { const T = F.reduce((o, [, f, p]) => ({ eq0: o.eq0 + f.eq0, eq: o.eq + p.eq, ch: o.ch + f.change, re: o.re + f.realized, up: o.up + p.upl }), { eq0: 0, eq: 0, ch: 0, re: 0, up: 0 });

@@ -2,10 +2,11 @@
 // Gombok: vészleállító és szünet azonnal; folytatás és „mindent lezár” csak PIN-nel (a lezárás dupla megerősítéssel).
 // több robot (2026-12-04): „Saját” (ezen az eszközön) és távoliak – pl. Soma gépe Tailscale-en át (https://…ts.net, „tailscale serve”).
 //  A lista és a hozzáférési kódok a „szezso.secret.robots” kulcson: a mentésből és a felhőből kimarad.
+import { FIRST0, OPTC } from "./optc.js";
 const RK = "szezso.secret.robots";
 const robots = () => { try { const r = JSON.parse(localStorage.getItem(RK)); if (Array.isArray(r) && r.length) return r; } catch {} return [{ name: "Saját", url: "http://127.0.0.1:8787", token: "" }]; };
 const saveRobots = r => { try { localStorage.setItem(RK, JSON.stringify(r)); } catch {} };
-let cur = 0, timer = null, last = null, err = null;
+let cur = 0, timer = null, last = null, err = null, rtab = "poz", racc = null;
 const R = () => robots()[cur] || robots()[0];
 const fmt = x => x == null ? "–" : Number(x).toLocaleString("hu-HU", { maximumFractionDigits: 2 });
 const tm = t => t ? new Date(t).toLocaleString("hu-HU", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "–";
@@ -14,6 +15,51 @@ const hdr = () => ({ "X-Szezso-Token": R().token || "" });
 async function poll(el) { const rb = R(); try { const r = await fetch(rb.url.replace(/\/$/, "") + "/status", { cache: "no-store", headers: hdr() }); const j = await r.json(); if (r.status === 401) { last = null; err = "Hibás vagy hiányzó hozzáférési kód (a robot indításkor kiírja, és a robot/data/config.json-ban is megvan)."; } else { last = j; err = null; } }
   catch (e) { last = null; err = `A(z) „${rb.name}” robot nem érhető el (${rb.url}). Fut? Távoli gépnél: be van kapcsolva a Tailscale mindkét eszközön, és fut a „tailscale serve”?`; } draw(el); }
 async function post(el, p, body) { try { const r = await fetch(R().url.replace(/\/$/, "") + p, { method: "POST", headers: hdr(), body: JSON.stringify(body || {}) }); const j = await r.json(); alert(j.msg); } catch (e) { alert("Nem sikerült: " + e.message); } poll(el); }
+// 2026-12-08 (Zsófi: „Somáét úgy mutatni, ahogy az enyémet a papíron, plusz az OKX-kapcsolat adatai” – „ebben a másikban is”): részletes nézet –
+//  ugyanaz az appban (Robot fül) és a robot saját oldalán (Soma, barát): kártyák, teljes eredmény, fülek (körök, megbízások, kereskedések,
+//  egyenlegtörténet, OKX-kapcsolat). Minden szám a robot állapotából (OKX-adatok + a stratégia körei).
+const usd = v => v == null || !isFinite(v) ? "–" : `<b style="color:${v > 0.005 ? "#089981" : v < -0.005 ? "#F23645" : "#555"}">${v > 0.005 ? "+" : ""}${fmt(v)} $</b>`;
+const card = (k, v) => `<div style="border:1px solid #ddd;border-radius:6px;padding:4px 8px;min-width:120px"><div class="muted">${k}</div><div style="font-size:17px;font-weight:600">${v}</div></div>`;
+const tbl = (head, rows) => rows.length ? `<div style="overflow-x:auto"><table><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</table></div>` : `<p class="muted">nincs</p>`;
+const side = d => d > 0 || d === "long" ? '<b style="color:#089981">Long</b>' : '<b style="color:#F23645">Short</b>';
+function spark(H) { if (!H || H.length < 2) return '<p class="muted">Az egyenlegtörténet óránként gyűlik – még kevés a pont.</p>'; const W = 640, Hh = 120, xs = H.map(p => p.t), ys = H.map(p => p.eq), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), dy = (y1 - y0) || 1;
+  const pts = H.map(p => `${((p.t - x0) / ((x1 - x0) || 1) * W).toFixed(1)},${(Hh - (p.eq - y0) / dy * (Hh - 10) - 5).toFixed(1)}`).join(" ");
+  return `<svg viewBox="0 0 ${W} ${Hh}" style="width:100%;max-width:${W}px;height:${Hh}px;border:1px solid #eee"><polyline fill="none" stroke="#2962FF" stroke-width="2" points="${pts}"/></svg><p class="muted" style="margin:0">${fmt(y0)} – ${fmt(y1)} $ · ${tm(x0)} – ${tm(x1)}</p>`; }
+function fullView(s) {
+  const accs = Object.entries(s.accounts || {}).filter(([, x]) => x && x.pnl); if (!accs.length) return "";
+  if (!racc || !accs.some(([a]) => a === racc)) racc = accs[0][0];
+  const [an, x] = accs.find(([a]) => a === racc), p = x.pnl, o = [];
+  o.push(`<h3>Részletesen${s.oneAccount ? ` – egy cross számla (${esc(s.oneAccount)})` : ""}</h3>`);
+  if (accs.length > 1) o.push(`<p>${accs.map(([a]) => `<button data-racc="${esc(a)}" ${a === racc ? 'style="background:#111;color:#fff"' : ""}>${esc(a)}</button>`).join(" ")}</p>`);
+  const imr = x.imr || 0;
+  o.push(`<div style="display:flex;flex-wrap:wrap;gap:6px;margin:4px 0">${card("Egyenleg", fmt(x.eq - (p.upl || 0)) + " $")}${card("Saját tőke (equity)", fmt(x.eq) + " $")}${card("Nem realizált PnL", usd(p.upl))}${card("Realizált PnL (szakasz)", usd(p.realized))}${card("Lekötött margin", fmt(imr) + " $")}${card("Margin-tartalék", x.eq > 0 ? fmt((1 - imr / x.eq) * 100) + " %" : "–")}</div>`);
+  // teljes eredmény a robot indulása óta (+ optimalizációs költség)
+  const f = p.first || (s.oneAccount && an === s.oneAccount ? { t: Math.min(...Object.values(FIRST0).map(z => z.t)), eq0: Object.values(FIRST0).reduce((y, z) => y + z.eq0, 0) } : FIRST0[an]);
+  if (f) { const ch = p.first ? p.first.change : x.eq - f.eq0, re = p.first ? p.first.realized : ch - (p.upl || 0), oc = OPTC.filter(c => s.oneAccount || c.acc === an), ocS = oc.reduce((y, c) => y + c.amt, 0);
+    o.push(`<div style="border:2px solid #089981;border-radius:6px;padding:6px 8px;margin:6px 0"><b>Teljes eredmény a robot indulása óta</b> <span class="muted">(${tm(f.t)})</span><div style="font-size:16px">${usd(ch)} <span class="muted">· ${fmt(f.eq0)} $ → ${fmt(x.eq)} $</span></div><div>ebből realizált ${usd(re)} · lebegő ${usd(p.upl)}</div>`
+      + (oc.length ? `<div style="margin-top:3px"><b>ebből optimalizációs költség (új rendszer bevezetése): ${usd(ocS)}</b></div><div class="muted" style="font-size:12px">${oc.map(c => `· ${esc(c.acc)}: ${esc(c.text)}: ${usd(c.amt)}`).join("<br>")}</div><div><b>A stratégia eredménye a költség nélkül: ${usd(ch - ocS)}</b></div>` : "") + `</div>`); }
+  const T = [["poz", "Pozíciók"], ["megb", "Megbízások"], ["ker", "Kereskedések"], ["egy", "Egyenlegtörténet"], ["okx", "OKX-kapcsolat"]];
+  o.push(`<p>${T.map(([k, l]) => `<button data-rtab="${k}" ${k === rtab ? 'style="background:#111;color:#fff"' : ""}>${l}</button>`).join(" ")}</p>`);
+  if (rtab === "poz") {
+    o.push(`<p style="margin:.2em 0"><b>Az OKX-en (összevont pozíció):</b> ${p.open.length ? p.open.map(q => `${side(q.side)} ${fmt(q.hype)} HYPE @ ${fmt(q.avgPx)} · lebegő ${usd(q.upl)}`).join(" · ") : "nincs pozíció"}</p>`);
+    const TR = (s.trades || []).filter(t => !s.oneAccount || an === s.oneAccount || t.sub === an);
+    o.push(`<p class="muted" style="margin:.2em 0">A stratégia körei (a robot ezeket vezeti; az átlagár a stratégiáé, a tőzsdei átlag fent):</p>` + tbl(["Számla · kör", "Irány", "Menny. (HYPE)", "Átlagár", "TP", "Következő láb", "Nyitva"], TR.map(t => [`${esc(t.sub)} · ${esc(t.w)}`, side(t.dir), fmt(t.open), fmt(t.avg), t.tp ? `${fmt(t.tp)}<br><span class="muted" style="font-size:11px">${esc(t.tpWhy)}</span>` : "–", t.next ? `${fmt(t.next.p)} × ${fmt(t.next.q)}<br><span class="muted" style="font-size:11px">${esc(t.next.why)}</span>` : "–", tm(t.t0)])));
+  } else if (rtab === "megb") {
+    o.push(tbl(["Típus", "Oldal", "Ár", "Menny. (HYPE)", "Kör / ok"], (p.orders || []).map(q => [esc(q.kind), `${esc(q.side)} ${esc(q.posSide || "")}`, fmt(q.px), fmt(q.hype), esc(q.why || "")])));
+  } else if (rtab === "ker") {
+    o.push(`<p class="muted" style="margin:.2em 0">A lezárt pozíciók az OKX előzményéből (a mostani mérési szakasz: ${tm(p.since)} óta), díjjal és fundinggal.</p>` + tbl(["Zárva", "Irány", "Menny.", "Nyitó ár", "Záró ár", "Realizált", "Likv."], (p.closed || []).slice().reverse().map(c => [tm(c.t), side(c.side), fmt(c.hype), fmt(c.openPx), fmt(c.closePx), usd(c.realized), c.liq ? '<b style="color:#F23645">IGEN</b>' : "–"])));
+  } else if (rtab === "egy") {
+    const H = x.eqHist || []; o.push(spark(H)); o.push(tbl(["Idő", "Tőke", "Lebegő"], H.slice(-24).reverse().map(h => [tm(h.t), fmt(h.eq) + " $", usd(h.upl)])));
+  } else if (rtab === "okx") {
+    const u = s.update || {}, chk = (s.log || []).filter(e => /teljesülés|elutasítva|figyelmeztetés|hiba/.test(e.kind)).slice(-10).reverse();
+    o.push(tbl(["Adat", "Érték"], [["Mód", s.mode === "demo" ? "DEMÓ (játékpénz)" : s.mode === "live" ? "ÉLES" : esc(s.mode)], ["Szerződés", esc(s.instId || "–")], ["Számla", s.oneAccount ? `egy cross számla: ${esc(s.oneAccount)}` : "számlánként"],
+      ["Virtuális számlák", s.oneBal ? Object.entries(s.oneBal).map(([k, v]) => `${esc(k)} ${fmt(v)} $`).join(", ") : "–"], ["Szabályverzió", `v${Number(s.rules).toFixed(2)}`], ["Robotverzió", esc(u.version || "–")],
+      ["Utolsó ciklus", `${tm(s.last)}${s.ms ? ` (${fmt(s.ms / 1000)} mp)` : ""}`], ["Utolsó gyertya", tm(s.lastBar)], ["Hibák", String(s.errors ?? 0)], ["Állapot", s.halt ? '<b style="color:#b71c1c">VÉSZLEÁLLÍTVA</b>' : s.paused ? '<b style="color:#e65100">SZÜNET</b>' : '<b style="color:#089981">fut</b>'],
+      ["Frissítés", u.available ? `új verzió elérhető${u.deferred ? ` – ${esc(u.deferred)}` : ""}` : "naprakész"], ["Biztonságosan kivehető", x.safeWd != null ? fmt(x.safeWd) + " $" : "–"], ["Stresszveszteség (a mostani pozíciókkal)", x.crashLoss != null ? fmt(x.crashLoss) + " $" : "–"]]));
+    o.push(`<p class="muted" style="margin:.3em 0">Utolsó figyelmeztetések, teljesülés-ellenőrzések, elutasítások:</p>` + (chk.length ? `<div style="font:12px monospace">${chk.map(e => `<div>${tm(e.t)} · ${esc(e.kind)} · ${esc(e.msg)}</div>`).join("")}</div>` : '<p class="muted">nincs</p>'));
+  }
+  return o.join("");
+}
 function draw(el) {
   const s = last, o = [];
   o.push(`<h2>Robot</h2><p>${robots().map((r, k) => `<button data-sel="${k}" ${k === cur ? 'style="background:#111;color:#fff"' : ""}>${esc(r.name)}</button>`).join(" ")} <button data-add>+ robot</button> ${robots().length > 1 ? `<button data-del>„${esc(R().name)}” törlése</button>` : ""} <button data-tok>kód</button></p>`);
@@ -37,6 +83,7 @@ function draw(el) {
     // eredmény röviden (2026-12-05) – a részletes nézet a Papír fülön („Robot – eredmény”)
     for (const [a, x] of Object.entries(s.accounts || {})) if (x.pnl) { const p = x.pnl, c = v => `<b style="color:${v > 0.005 ? "#089981" : v < -0.005 ? "#F23645" : "#555"}">${v > 0.005 ? "+" : ""}${fmt(v)} $</b>`;
       o.push(`<p style="margin:.2em 0"><b>${esc(a)}</b>: ${p.open.length ? p.open.map(q => `${q.side.toUpperCase()} ${fmt(q.hype)} HYPE @ ${fmt(q.avgPx)}`).join(", ") : "nincs pozíció"} · lebegő ${c(p.upl)} · realizált ${c(p.realized)} · ma zárt ${c(p.today.realized)}</p>`); }
+    o.push(fullView(s));
     // be- és kifizetés (2026-12-05): a robot az OKX-kivonatból magától felismeri; ha nem, itt rögzíthető (PIN)
     { const F = s.flows || [];
       o.push(`<h3>Befizetés, kivét</h3><p class="muted" style="margin:.2em 0">A robot az OKX-számlakivonatból 5 percen belül magától felismeri, és innentől az új tőkével méretez (a nyitott körök változatlanok). „Biztonságosan kivehető”: ennyi vehető ki úgy, hogy a mostani pozíciók ${(s.rules || 0) >= 4.76 ? "a stratégia stresszárán (long −75 %, de legalább −50 % és legfeljebb a 25-ös szintig; short 60 alatt +150 %, fölötte 150, de legalább +100 %) a tőke 60 %-án belül maradjanak" : "egy összeomlást (−50 % / +30 %) a tőke 90 %-án belül átvészeljenek"}. Kivenni a lezárt nyereségből érdemes, amikor kevés a nyitott kör.</p>`
@@ -51,6 +98,8 @@ function draw(el) {
     const r = robots(); r.push({ name, url: url.trim(), token: token.trim() }); saveRobots(r); cur = r.length - 1; poll(el); };
   const del = el.querySelector("[data-del]"); if (del) del.onclick = () => { if (!confirm(`„${R().name}” törlése a listából?`)) return; const r = robots(); r.splice(cur, 1); saveRobots(r); cur = 0; poll(el); };
   const tk = el.querySelector("[data-tok]"); if (tk) tk.onclick = () => { const t = prompt(`Hozzáférési kód a(z) „${R().name}” robothoz:`, R().token || ""); if (t == null) return; const r = robots(); r[cur] = { ...R(), token: t.trim() }; saveRobots(r); poll(el); };
+  el.querySelectorAll("[data-rtab]").forEach(b => b.onclick = () => { rtab = b.dataset.rtab; draw(el); });
+  el.querySelectorAll("[data-racc]").forEach(b => b.onclick = () => { racc = b.dataset.racc; draw(el); });
   el.querySelectorAll("[data-fdel]").forEach(b => b.onclick = () => { if (!confirm("Ez a pénzmozgás téves volt, törlöd?")) return; const pin = prompt("PIN:"); if (pin) post(el, "/flowdel", { pin, idx: +b.dataset.fdel }); });
   el.querySelectorAll("[data-r]").forEach(b => b.onclick = () => { const k = b.dataset.r;
     if (k === "stop") { if (confirm("Vészleállító: minden függő megbízás törlése, új nem nyílik (a pozíciók maradnak). Mehet?")) post(el, "/stop"); }
