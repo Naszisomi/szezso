@@ -235,7 +235,14 @@ status.lastBar = lastBar; status.price = price;
     //  nyitott pozíciót a következő ciklus a friss gyertyával azonnal visszazárná (díj + csúszás). Csak a törlések mennek ki.
     const behind = Date.now() >= lastBar + 600000 + 3000;
     // szünetben csak a szünet előtt nyílt körök és az engedett (esés-alji long) típusok számítanak; a többi kört a robot nem nyitja meg
-    const want = desiredState(sim, { rkSplit: 0.5, keep: S.paused ? t => (t.fills[0] && t.fills[0].t < (S.pausedAt || 0)) || PAUSE_OK.test(t.window || "") : null }); status.actions = [];
+    // 2026-12-09 (Zsófi: „a várakozást most tedd bele a robotba, amíg ezt megbeszéljük”): ESEMÉNY-SZÜNET – a megadott időablakban
+    //  ÚJ kör nem nyílik (a már nyitottak a szabályaik szerint futnak tovább: TP, stop, DCA). Ma: FOMC (döntés 20:00, sajtótájékoztató 20:30).
+    const EV_PAUSE = [{ from: Date.parse("2026-12-09T13:30:00Z"), to: Date.parse("2026-12-09T22:00:00Z"), why: "FOMC-kamatdöntés (12-09 20:00, sajtótájékoztató 20:30) – Zsófi kérése" }];
+    const evp = EV_PAUSE.find(e => Date.now() >= e.from && Date.now() < e.to); status.evPause = evp ? { ...evp } : null;
+    if (evp && S.evLogged !== evp.from) { S.evLogged = evp.from; log("szünet", `esemény-szünet ${new Date(evp.to).toLocaleString("hu-HU", { timeZone: "Europe/Budapest" })}-ig: ${evp.why} – új kör nem nyílik, a nyitottak futnak`); }
+    const keepEv = evp ? t => t.fills[0] && t.fills[0].t < evp.from : null;
+    const keepP = S.paused ? t => (t.fills[0] && t.fills[0].t < (S.pausedAt || 0)) || PAUSE_OK.test(t.window || "") : null;
+    const want = desiredState(sim, { rkSplit: 0.5, keep: keepEv && keepP ? t => keepEv(t) && keepP(t) : keepEv || keepP }); status.actions = [];
     if (ONE) { const m = { pos: { long: 0, short: 0 }, orders: [] }; status.virtual = {};
       for (const v of VIRT) { const w = want[v]; if (!w) continue; m.pos.long += w.pos.long; m.pos.short += w.pos.short; m.orders.push(...w.orders); status.virtual[v] = { long: w.pos.long, short: w.pos.short, orders: w.orders.length }; }
       for (const k of Object.keys(want)) if (!VIRT.includes(k)) delete want[k]; for (const v of VIRT) delete want[v]; want[ONE] = m; status.oneAccount = ONE; }
