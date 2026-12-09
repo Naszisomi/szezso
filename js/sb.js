@@ -2016,6 +2016,7 @@ export function* simulateSBGen(bars, cfg) {
     const t = { id: ++id, acc: "SB", sub, rk: true, evt: true, swg: "evt", swgN: 3, dir, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: `Eseménykereskedés (${ev.nm})`,
       wkey: "ev" + b.t + dir, fvg: null, target: null, L: null, atr: atr[i], fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true,
       why: `${ev.nm}: ${ev.nm === "FOMC" ? "a sajtótájékoztató" : "a közlés"} után a sáv ${S.side > 0 ? "teteje" : "alja"} kisöpörve (${f3(S.side > 0 ? hi : lo)}), ≥ ${V.evtVx ?? 2}× volumennel, és visszazárt`, evR: { hi, lo, mid, e } };
+    t.evW = worst;
     if (V.evtFull) t.evFull = true;
     // V.evtG (Zsófi, 2026-12-09): ha az esemény idején nincs nyitott (vagy függő) gridkör, az eseménykötés DCA1-szintjén a grid első tagja is belép (limit), és onnan a v4.81 szerint halad; ha van, az eseménykötés csak plusz kötés
     // V.evtGS: csak az AZONOS irányú nyitott gridkör tartja vissza; V.evtGX: a grid tag méretét az eseménykötés nem csökkenti (a krach-keretből kimarad)
@@ -2026,6 +2027,10 @@ export function* simulateSBGen(bars, cfg) {
   function evtManage(t, b) { const d = t.dir, R = t.evR;
     if (t.state !== "aktív" || t.open <= 0) return;
     // V.evtMaxH (2026-12-09): időkorlát – ennyi óra után a maradék piaci áron zár (a független Python-ellenőrzés 48 órával számolt; v4.83-ban nem volt, egy kivárásos mérésben egy short hónapokig nyitva maradt és likvidált)
+    // V.evtBeH (2026-12-09): ennyi óra után nullszaldós kiszállás – az első érintésnél az átlagár + 2× díj szintjén zár (mint a grid 14 napos szabálya)
+    if (V.evtBeH && b.t + 300000 - t.from >= V.evtBeH * 3600e3) { const be = t.avg * (1 + d * 2 * TAKER_); if (d > 0 ? b.h >= be : b.l <= be) { closePart(t, t.open, be, b, `eseménykereskedés: ${Math.round(V.evtBeH / 24)} nap után nullszaldós kiszállás`, MAKER); return; } }
+    // V.evtSL (2026-12-09): árstop a méretezés legrosszabb szintjén (DCA2-n túl egy távnyival)
+    if (V.evtSL && t.evW != null && (d > 0 ? b.l <= t.evW : b.h >= t.evW)) { closePart(t, t.open, t.evW, b, "eseménykereskedés: árstop (a méretezés legrosszabb szintje)", TAKER_); return; }
     if (V.evtMaxH && b.t + 300000 - t.from >= V.evtMaxH * 3600e3) { closePart(t, t.open, b.c, b, `eseménykereskedés: ${V.evtMaxH} órás időkorlát`, TAKER_); return; }
     if (t.sub && (V.subLiq ?? cfg.subLiq ?? true) && subLiqCheck(t.sub, b)) return;
     if (!t.evHalf) for (let k = t.filled; k < 3; k++) { const l = t.legs[k]; if (l.off) break; if (d > 0 ? b.l <= l.p - tick : b.h >= l.p + tick) { fill(t, k, b, MAKER); t.evStage = k; } else break; }
