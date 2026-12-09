@@ -53,7 +53,7 @@ const OPENS = [["TWO", 18 * 60, true], ["TDO", 0], ["TAO", 20 * 60 + 30], ["TLO"
 //  felület darabolva tudja futtatni (simulateSB = egyben, a régi módon)
 export function simulateSB(bars, cfg) { const g = simulateSBGen(bars, cfg); let r = g.next(); while (!r.done) r = g.next(); return r.value; }
 export function* simulateSBGen(bars, cfg) {
-  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["oneAcct", "anc", "ancB", "ancN", "ancGap", "ancX", "ancR", "cfStop", "mr", "mrDir", "mrInv", "mrInvD", "mrRst", "mrB", "mrD", "mrNW", "mrC", "mrZ", "mrZm", "swg", "swgD1", "swgD2", "swgF", "swgSt", "swgR", "cfD1", "cfHM", "cfHMh", "beArm", "tailOwn", "reCap", "gpCap", "sClamp", "fillCap", "gpBud", "patGap", "pgX", "rtUnload", "crashAbsL", "crashAbsS", "tailL", "tailS", "tailStep", "ultraX", "dynL", "dlL", "dlS", "dlAbs", "dlAbsL", "dlAbsS", "dlStep", "dlF", "etap", "etapLeg", "etapMin", "etapX", "etapH", "zoneSz", "zoneMin", "zoneLv", "anchor", "anchorZ", "plusClose", "plusOpp", "coolH", "letraTp", "letraFlt", "letraMin", "letraFltMin", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace", "sigVbDir", "ts", "lsw", "lswN", "sbL4u", "cupX", "cmeOne", "sz", "szOnly", "szX", "szExt", "szConf", "szSize", "htf", "wyConf", "eqFloor", "noShortZ", "noLongZ", "resv", "trimStr", "xtr", "trimNoRe", "blockT", "boostT", "boostCap", "pnlG", "pnlGF", "maxDca", "dcaW", "dcaStop", "riskPct", "zoneN", "zoneWin", "zoneTol", "patFilt", "patTp", "patStop", "cdl", "vote", "voteBig", "voteX", "voteW", "circ", "circTp", "circUnload", "stink", "stinkMove", "mom", "momMove", "momRev", "momFlip", "momFrac", "swing", "vesz", "reserve", "v5Lev"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
+  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["oneAcct", "evt", "evtVx", "anc", "ancB", "ancN", "ancGap", "ancX", "ancR", "cfStop", "mr", "mrDir", "mrInv", "mrInvD", "mrRst", "mrB", "mrD", "mrNW", "mrC", "mrZ", "mrZm", "swg", "swgD1", "swgD2", "swgF", "swgSt", "swgR", "cfD1", "cfHM", "cfHMh", "beArm", "tailOwn", "reCap", "gpCap", "sClamp", "fillCap", "gpBud", "patGap", "pgX", "rtUnload", "crashAbsL", "crashAbsS", "tailL", "tailS", "tailStep", "ultraX", "dynL", "dlL", "dlS", "dlAbs", "dlAbsL", "dlAbsS", "dlStep", "dlF", "etap", "etapLeg", "etapMin", "etapX", "etapH", "zoneSz", "zoneMin", "zoneLv", "anchor", "anchorZ", "plusClose", "plusOpp", "coolH", "letraTp", "letraFlt", "letraMin", "letraFltMin", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace", "sigVbDir", "ts", "lsw", "lswN", "sbL4u", "cupX", "cmeOne", "sz", "szOnly", "szX", "szExt", "szConf", "szSize", "htf", "wyConf", "eqFloor", "noShortZ", "noLongZ", "resv", "trimStr", "xtr", "trimNoRe", "blockT", "boostT", "boostCap", "pnlG", "pnlGF", "maxDca", "dcaW", "dcaStop", "riskPct", "zoneN", "zoneWin", "zoneTol", "patFilt", "patTp", "patStop", "cdl", "vote", "voteBig", "voteX", "voteW", "circ", "circTp", "circUnload", "stink", "stinkMove", "mom", "momMove", "momRev", "momFlip", "momFrac", "swing", "vesz", "reserve", "v5Lev"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
   // tükrözött piac (globalThis.SZ_ZMIR = C, ár → C/ár): Zsófi abszolút szintjei is tükrözve – a long szintek a short szintek tükörképei és fordítva
   if (globalThis.SZ_ZMIR && (V.dlAbs || V.crashAbsL || V.crashAbsS || V.tailL || V.tailS)) { const C = globalThis.SZ_ZMIR, m = x => x ? C / x : x;
     const aL = V.dlAbsL || [56.6, 38.8, 28.8], aS = V.dlAbsS || [90, 110, 150]; V.dlAbsL = aS.map(m); V.dlAbsS = aL.map(m);
@@ -982,6 +982,7 @@ export function* simulateSBGen(bars, cfg) {
         if (G.armed && fl - fee >= 0) { for (const t of op) closePart(t, t.open, b.c, b, `rács újrakezd: az összlebegő nullán zár (${G.why || "nagy gáz"})`, TAKER_);
           for (const t of trades) if (!t.ext && t.state === "vár") { t.state = "lejárt"; t.closeT = b.t; } G.armed = false; G.n++; } }
       else G.armed = false; }
+    if (V.evt) evtStep(i, b);
     // élő kereskedések: belépő/DCA-k, TP, lejárat
     for (const t of live()) {
       const d = t.dir;
@@ -990,7 +991,8 @@ export function* simulateSBGen(bars, cfg) {
       if (t.ido) { idoManage(t, b); continue; }
       if (t.v5k) { v5Manage(t, b); continue; }
       if (t.mr) { mrManage(t, b, i); continue; }
-      if (t.anc) { ancManage(t, b, i); continue; }   // horgonyrendszer (V.anc): TP és DCA nélküli szélső kör, cseréje a következő 1D Volumatic OB-nál   // 2-2-es mobil rács (V.mr): saját lábak, TP1 60 % + következő kör, maradék pozitív stoppal a nagy célig   // v5 körök: csak a saját lábaik és a saját céljuk (a többi kilépési szabály nem vonatkozik rájuk)
+      if (t.anc) { ancManage(t, b, i); continue; }
+      if (t.evt) { evtManage(t, b); continue; }   // eseménykereskedés (V.evt): saját belépő, 2 DCA, igazodó TP-k   // horgonyrendszer (V.anc): TP és DCA nélküli szélső kör, cseréje a következő 1D Volumatic OB-nál   // 2-2-es mobil rács (V.mr): saját lábak, TP1 60 % + következő kör, maradék pozitív stoppal a nagy célig   // v5 körök: csak a saját lábaik és a saját céljuk (a többi kilépési szabály nem vonatkozik rájuk)
       if (t.limExp && t.state === "vár" && b.t > t.limExp) { t.state = "lejárt"; t.closeT = b.t; continue; }
       if (t.pt && t.hs != null && t.state === "aktív" && t.lastFill !== b.t && (d > 0 ? b.l <= t.hs : b.h >= t.hs)) { closePart(t, t.open, t.hs - d * 2 * tk, b, "stop (1 ATR)", TAKER_); continue; }
       if (t.rec) {
@@ -1979,6 +1981,48 @@ export function* simulateSBGen(bars, cfg) {
           if (q > 0) { const r = mkTrade(a, d, [{ p: c, why: `lendület: ${Math.round(push * 100)} % / 4 óra, ${(v4 / va).toFixed(1)}× volumen`, units: 1 }], q, "Lendület", "extrém intenzitású mozgás", b, atr[i]); r.mom = true;
             setTp(r, c * (1 + d * Math.max(0.10, MV)), "lendület: legalább +10 %", b); fill(r, 0, b, TAKER_); } } } }
   }
+  // V.evt – ESEMÉNYKERESKEDÉS (Zsófi, 2026-12-09: „ezt nevezzük el eseménykereskedésnek … dca-val … le is kereskedjük”).
+  //  FOMC-napokon a sajtótájékoztató kezdetétől (a döntés + 30 perc) 2 óráig figyel: a döntés előtti 4 óra + a közlemény utáni 30 perc
+  //  sávját kisöpri az ár (5m gyertya a sáv szélén túl, a volumene ≥ az előző 2 óra átlagának V.evtVx (2)-szerese), és 30 percen belül
+  //  5m záróval visszazár → belépő a söprés ELLEN, piaci áron. DCA1 2× a söprés kanócán túl ugyanakkora távra, mint a belépő–kanóc táv
+  //  (legalább 1 %), DCA2 4× a DCA1-en túl kétszeres távra. TP: DCA nélkül 50 % a sáv közepén, a maradék a túloldalon; DCA1 után 50 % az
+  //  eredeti belépőnél, a maradék a sáv közepén; DCA2 után 50 % a DCA1 szintjén, a maradék a belépőnél; a rész-TP után a stop az átlagra
+  //  (+ díjak). Méret: a v4.81 egységnyi kockázatából, a közös krach-keret alá. Eseményenként egy kötés. Múlt (15 FOMC, 2025-01 – 2026-10): 8 kötés, mind nyereséggel zárt.
+  function EVTL() { return EVT0 || (EVT0 = [Date.UTC(2025,0,29,19), Date.UTC(2025,2,19,18), Date.UTC(2025,4,7,18), Date.UTC(2025,5,18,18), Date.UTC(2025,6,30,18), Date.UTC(2025,8,17,18), Date.UTC(2025,9,29,18), Date.UTC(2025,11,10,19),
+    Date.UTC(2026,0,28,19), Date.UTC(2026,2,18,18), Date.UTC(2026,3,29,18), Date.UTC(2026,5,17,18), Date.UTC(2026,6,29,18), Date.UTC(2026,8,16,18), Date.UTC(2026,9,28,18), Date.UTC(2026,11,9,19)]); }
+  var EVS = null, EVT0 = null;
+  function evtStep(i, b) { const T = b.t + 300000, ev = EVTL().find(x => T > x + 1800e3 && T <= x + 1800e3 + 7200e3); if (!ev) return;
+    EVS = EVS && EVS.ev === ev ? EVS : { ev, done: false, sw: null };
+    if (EVS.done) return;
+    if (!EVS.rng) { let hi = -Infinity, lo = Infinity; for (let k = i; k >= 0 && bars[k].t >= ev - 4 * 3600e3; k--) { if (bars[k].t + 300000 > ev + 1800e3) continue; hi = Math.max(hi, bars[k].h); lo = Math.min(lo, bars[k].l); } if (!isFinite(hi)) return; EVS.rng = { hi, lo, mid: (hi + lo) / 2 }; }
+    const { hi, lo, mid } = EVS.rng;
+    if (!EVS.sw) { if (b.h > hi || b.l < lo) { let av = 0, n = 0; for (let k = i - 24; k < i; k++) if (k >= 0) { av += bars[k].v || 0; n++; } av = n ? av / n : 0;
+        if (!(av > 0) || (b.v || 0) < (V.evtVx ?? 2) * av) { EVS.done = true; return; }   // az első söprés volumene kicsi → nincs eseménykötés
+        EVS.sw = { side: b.h > hi ? 1 : -1, k: i, ext: b.h > hi ? b.h : b.l }; } else return; }
+    const S = EVS.sw; S.ext = S.side > 0 ? Math.max(S.ext, b.h) : Math.min(S.ext, b.l);
+    if (i - S.k > 5) { EVS.done = true; return; }
+    if (!(S.side > 0 ? b.c < hi : b.c > lo)) return;
+    EVS.done = true; const dir = -S.side, e = b.c, dist = Math.max(Math.abs(e - S.ext), 0.01 * e), p1 = S.ext - dir * dist, p2 = p1 - dir * 2 * dist;
+    const sub = cfg.sbAccs[0]; if (!sub) return;
+    const legs = [{ p: e, why: "entry (eseménykereskedés)", units: 1 }, { p: p1, why: "DCA1 (a söprés kanócán túl)", units: 2 }, { p: p2, why: "DCA2", units: 4 }, { p: dir > 0 ? -1 : 1e12, why: "–", units: 0, off: true }];
+    const eq2 = sizeEq(sub, T), worst = p2 - dir * dist, wl = legs.reduce((x, l) => x + (l.off ? 0 : l.units * dir * (l.p - worst)), 0);
+    const cap = 10 * eq2 / legs.reduce((x, l) => x + (l.off ? 0 : l.units * l.p), 0), unit = Math.floor(Math.min((RISK ?? 0.25) * eq2 / wl, cap, crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10;
+    if (!(unit > 0)) return;
+    const t = { id: ++id, acc: "SB", sub, rk: true, evt: true, swg: "evt", swgN: 3, dir, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: "Eseménykereskedés (FOMC)",
+      wkey: "ev" + b.t + dir, fvg: null, target: null, L: null, atr: atr[i], fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true,
+      why: `FOMC: a sajtótájékoztató után a sáv ${S.side > 0 ? "teteje" : "alja"} kisöpörve (${f3(S.side > 0 ? hi : lo)}), ≥ ${V.evtVx ?? 2}× volumennel, és visszazárt`, evR: { hi, lo, mid, e } };
+    setTp(t, mid, "eseménykereskedés: a sáv közepe (50 %)", b); trades.push(t); fill(t, 0, b, TAKER_);
+    logs.push({ key: t.wkey, idx: -2, t: b.t, fvg: null, placed: {}, miss: {}, log: [`Eseménykereskedés ${side(dir)} → ${sub}: belépő ${f3(e)}, DCA1 ${f3(p1)}, DCA2 ${f3(p2)}, TP ${f3(mid)}`] }); }
+  function evtManage(t, b) { const d = t.dir, R = t.evR;
+    if (t.state !== "aktív" || t.open <= 0) return;
+    if (t.sub && (V.subLiq ?? cfg.subLiq ?? true) && subLiqCheck(t.sub, b)) return;
+    if (!t.evHalf) for (let k = t.filled; k < 3; k++) { const l = t.legs[k]; if (l.off) break; if (d > 0 ? b.l <= l.p - tick : b.h >= l.p + tick) { fill(t, k, b, MAKER); t.evStage = k; } else break; }
+    if (t.lastFill === b.t) return;
+    const st = t.evStage || 0, T1 = st === 0 ? R.mid : st === 1 ? R.e : t.legs[1].p, T2 = st === 0 ? (d > 0 ? R.hi : R.lo) : st === 1 ? R.mid : R.e;
+    const hit = p => d > 0 ? b.h >= p + tick : b.l <= p - tick;
+    if (t.evHalf && (d > 0 ? b.l <= t.evStop - tick : b.h >= t.evStop + tick)) { closePart(t, t.open, gapPx(t.evStop, d, b), b, "eseménykereskedés: nullás stop (átlag + díj) a rész-TP után", TAKER_); return; }
+    if (!t.evHalf && hit(T1) && d * (T1 - t.avg) > 0) { closePart(t, t.open * 0.5, T1, b, `eseménykereskedés: rész-TP (50 %) ${st === 0 ? "a sáv közepén" : st === 1 ? "az eredeti belépőnél" : "a DCA1 szintjén"}`, MAKER); t.evHalf = true; t.evStop = t.avg * (1 + d * 2 * TAKER_); }
+    if (hit(T2) && d * (T2 - t.avg) > 0) closePart(t, t.open, T2, b, `eseménykereskedés: TP ${st === 0 ? "a sáv túloldala" : st === 1 ? "a sáv közepe" : "az eredeti belépő"}`, MAKER); }
   function openRk(dir, b, e, sub, frac, window, why, atrv, fee, lines) {
     if (halted || V.noSB || sbDead || (cfg.startT && b.t < cfg.startT)) return null;
     { const v = fltVeto(dir, b.t + 300000); if (v) { (globalThis.__veto = globalThis.__veto || []).length < 5000 && globalThis.__veto.push({ t: b.t, dir, window, v }); return null; } frac *= fltSize(dir, b.t + 300000); }

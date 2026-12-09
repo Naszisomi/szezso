@@ -241,7 +241,7 @@ status.lastBar = lastBar; status.price = price;
     const EV_PAUSE = [{ from: Date.parse("2026-12-09T18:45:00Z"), to: Date.parse("2026-12-09T20:30:00Z"), why: "FOMC – csak a közlemény és a sajtótájékoztató ideje (19:45–21:30); előtte a rendes grid nyithat a jó szinteken (Zsófi, 14:36)" }];
     const evp = EV_PAUSE.find(e => Date.now() >= e.from && Date.now() < e.to); status.evPause = evp ? { ...evp } : null;
     if (evp && S.evLogged !== evp.from) { S.evLogged = evp.from; log("szünet", `esemény-szünet ${new Date(evp.to).toLocaleString("hu-HU", { timeZone: "Europe/Budapest" })}-ig: ${evp.why} – új kör nem nyílik, a nyitottak futnak`); }
-    const keepEv = evp ? t => t.fills[0] && t.fills[0].t < evp.from : null;
+    const keepEv = evp ? t => (t.fills[0] && t.fills[0].t < evp.from) || /Eseménykereskedés/.test(t.window || "") : null;   // az eseménykereskedés (v4.82) a szünetben is nyithat
     const keepP = S.paused ? t => (t.fills[0] && t.fills[0].t < (S.pausedAt || 0)) || PAUSE_OK.test(t.window || "") : null;
     const want = desiredState(sim, { rkSplit: 0.5, keep: keepEv && keepP ? t => keepEv(t) && keepP(t) : keepEv || keepP }); status.actions = [];
     if (ONE) { const m = { pos: { long: 0, short: 0 }, orders: [] }; status.virtual = {};
