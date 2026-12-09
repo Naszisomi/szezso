@@ -237,7 +237,8 @@ status.lastBar = lastBar; status.price = price;
     // szünetben csak a szünet előtt nyílt körök és az engedett (esés-alji long) típusok számítanak; a többi kört a robot nem nyitja meg
     // 2026-12-09 (Zsófi: „a várakozást most tedd bele a robotba, amíg ezt megbeszéljük”): ESEMÉNY-SZÜNET – a megadott időablakban
     //  ÚJ kör nem nyílik (a már nyitottak a szabályaik szerint futnak tovább: TP, stop, DCA). Ma: FOMC (döntés 20:00, sajtótájékoztató 20:30).
-    const EV_PAUSE = [{ from: Date.parse("2026-12-09T13:30:00Z"), to: Date.parse("2026-12-09T22:00:00Z"), why: "FOMC-kamatdöntés (12-09 20:00, sajtótájékoztató 20:30) – Zsófi kérése" }];
+    //  Az „eseménykereskedés” (az esemény körüli külön kereskedés) még nincs a robotban – mérés alatt.
+    const EV_PAUSE = [{ from: Date.parse("2026-12-09T18:45:00Z"), to: Date.parse("2026-12-09T20:30:00Z"), why: "FOMC – csak a közlemény és a sajtótájékoztató ideje (19:45–21:30); előtte a rendes grid nyithat a jó szinteken (Zsófi, 14:36)" }];
     const evp = EV_PAUSE.find(e => Date.now() >= e.from && Date.now() < e.to); status.evPause = evp ? { ...evp } : null;
     if (evp && S.evLogged !== evp.from) { S.evLogged = evp.from; log("szünet", `esemény-szünet ${new Date(evp.to).toLocaleString("hu-HU", { timeZone: "Europe/Budapest" })}-ig: ${evp.why} – új kör nem nyílik, a nyitottak futnak`); }
     const keepEv = evp ? t => t.fills[0] && t.fills[0].t < evp.from : null;
