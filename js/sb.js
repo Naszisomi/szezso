@@ -2002,7 +2002,7 @@ export function* simulateSBGen(bars, cfg) {
     if (!E.rng) { let hi = -Infinity, lo = Infinity; for (let k = i; k >= 0 && bars[k].t >= ev.a; k--) { if (bars[k].t + 300000 > ev.w) continue; hi = Math.max(hi, bars[k].h); lo = Math.min(lo, bars[k].l); } if (!isFinite(hi)) { E.done = true; return; } E.rng = { hi, lo, mid: (hi + lo) / 2 }; }
     const { hi, lo, mid } = E.rng;
     if (!E.sw) { if (b.h > hi || b.l < lo) { let av = 0, n = 0; for (let k = i - 24; k < i; k++) if (k >= 0) { av += bars[k].v || 0; n++; } av = n ? av / n : 0;
-        if (!(av > 0) || (b.v || 0) < (V.evtVx ?? 2) * av) { E.done = true; return; }   // az első söprés volumene kicsi → nincs eseménykötés
+        if (!(av > 0) || (b.v || 0) < (V.evtVx ?? 2) * av) { if (!V.evtWait) E.done = true; return; }   // kis volumenű átszúrás: v4.83-ig lezárta az eseményt; V.evtWait (2026-12-09): kivár, az ablakon belül a következő ≥ 2×-es söprésre lép
         E.sw = { side: b.h > hi ? 1 : -1, k: i, ext: b.h > hi ? b.h : b.l }; } else return; }
     const S = E.sw; S.ext = S.side > 0 ? Math.max(S.ext, b.h) : Math.min(S.ext, b.l);
     if (i - S.k > 5) { E.done = true; return; }
