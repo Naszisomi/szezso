@@ -2019,6 +2019,9 @@ export function* simulateSBGen(bars, cfg) {
     if (!t.evHalf) for (let k = t.filled; k < 3; k++) { const l = t.legs[k]; if (l.off) break; if (d > 0 ? b.l <= l.p - tick : b.h >= l.p + tick) { fill(t, k, b, MAKER); t.evStage = k; } else break; }
     if (t.lastFill === b.t) return;
     const st = t.evStage || 0, T1 = st === 0 ? R.mid : st === 1 ? R.e : t.legs[1].p, T2 = st === 0 ? (d > 0 ? R.hi : R.lo) : st === 1 ? R.mid : R.e;
+    // a robot ugyanezt lássa: a TP-megbízás mindig az aktuális szakasz célja (a rész előtt 50 %, utána a teljes maradék), a rész után a stop az átlagon, és nincs több DCA
+    if (!t.evHalf) { if (!t.tp || t.tp.p !== T1) t.tp = { p: T1, why: `eseménykereskedés: rész-TP ${st === 0 ? "a sáv közepén" : st === 1 ? "az eredeti belépőnél" : "a DCA1 szintjén"}` }; }
+    else { if (!t.tp || t.tp.p !== T2) t.tp = { p: T2, why: "eseménykereskedés: a maradék célja" }; t.splitDone = true; t.tp1Hit = true; t.stop = t.evStop; }
     const hit = p => d > 0 ? b.h >= p + tick : b.l <= p - tick;
     if (t.evHalf && (d > 0 ? b.l <= t.evStop - tick : b.h >= t.evStop + tick)) { closePart(t, t.open, gapPx(t.evStop, d, b), b, "eseménykereskedés: nullás stop (átlag + díj) a rész-TP után", TAKER_); return; }
     if (!t.evHalf && hit(T1) && d * (T1 - t.avg) > 0) { closePart(t, t.open * 0.5, T1, b, `eseménykereskedés: rész-TP (50 %) ${st === 0 ? "a sáv közepén" : st === 1 ? "az eredeti belépőnél" : "a DCA1 szintjén"}`, MAKER); t.evHalf = true; t.evStop = t.avg * (1 + d * 2 * TAKER_); }

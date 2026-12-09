@@ -18,7 +18,7 @@ export function desiredState(sim, { rkSplit = 0.5, keep = null } = {}) {
     const k = t.filled || 0, L = t.legs && t.legs[k];
     if (L && !L.off && L.p > 0 && t.unit > 0 && k < 4 && !t.tp1Hit) a.orders.push({ tid: t.id, kind: "L" + k, side, reduce: false, px: L.p, qty: (L.units || 1) * t.unit, why: `${t.window || "kör"} – ${L.why || "láb " + k}` });
     if (open > 0) {
-      const tp = t.tp && t.tp.p, part = t.rk && rkSplit && !t.splitDone && !t.ptp ? rkSplit : 1;
+      const tp = t.tp && t.tp.p, part = t.evt ? (t.evHalf ? 1 : 0.5) : t.rk && rkSplit && !t.splitDone && !t.ptp ? rkSplit : 1;
       if (tp > 0) a.orders.push({ tid: t.id, kind: "T", side, reduce: true, px: tp, qty: open * part, why: `${t.window || "kör"} – TP${part < 1 ? " (rész)" : ""}: ${t.tp.why || ""}` });
       const sl = slOf(t);
       if (sl > 0) a.orders.push({ tid: t.id, kind: "S", side, reduce: true, stop: true, px: sl, qty: open, why: `${t.window || "kör"} – stop` });
