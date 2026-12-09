@@ -972,7 +972,7 @@ export function* simulateSBGen(bars, cfg) {
         //  (b) alakuló/kitört 4h/1D minta mutat tovább ellene (a célja legalább 3 %-ra az ártól)
         if (V.mrRst === "bnc" && fl < 0 && !G.armed) { const uL = op.filter(t => t.dir > 0).reduce((x, t) => x + (b.c - t.avg) * t.open, 0), uS = op.filter(t => t.dir < 0).reduce((x, t) => x + (t.avg - b.c) * t.open, 0), dl = uL <= uS ? 1 : -1;
           let big = false; const k = IHi.get(b.t + 300000) ?? null; if (k != null && k >= 120) for (let j = k; j > k - 72 && !big; j--) { let e24 = dl > 0 ? -Infinity : Infinity, e48 = e24; for (let q = j - 47; q <= j; q++) { const y = IH[q]; if (!y) continue; const v = dl > 0 ? y.h : y.l; e48 = dl > 0 ? Math.max(e48, v) : Math.min(e48, v); if (q > j - 24) e24 = dl > 0 ? Math.max(e24, v) : Math.min(e24, v); } const c = IH[j].c; if (dl * (e24 - c) / e24 >= 0.12 || dl * (e48 - c) / e48 >= 0.15) big = true; }
-          const pat = szNow && szNow.hyps.some(h => (h.tf === "4h" || h.tf === "1D") && h.dir === -dl && (h.state === "alakul" || h.state === "kitört") && h.target != null && -dl * (h.target - b.c) / b.c >= 0.03);
+          const SN3 = mrSz(b.t + 300000), pat = SN3 && SN3.hyps.some(h => (h.tf === "4h" || h.tf === "1D") && h.dir === -dl && (h.state === "alakul" || h.state === "kitört") && h.target != null && -dl * (h.target - b.c) / b.c >= 0.03);
           if (big || pat) { G.armed = true; G.why = big ? "first bounce (nagy mozgás után)" : "ellenirányú 4h/1D minta"; } }
         if (G.armed && fl - fee >= 0) { for (const t of op) closePart(t, t.open, b.c, b, `rács újrakezd: az összlebegő nullán zár (${G.why || "nagy gáz"})`, TAKER_);
           for (const t of trades) if (!t.ext && t.state === "vár") { t.state = "lejárt"; t.closeT = b.t; } G.armed = false; G.n++; } }
@@ -1664,6 +1664,7 @@ export function* simulateSBGen(bars, cfg) {
   //  10× tőkeáttétel fölé soha.
   var MRN = false, MRG = null, MR4 = null;
   function mrEq(sub, T) { return V.oneAcct ? (SUBS1().reduce((x, a) => x + sizeEq(a, T), 0) || sizeEq(sub, T)) : sizeEq(sub, T); }
+  function mrSz(T) { if (szNow && (V.sz || V.szTp || V.etap)) return szNow; if (!SZS) SZS = makeSz(fltPrep().H, { wy: V.szWy || V.szSpring }); return SZS.at(Math.floor(T / 14400000) * 14400000); }   // a nagy (4h/1D) minták a szerkezetolvasóból – akkor is, ha a v4.81-ben ki van kapcsolva
   function mrZone(d, e, T) { if (!V.mrZ) return 1; const Z = V.mrZ, m = V.mrZm || "fix", C = globalThis.SZ_ZMIR; let f = 0;
     if (m === "fix" || m === "both") { const [L0, H0] = V.zoneLv || [60, 90], lo = C ? C / H0 : L0, hi = C ? C / L0 : H0; f = e < lo ? 1 : e > hi ? -1 : 0; }
     let x = f === 0 ? 1 : f === d ? Z : (V.zoneMin ?? 0.5);
@@ -1676,9 +1677,11 @@ export function* simulateSBGen(bars, cfg) {
     if (live2 >= 2) { t.state = "lejárt"; t.closeT = b.t; t.zoneBlocked = true; return; }
     // 1. pont (Zsófi: „láttam, hogy a minta hova mutat” – az irány a nagy 4h/1D minta mért célja felé): ha alakuló/kitört 4h/1D minta
     //  célja ELLENÜNK mutat (legalább 3 %-ra), és velünk egy sem, nem nyílik kör (V.mrDir, alapból be)
-    if (V.mrDir ?? 1) { const HH = szNow ? szNow.hyps.filter(h => (h.tf === "4h" || h.tf === "1D") && (h.state === "alakul" || h.state === "kitört") && h.target != null) : [];
-      const opp = HH.some(h => h.dir === -d && -d * (h.target - e) / e >= 0.03), withUs = HH.some(h => h.dir === d && d * (h.target - e) / e >= 0.03);
-      if (opp && !withUs) { t.state = "lejárt"; t.closeT = b.t; t.zoneBlocked = true; t.mrDirBlock = true; return; } }
+    if (V.mrDir ?? 1) { const SN = mrSz(T), HH = SN ? SN.hyps.filter(h => (h.tf === "4h" || h.tf === "1D") && (h.state === "alakul" || h.state === "kitört") && h.target != null) : [];
+      // a „nagy minta iránya”: súlyozott szavazás a legalább 3 %-os célú 4h/1D mintákból (1D kétszeres, kitört kétszeres súly) –
+      //  egyszerre szinte mindig van mindkét irányú alakuló minta, ezért nem elég, hogy van-e ellenirányú
+      let vt = 0; for (const h of HH) if (h.dir * (h.target - e) / e >= 0.03) vt += h.dir * (h.tf === "1D" ? 2 : 1) * (h.state === "kitört" ? 2 : 1);
+      if (vt * d < 0) { t.state = "lejárt"; t.closeT = b.t; t.zoneBlocked = true; t.mrDirBlock = true; return; } }
     const P = t.legs.slice(1).filter(l => !l.off && l.p > 0 && l.p < 1e11 && d * (e - l.p) > 0).sort((x, y) => d * (y.p - x.p));
     const D = (V.mrD ?? 0.04) * (nextOf || MRN ? (V.mrNW ?? 1.5) : 1); let L1 = P.find(l => d * (e - l.p) / e >= D) || P[P.length - 1];
     let p1 = L1 ? L1.p : e * (1 - d * D); if (d * (e - p1) / e < D) p1 = e * (1 - d * D);
@@ -1687,7 +1690,7 @@ export function* simulateSBGen(bars, cfg) {
     t.mr = true; t.swg = "mr"; t.swgN = 2; t.hs = null; t.mrW = w;
     // célok: TP1 = a kör saját célja; TP2 = a legközelebbi, TP1-en túli azonos irányú 4h/1D mintacél (különben TP1 + a TP1-ig tartó táv)
     const tp1 = t.tp && t.tp.p > 0 && d * (t.tp.p - e) > 0 ? t.tp.p : e * (1 + d * 0.03);
-    const H = szNow ? szNow.hyps.filter(h => (h.tf === "4h" || h.tf === "1D") && h.dir === d && (h.state === "alakul" || h.state === "kitört")) : [];
+    const SN2 = mrSz(T), H = SN2 ? SN2.hyps.filter(h => (h.tf === "4h" || h.tf === "1D") && h.dir === d && (h.state === "alakul" || h.state === "kitört")) : [];
     const big = H.map(h => h.target).filter(x => x != null && d * (x - tp1) > 0).sort((x, y) => d * (x - y))[0];
     t.mrT1 = tp1; t.mrT2 = big ?? tp1 + (tp1 - e); t.mrBig = big != null;
     const eq = mrEq(t.sub, b.t), z = mrZone(d, e, T); t.mrZx = z;
