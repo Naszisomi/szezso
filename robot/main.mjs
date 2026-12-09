@@ -57,6 +57,21 @@ function notify(title, text, key) { const k = key || title + text; if (NOTI[k] &
   execFile("termux-notification", ["--title", title, "--content", text, "--priority", "high"], () => {}); log("értesítés", title + ": " + text);
   if (tg) tg.send(`${title}\n${text}`).catch(e => log("figyelmeztetés", "Telegram: " + e.message)); }
 
+// kör-értesítések (2026-12-09): S.tn = { id: { f: teljesült lábak, z: zárva } }; a kulcsok egyediek, így a notify óránkénti szűrője nem nyel el semmit
+const f4 = x => x == null ? "–" : (+x).toFixed(3), sideHu = d => d > 0 ? "LONG" : "SHORT";
+function tradeNews(trades, price) { const first = !S.tn; S.tn = S.tn || {}; let ch = false;
+  for (const t of trades) { const k = `${t.window || ""}|${t.dir}|${t.fills[0].t}`, was = S.tn[k], closed = t.state !== "aktív" && t.state !== "vár", f = t.filled || 0;
+    if (first || (was && was.z)) { if (!was) { S.tn[k] = { f, z: closed }; ch = true; } continue; }
+    const net = (t.realized || 0) - (t.fees || 0), L = t.legs && t.legs[f], nx = L && L.p > 0 && !L.off ? `következő láb ${f4(L.p)}` : "nincs több láb";
+    if (!was) { S.tn[k] = { f, z: closed }; ch = true;
+      notify(`szezso – ÚJ KÖR: ${t.window || "kör"} ${sideHu(t.dir)}`, `${t.sub}: ${(+t.open || 0).toFixed(1)} HYPE @ ${f4(t.avg)} · TP ${f4(t.tp && t.tp.p)} · ${nx}${t.why ? "\nmiért: " + String(t.why).slice(0, 160) : ""}`, "tn-open:" + k);
+      if (!closed) continue; }
+    else if (f > was.f && !closed) { was.f = f; ch = true;
+      notify(`szezso – DCA${f - 1}: ${t.window || "kör"} ${sideHu(t.dir)}`, `${t.sub}: most ${(+t.open || 0).toFixed(1)} HYPE, átlag ${f4(t.avg)} · TP ${f4(t.tp && t.tp.p)} · ${nx}`, "tn-dca:" + k + ":" + f); }
+    if (closed && !S.tn[k].z) { S.tn[k].z = true; ch = true; const ex = t.exits && t.exits[t.exits.length - 1];
+      notify(`szezso – KÖR ZÁRT: ${t.window || "kör"} ${sideHu(t.dir)} ${net >= 0 ? "+" : ""}${net.toFixed(2)} $`, `${t.sub}: ${ex && ex.why ? String(ex.why).slice(0, 140) : t.state} · ár ${f4(price)}`, "tn-close:" + k); } }
+  if (ch) saveState(); }
+
 function ask(q) { return new Promise(res => { const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
   rl._writeToOutput = s => rl.output.write(/\r|\n/.test(s) ? "\n" : s.startsWith(q) ? q : "•"); rl.question(q, a => { rl.close(); res(a.trim()); }); }); }
 
@@ -229,6 +244,9 @@ async function cycle() {
         return { id: t.id, sub: t.sub, w: t.window || "kör", dir: t.dir, open: +(t.open || 0).toFixed(2), avg: t.avg ? +t.avg.toFixed(4) : null, tp: t.tp && t.tp.p ? +t.tp.p.toFixed(4) : null, tpWhy: t.tp && t.tp.why ? String(t.tp.why).slice(0, 80) : "",
           next: L && L.p > 0 ? { p: +L.p.toFixed(4), q: +((L.units || 1) * (t.unit || 0)).toFixed(2), why: String(L.why || "").slice(0, 60) } : null, t0: t.fills && t.fills[0] ? t.fills[0].t : null }; }); } catch { status.trades = null; }
 status.lastBar = lastBar; status.price = price;
+    // 2026-12-09 (Zsófi: „itt üzend meg, ha új kereskedés nyílik, zár, probléma van – az összes robotra és a paper trade-re”): a stratégia körei
+    //  (ugyanazok, mint a papír K1-ben) – nyitás, DCA, zárás – Telegramon. Induláskor a már meglévőket csendben megjelöli (nincs régi-üzenet-áradat).
+    try { tradeNews(((sim.sb && sim.sb.trades) || []).filter(t => t.sub && t.fills && t.fills.length && t.fills[0].t >= cfg.start), price); } catch (e) { log("figyelmeztetés", "értesítés: " + e.message); }
     const stale = Date.now() - (lastBar + 300000) > cfg.staleMs + 300000;   // lastBar = az utolsó LEZÁRT 5m gyertya (2026-12-05): egy gyertyányi csúszás belefér
     // 2026-12-07 (Zsófi: „Somáé érdekes lett” – 21:05:13 nyitott, 21:05:31 zárt egy shortot): ha már lezárult egy újabb gyertya, mint amiből a
     //  stratégia számolt (pl. induláskor a 20:55-ös a 21:00-ás helyett), a robot ebben a ciklusban nem ad új megbízást – a lemaradó adatból
