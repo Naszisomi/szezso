@@ -247,6 +247,16 @@ status.lastBar = lastBar; status.price = price;
       const eq = (bal.details || []).filter(d => MC.includes(d.ccy)).reduce((t, d) => t + (+d.eqUsd || +d.eq || 0), 0);
       await scanFlows(sub, o, MC); guard(sub, eq);
       let acts = plan(d, act, inst, { price });
+      // 2026-12-09 (Zsófi: „javítsd”): 12-08 07:50–07:55 a short stopja a TŐZSDÉN teljesült (a demó-szerződés ára elérte), a stratégia
+      //  viszont a valós szerződés gyertyáin még nem látta – a robot 07:55-kor piaci áron újranyitotta, 08:00-kor újra zárta. Ezért: ha egy
+      //  oldal pozíciója úgy csökkent, hogy mi nem küldtünk rá piaci csökkentést, és a stratégia kívánt mérete közben nem változott, akkor
+      //  ezen az oldalon NEM nyitunk újra, amíg a stratégia kívánt mérete nem változik (legfeljebb 60 percig).
+      { S.reo = S.reo || {}; const R = S.reo[sub] = S.reo[sub] || {}; const ctOf = q => Math.round(q / inst.ctVal / inst.lotSz) * inst.lotSz;
+        for (const side of ["long", "short"]) { const w = ctOf(d.pos[side] || 0), h = act.pos[side] || 0, P = R[side] || {};
+          if (P.hold && (w !== P.hold.want || Date.now() - P.hold.t > 3600000)) { log("figyelmeztetés", `${sub}: ${side} újranyitási tilalom vége (${w !== P.hold.want ? "a stratégia módosított" : "60 perc"})`); P.hold = null; }
+          if (!P.hold && P.have != null && h < P.have - 1e-9 && w === P.want && w > h) { P.hold = { want: w, t: Date.now() }; log("figyelmeztetés", `${sub}: a ${side} pozíció a tőzsdén csökkent (${P.have} → ${h} kontraktus, stop/TP) – a stratégia még nem látja, ezért nem nyitom újra, amíg nem módosít`); }
+          if (P.hold) acts = acts.filter(a => !(a.type === "market" && !a.reduceOnly && a.posSide === side));
+          R[side] = { ...P, have: h, want: w }; } }
       if (S.halt) acts = acts.filter(a => a.type.startsWith("cancel")).concat(act.orders.filter(x => (x.clOrdId || "").startsWith("sz")).map(x => ({ type: "cancel", clOrdId: x.clOrdId, why: "vészleállító" })));
       if (stale) { acts = acts.filter(a => a.type.startsWith("cancel")); log("figyelmeztetés", `${sub}: elavult adat – új megbízás nem megy ki`); }
       else if (behind) { const n0 = acts.length; acts = acts.filter(a => a.type.startsWith("cancel")); if (acts.length < n0) log("figyelmeztetés", `${sub}: a stratégia egy gyertyával lemaradt (${new Date(lastBar).toLocaleTimeString("hu-HU")}) – új megbízás csak a következő ciklusban`); }
@@ -262,6 +272,7 @@ status.lastBar = lastBar; status.price = price;
         log("teljesülés-ellenőrzés", `${sub}: piaci igazítás (${redM.map(m => `${m.posSide} ${m.sz}`).join(", ")}); a nyitott limitek: ${lim}; az elmúlt 30 perc ára – valós szerződés: ${rng(real.data || [])}${dm ? `, demó-szerződés: ${rng(Array.isArray(dm) ? dm : dm.data || [])}` : ""}`); }
         catch (e) { log("figyelmeztetés", "teljesülés-ellenőrzés: " + e.message); } }
       const res = await execute(o, TRADE_ID, acts, inst);
+      { const R = (S.reo || {})[sub]; if (R) for (const a of acts) if (a.type === "market" && R[a.posSide]) R[a.posSide].have += (a.reduceOnly ? -1 : 1) * a.sz; }   // a saját piaci megbízásunk utáni VÁRT méret – a következő ciklus csak az ettől való csökkenést tekinti tőzsdei zárásnak
       for (const r of res) log(r.ok ? "megbízás" : "elutasítva", `${sub}: ${r.type} ${r.side || ""} ${r.posSide || ""} ${r.px || ""} × ${r.sz || ""} – ${r.why}${r.ok ? "" : " – " + r.err}`);
       const bad = res.filter(r => !r.ok).length; rejects = bad ? rejects + bad : 0;
       if (rejects >= 6 && !S.paused) { S.paused = true; S.pausedAt = Date.now(); saveState(); notify("szezso – SZÜNET", "ismétlődő OKX-elutasítás – nézd meg a naplót"); }
@@ -306,7 +317,9 @@ status.lastBar = lastBar; status.price = price;
       if (fl >= 0.4) notify(fl >= 0.55 ? "szezso – RIASZTÁS: nagy lebegő mínusz" : "szezso – figyelmeztetés: lebegő mínusz", `${sub}: a lebegő mínusz a tőke ${Math.round(fl * 100)} %-a (határ: 65 %) – ár ${price}`, "upl:" + sub + ":" + (fl >= 0.55 ? 2 : 1));
       for (const c of x.pnl.closed || []) if (c.liq && !S.liqSeen?.[c.id || c.t]) { S.liqSeen = S.liqSeen || {}; S.liqSeen[c.id || c.t] = 1; notify("szezso – LIKVIDÁLÁS", `${sub}: ${c.side} ${c.hype} HYPE likvidálva @ ${c.closePx}`); saveState(); }
       const dW = Math.abs((x.want?.long || 0) - (x.haveHype?.long || 0)) + Math.abs((x.want?.short || 0) - (x.haveHype?.short || 0));
-      MISM[sub] = dW > 0.1 ? (MISM[sub] || 0) + 1 : 0;
+      // 2026-12-09: 1 kontraktus (0,1 HYPE) kerekítési különbség és a 2 %-os igazítási tűrés nem eltérés (óránként jött a 360,6 vs 360,7 figyelmeztetés)
+      const tolW = Math.max(inst.ctVal * inst.lotSz + 1e-6, 0.02 * Math.max((x.want?.long || 0) + (x.want?.short || 0), (x.haveHype?.long || 0) + (x.haveHype?.short || 0)));
+      MISM[sub] = dW > tolW ? (MISM[sub] || 0) + 1 : 0;
       if (MISM[sub] >= 3) notify("szezso – eltérés", `${sub}: a kívánt és a valós pozíció 3 ciklus óta eltér (kívánt L ${x.want?.long ?? 0} / S ${x.want?.short ?? 0}, valós L ${x.haveHype?.long ?? 0} / S ${x.haveHype?.short ?? 0})`, "mism:" + sub); }
     if (S.halt) notify("szezso – VÉSZLEÁLLÍTÁS", "a robot vészleállított állapotban van", "halt");
     // napi életjel reggel 8-kor (budapesti idő): ha ez elmarad, a robot vagy a gép leállt
