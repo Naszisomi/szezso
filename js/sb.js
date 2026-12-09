@@ -53,7 +53,7 @@ const OPENS = [["TWO", 18 * 60, true], ["TDO", 0], ["TAO", 20 * 60 + 30], ["TLO"
 //  felület darabolva tudja futtatni (simulateSB = egyben, a régi módon)
 export function simulateSB(bars, cfg) { const g = simulateSBGen(bars, cfg); let r = g.next(); while (!r.done) r = g.next(); return r.value; }
 export function* simulateSBGen(bars, cfg) {
-  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["oneAcct", "cfStop", "mr", "mrDir", "mrInv", "mrInvD", "mrRst", "mrB", "mrD", "mrNW", "mrC", "mrZ", "mrZm", "swg", "swgD1", "swgD2", "swgF", "swgSt", "swgR", "cfD1", "cfHM", "cfHMh", "beArm", "tailOwn", "reCap", "gpCap", "sClamp", "fillCap", "gpBud", "patGap", "pgX", "rtUnload", "crashAbsL", "crashAbsS", "tailL", "tailS", "tailStep", "ultraX", "dynL", "dlL", "dlS", "dlAbs", "dlAbsL", "dlAbsS", "dlStep", "dlF", "etap", "etapLeg", "etapMin", "etapX", "etapH", "zoneSz", "zoneMin", "zoneLv", "anchor", "anchorZ", "plusClose", "plusOpp", "coolH", "letraTp", "letraFlt", "letraMin", "letraFltMin", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace", "sigVbDir", "ts", "lsw", "lswN", "sbL4u", "cupX", "cmeOne", "sz", "szOnly", "szX", "szExt", "szConf", "szSize", "htf", "wyConf", "eqFloor", "noShortZ", "noLongZ", "resv", "trimStr", "xtr", "trimNoRe", "blockT", "boostT", "boostCap", "pnlG", "pnlGF", "maxDca", "dcaW", "dcaStop", "riskPct", "zoneN", "zoneWin", "zoneTol", "patFilt", "patTp", "patStop", "cdl", "vote", "voteBig", "voteX", "voteW", "circ", "circTp", "circUnload", "stink", "stinkMove", "mom", "momMove", "momRev", "momFlip", "momFrac", "swing", "vesz", "reserve", "v5Lev"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
+  const V0_ = cfg.v || V0, V = Object.assign(Object.create(V0_), Object.fromEntries(["oneAcct", "anc", "ancB", "ancN", "ancGap", "ancX", "cfStop", "mr", "mrDir", "mrInv", "mrInvD", "mrRst", "mrB", "mrD", "mrNW", "mrC", "mrZ", "mrZm", "swg", "swgD1", "swgD2", "swgF", "swgSt", "swgR", "cfD1", "cfHM", "cfHMh", "beArm", "tailOwn", "reCap", "gpCap", "sClamp", "fillCap", "gpBud", "patGap", "pgX", "rtUnload", "crashAbsL", "crashAbsS", "tailL", "tailS", "tailStep", "ultraX", "dynL", "dlL", "dlS", "dlAbs", "dlAbsL", "dlAbsS", "dlStep", "dlF", "etap", "etapLeg", "etapMin", "etapX", "etapH", "zoneSz", "zoneMin", "zoneLv", "anchor", "anchorZ", "plusClose", "plusOpp", "coolH", "letraTp", "letraFlt", "letraMin", "letraFltMin", "rkRev", "rkRevTp", "gapDca", "gapDir", "bnc", "bncRev", "revGuard", "cupGap", "cupDir", "cupH", "rkSplit", "d1Tgt", "d1Hold", "d1Min", "d1Inv", "cupAE", "cupBO", "vob", "vobGuard", "cme", "cmeGuard", "cmeExit", "cmeMin", "sigVb", "sigRs", "sigX", "bncTrack", "sbSpace", "sigVbDir", "ts", "lsw", "lswN", "sbL4u", "cupX", "cmeOne", "sz", "szOnly", "szX", "szExt", "szConf", "szSize", "htf", "wyConf", "eqFloor", "noShortZ", "noLongZ", "resv", "trimStr", "xtr", "trimNoRe", "blockT", "boostT", "boostCap", "pnlG", "pnlGF", "maxDca", "dcaW", "dcaStop", "riskPct", "zoneN", "zoneWin", "zoneTol", "patFilt", "patTp", "patStop", "cdl", "vote", "voteBig", "voteX", "voteW", "circ", "circTp", "circUnload", "stink", "stinkMove", "mom", "momMove", "momRev", "momFlip", "momFrac", "swing", "vesz", "reserve", "v5Lev"].filter(k => V0_[k] === undefined && cfg[k] !== undefined).map(k => [k, cfg[k]])));   // v4.58: a szabály-alapértékek a cfg-ből, a V felülírhatja
   // tükrözött piac (globalThis.SZ_ZMIR = C, ár → C/ár): Zsófi abszolút szintjei is tükrözve – a long szintek a short szintek tükörképei és fordítva
   if (globalThis.SZ_ZMIR && (V.dlAbs || V.crashAbsL || V.crashAbsS || V.tailL || V.tailS)) { const C = globalThis.SZ_ZMIR, m = x => x ? C / x : x;
     const aL = V.dlAbsL || [56.6, 38.8, 28.8], aS = V.dlAbsS || [90, 110, 150]; V.dlAbsL = aS.map(m); V.dlAbsS = aL.map(m);
@@ -134,6 +134,7 @@ export function* simulateSBGen(bars, cfg) {
     // V.cfStop (Zsófi, 2026-12-09 – „javítsd, mérd le”): a stoppal védett kör (pozitív stop a rész-TP / nullszint után, vagy kemény stop)
     //  a krach-keretbe csak a STOPIG számít – a stopon túli lábak és a stopon túli zuhanás nem terheli a keretet, így mellette más körök is
     //  rendes méretben nyílhatnak (12-08: a London long létrája miatt a délutáni minta + rés long csak 0,1 HYPE lett)
+    if (t.anc && t.ancLim > 0) cp = t.ancLim;   // a horgony a keretbe csak a következő 1D Volumatic OB-ig számít (ott cserélődik)
     if (V.cfStop) { const sp = t.stop != null && (t.tp1Hit || t.be) ? t.stop : t.hs; if (sp != null && sp > 0 && t.dir * (sp - cp) > 0) cp = sp; }
     t.legs.forEach((l, k) => { if (k >= (t.filled || 0) && t.dir * (l.p - cp) > 0) { q += l.units * t.unit; c += l.units * t.unit * l.p; } });
     return q > 0 ? -t.dir * (cp - c / q) * q : 0; };
@@ -988,7 +989,8 @@ export function* simulateSBGen(bars, cfg) {
       if (t.hg) continue;
       if (t.ido) { idoManage(t, b); continue; }
       if (t.v5k) { v5Manage(t, b); continue; }
-      if (t.mr) { mrManage(t, b, i); continue; }   // 2-2-es mobil rács (V.mr): saját lábak, TP1 60 % + következő kör, maradék pozitív stoppal a nagy célig   // v5 körök: csak a saját lábaik és a saját céljuk (a többi kilépési szabály nem vonatkozik rájuk)
+      if (t.mr) { mrManage(t, b, i); continue; }
+      if (t.anc) { ancManage(t, b, i); continue; }   // horgonyrendszer (V.anc): TP és DCA nélküli szélső kör, cseréje a következő 1D Volumatic OB-nál   // 2-2-es mobil rács (V.mr): saját lábak, TP1 60 % + következő kör, maradék pozitív stoppal a nagy célig   // v5 körök: csak a saját lábaik és a saját céljuk (a többi kilépési szabály nem vonatkozik rájuk)
       if (t.limExp && t.state === "vár" && b.t > t.limExp) { t.state = "lejárt"; t.closeT = b.t; continue; }
       if (t.pt && t.hs != null && t.state === "aktív" && t.lastFill !== b.t && (d > 0 ? b.l <= t.hs : b.h >= t.hs)) { closePart(t, t.open, t.hs - d * 2 * tk, b, "stop (1 ATR)", TAKER_); continue; }
       if (t.rec) {
@@ -1650,6 +1652,7 @@ export function* simulateSBGen(bars, cfg) {
         const eqR = sizeEq(t.sub, b.t); if (lossU > 0) { const cap = V.riskPct * eqR / lossU; if (t.unit > cap) t.unit = Math.max(0.0001, cap); } } }
     if (V.swg && t.unit > 0 && t.legs.length > 1) swgAdj(t, b);
     if (V.mr && t.unit > 0 && t.legs.length > 1 && t.state !== "lejárt") mrAdj(t, b);
+    if (V.anc && t.unit > 0 && t.legs && t.legs.length && t.state !== "lejárt" && !t.ext) ancAdj(t, b);
   }
   // V.swg (Zsófi, 2026-12-08 – „swing + dinamikus átlagár + tág DCA, a rács alternatívájaként”): a v4.81 jelei, helyei, irányszűrői
   //  és krach-kerete változatlanok; csak a kör pozíciókezelése más: belépő + legfeljebb 2 TÁG DCA a kör saját MÉRT lábszintjei közül
@@ -1746,6 +1749,47 @@ export function* simulateSBGen(bars, cfg) {
     if (b.t > t.mrStopT && (d > 0 ? b.l <= t.mrStop - tick : b.h >= t.mrStop + tick)) { closePart(t, t.open, gapPx(t.mrStop, d, b) - d * 2 * tick, b, "mobil rács pozitív stop", TAKER_); return; }
     if (hit(t.mrT2)) closePart(t, t.open, t.mrT2, b, t.mrBig ? "mobil rács nagy cél (4h/1D minta)" : "mobil rács 2. cél", MAKER);
   }
+  // V.anc (Zsófi, 2026-12-09 – horgonyrendszer): irányonként a LEGSZÉLSŐ kör a horgony: TP és DCA nélkül, fix méret (a közös tőke V.ancB
+  //  része, 0,1 / 0,2 / 0,3). Megengedett mínusz: a horgonytól ellenirányban a következő 1D Volumatic OB (long: az alatta lévő legközelebbi
+  //  bika blokk teteje; short: a fölötte lévő legközelebbi medve blokk alja; ha nincs, ±15 %). Ott a horgony cserélődik: ha van nyitott kör,
+  //  amelynek a nyeresége fedezi a horgony veszteségét (+ díjak), a kettő EGYÜTT zár (nullán vagy fölötte); ha nincs, a horgony a
+  //  veszteséggel zár (Zsófi: „A”); és az OB-nál új horgony nyílik. Először mindig horgony épül (az irány első köre), utána jönnek a rendes
+  //  körök: irányonként legfeljebb 3 a horgonyok között (4-4 összesen), a v4.81 jeleivel és DCA-jával; a horgonyon túl rendes kör nem nyílik.
+  var ANCR = false, AVOB = null;
+  function ancVob(d, e, T) { if (!AVOB) { const D = agg(86400000).map(x => ({ ...x, done: true })); AVOB = volumaticOB(D, 86400000); }
+    let best = null; for (const o of AVOB) { if (o.known > T || (o.dead != null && o.dead <= T) || o.bull !== (d > 0)) continue; const lv = d > 0 ? o.top : o.bot; if (d * (e - lv) / e < 0.01) continue; if (best == null || d * (lv - best) > 0) best = lv; }
+    return best ?? e * (1 - d * 0.15); }
+  function ancAdj(t, b) { const d = t.dir, e = t.legs[0].p, T = b.t + 300000;
+    const live = x => x !== t && !x.ext && x.dir === d && (x.state === "aktív" || x.state === "vár");
+    const A = trades.find(x => live(x) && x.anc);
+    if (!A || ANCR) { // horgony lesz
+      const eq = mrEq(t.sub, b.t), proto = t.legs[0];
+      t.legs = [Object.assign({}, proto, { p: e, units: 1, off: false })].concat([1, 2, 3].map(() => ({ p: d > 0 ? -1 : 1e12, why: "–", units: 0, off: true })));
+      t.anc = true; t.swg = "anc"; t.swgN = 1; t.hs = null; t.ancLim = ancVob(d, e, T); t.tp = { p: d > 0 ? 1e9 : 1e-9, why: "horgony – nincs TP" }; t.noTp1 = true;
+      t.unit = Math.floor((V.ancB ?? 0.2) * eq / e * 10) / 10; t.ancLegs = t.legs; t.ancUnit = t.unit;
+      if (!(t.unit > 0)) { t.state = "lejárt"; t.closeT = b.t; t.zoneBlocked = true; } return; }
+    // rendes kör: a horgonyon túl nem, és irányonként legfeljebb V.ancN (3)
+    const N = trades.filter(x => live(x) && !x.anc), gap = V.ancGap ?? 0.02;   // Zsófi: „azért nem egy dollárra kellene lenniük egymástól”
+    if (d * (A.legs[0].p - e) > 0 || N.length >= (V.ancN ?? 3) || N.some(x => Math.abs((x.avg || x.legs[0].p) - e) / e < gap)) { t.state = "lejárt"; t.closeT = b.t; t.zoneBlocked = true; } }
+  function ancManage(t, b, i) { const d = t.dir;
+    if (t.state === "vár") { if (t.limExp && b.t > t.limExp) { t.state = "lejárt"; t.closeT = b.t; return; } if (d > 0 ? b.l <= t.legs[0].p - tick : b.h >= t.legs[0].p + tick) fill(t, 0, b, MAKER); else return; }
+    if (t.state !== "aktív" || t.open <= 0) return;
+    if (t.sub && (V.subLiq ?? cfg.subLiq ?? true) && subLiqCheck(t.sub, b)) return;
+    // a horgony nyereséges zárása (V.ancX): "b" – a túloldali nagy (4h/1D) mintacél (a HYPE ott fordul); "c" – a túloldali következő 1D
+    //  Volumatic OB (a csere tükörképe); "a" – ha az összlebegő pozitív és a horgony nyereségben van, minden kör zár, a rács újrakezd
+    if (t.lastFill !== b.t && t.open > 0) { const X = V.ancX || "b";
+      if (t.ancTp == null && X !== "a") { if (X === "c") t.ancTp = ancVob(-d, t.avg, b.t + 300000); else { const SN = mrSz(b.t + 300000); const H = SN ? SN.hyps.filter(h => (h.tf === "4h" || h.tf === "1D") && h.dir === d && h.target != null && d * (h.target - t.avg) / t.avg >= 0.03) : []; t.ancTp = H.length ? H.map(h => h.target).sort((x, y) => d * (x - y))[0] : null; t.ancTpT = b.t; } }
+      if (X === "b" && t.ancTp == null && b.t - (t.ancTpT || 0) >= 14400000) { const SN = mrSz(b.t + 300000); const H = SN ? SN.hyps.filter(h => (h.tf === "4h" || h.tf === "1D") && h.dir === d && h.target != null && d * (h.target - t.avg) / t.avg >= 0.03) : []; t.ancTp = H.length ? H.map(h => h.target).sort((x, y) => d * (x - y))[0] : null; t.ancTpT = b.t; }
+      if (t.ancTp != null && (d > 0 ? b.h >= t.ancTp + tick : b.l <= t.ancTp - tick)) { closePart(t, t.open, t.ancTp, b, X === "c" ? "horgony nyereséges zárása: a túloldali 1D Volumatic OB" : "horgony nyereséges zárása: a túloldali nagy mintacél", MAKER); return; }
+      if (X === "a" && d * (b.c - t.avg) > 0) { const op = trades.filter(x => !x.ext && x.state === "aktív" && x.open > 0); const fl = op.reduce((x, q) => x + q.dir * (b.c - q.avg) * q.open - q.open * b.c * TAKER_, 0);
+        if (fl > 0 && op.length >= 2) { for (const q of op) closePart(q, q.open, b.c, b, "rács újrakezd: az összlebegő pozitív (horgony nyereségben)", TAKER_); for (const q of trades) if (!q.ext && q.state === "vár") { q.state = "lejárt"; q.closeT = b.t; } return; } } }
+    if (t.lastFill === b.t || !(d > 0 ? b.l <= t.ancLim : b.h >= t.ancLim)) return;
+    const px = t.ancLim, loss = d * (t.avg - px) * t.open + t.open * px * TAKER_;
+    // pár: a legnagyobb nyereségű nyitott kör, ha fedezi a horgony veszteségét
+    let pair = null, best = 0; for (const x of trades) { if (x === t || x.ext || x.state !== "aktív" || !(x.open > 0)) continue; const g = x.dir * (px - x.avg) * x.open - x.open * px * TAKER_; if (g >= loss && g > best) { best = g; pair = x; } }
+    closePart(t, t.open, gapPx(px, -d, b), b, pair ? "horgonycsere: a következő 1D Volumatic OB-nál, egy nyereséges körrel együtt nullán" : "horgonycsere: a következő 1D Volumatic OB-nál, veszteséggel (nem volt nullás pár)", TAKER_);
+    if (pair) closePart(pair, pair.open, px, b, "horgonycsere párja: a horgonnyal együtt zár", TAKER_);
+    ANCR = true; const n = openRk(d, b, px, null, 1, "Horgony (csere)", `a(z) #${t.id} horgony helyett`, atr[i], TAKER_, curLines); ANCR = false; if (n) n.ancPrev = t.id; }
   function swgAdj(t, b) {
     const d = t.dir, e = t.legs[0].p, P = t.legs.slice(1).filter(l => !l.off && l.p > 0 && l.p < 1e11).map(l => l.p).filter(p => d * (e - p) > 0).sort((x, y) => d * (y - x));
     if (!P.length) return;
@@ -2001,7 +2045,8 @@ export function* simulateSBGen(bars, cfg) {
       t.legs = [{ p: e, why: "minta + rés belépő", units: 1 }, { p: S, why: "DCA1 (a minta érvénytelenítési szintje)", units: 1 }, { p: S * (1 - d * 0.04), why: "DCA2 (+4 %)", units: 2 }, { p: S * (1 - d * 0.08), why: "DCA3 (+8 %)", units: 4 }];
       { const cu = crashCapUnit(t.sub, d, t.legs, e, sizeEq(t.sub, b.t)); if (isFinite(cu)) t.unit = Math.max(0, Math.min(t.unit, Math.floor(cu * 10) / 10)); }
       if (V.swg && t.unit > 0) swgAdj(t, b);
-      if (t.mr) { t.legs = t.mrLegs; t.unit = t.mrUnit; t.mrPatStop = S; }   // a mobil rács köre már az openRk-ban megkapta a lábait és a méretét (a belépő is töltött) – a minta + rés létrája nem írja felül   // a minta + rés köre a saját lábait az openRk UTÁN kapja – a swing-változat itt is érvényes
+      if (t.mr) { t.legs = t.mrLegs; t.unit = t.mrUnit; t.mrPatStop = S; }
+      if (t.anc) { t.legs = t.ancLegs; t.unit = t.ancUnit; }   // a mobil rács köre már az openRk-ban megkapta a lábait és a méretét (a belépő is töltött) – a minta + rés létrája nem írja felül   // a minta + rés köre a saját lábait az openRk UTÁN kapja – a swing-változat itt is érvényes
       t.fixTp = true; setTp(t, tp, `a minta mért célja (${x.name})`, b); } }
   // V.rtUnload (Zsófi, 2026-12-07 – „bele kell számolni, hogy az ár vissza fogja tesztelni eséskor is a kulcstámasz és ellenállás szinteket”):
   //  visszateszt-tehermentesítés. Kulcsszintek: VPOC (1h, 100), leggyakoribb ár (1h, 200), RBME/POI, a nyitott 1h rések szélei, a korrekciók
