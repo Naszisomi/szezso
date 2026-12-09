@@ -1688,6 +1688,7 @@ export function* simulateSBGen(bars, cfg) {
     const m = L1 && /EGYEZÉS (\d+)/.exec(L1.why || ""), strong = (m && +m[1] >= (V.mrC ?? 7)) || /order blokk/.test((L1 && L1.why) || ""), w = strong ? 4 : 3;
     const proto = t.legs[0]; t.legs = [Object.assign({}, proto, { p: e, units: 1, off: false }), { p: p1, why: `mobil rács DCA (${w}×${strong ? ", erős egyezés" : ""})`, units: w, off: false }, { p: d > 0 ? -1 : 1e12, why: "–", units: 0, off: true }, { p: d > 0 ? -1 : 1e12, why: "–", units: 0, off: true }];
     t.mr = true; t.swg = "mr"; t.swgN = 2; t.hs = null; t.mrW = w;
+    { const nx = P.find(l => d * (p1 - l.p) / e >= 0.02); t.mrNext = nx ? nx.p : p1 * (1 - d * (V.mrInvD ?? 0.10)); }
     // célok: TP1 = a kör saját célja; TP2 = a legközelebbi, TP1-en túli azonos irányú 4h/1D mintacél (különben TP1 + a TP1-ig tartó táv)
     const tp1 = t.tp && t.tp.p > 0 && d * (t.tp.p - e) > 0 ? t.tp.p : e * (1 + d * 0.03);
     const SN2 = mrSz(T), H = SN2 ? SN2.hyps.filter(h => (h.tf === "4h" || h.tf === "1D") && h.dir === d && (h.state === "alakul" || h.state === "kitört")) : [];
@@ -1709,13 +1710,25 @@ export function* simulateSBGen(bars, cfg) {
     //  érvénytelenedés = egy 4h gyertya TESTE a kör DCA-szintjén túl zár (a DCA kitöltve, a szerkezet letört) → a nyitott mennyiség
     //  50 %-a piaci áron zár; a kiegészítő DCA a következő mért szintre kerül (V.mrInvD, 10 %-kal a záróáron túl), a leadott mennyiségig
     //  – a krach-keret fölé nem. Újabb 4h testzárás a kiegészítő szinten túl → ismét 50 % (ismétlődik).
-    if (V.mrInv && t.filled >= 2 && (b.t + 300000) % 14400000 === 0 && cfg.bars4h) {
+    // V.mrInv módjai (Zsófi, 2026-12-09: „próbáld ki mindhármat”): mi jelzi, hogy a beragadt kör tényleg rossz helyen van –
+    //  "dir": a nagy (4h/1D) minták súlyozott iránya megfordult a kör ellen; "lvl": egy 4h zárás a DCA utáni KÖVETKEZŐ mért szinten
+    //  (a v4.81-létra következő lába, különben +10 %) is túl van; "pat": a kör saját mintája érvénytelen (4h testzárás a minta
+    //  érvénytelenítési szintjén túl – csak a minta + rés köröknél van ilyen szint); 1 / "body": a régi (4h testzárás a DCA-szinten túl).
+    //  Ekkor a nyitott mennyiség 50 %-a piaci áron zár; a kiegészítő DCA a következő mért szintre kerül, a leadott mennyiségig (krach-keret alatt).
+    if (V.mrInv && t.filled >= 2 && (b.t + 300000) % 14400000 === 0 && cfg.bars4h && t.lastFill !== b.t) {
       if (!MR4) { MR4 = new Map(); for (const x of cfg.bars4h) MR4.set(x.t + 14400000, x); }
-      const x = MR4.get(b.t + 300000), lvl = t.mrInvLvl ?? t.legs[1].p;
-      if (x && d * (lvl - x.c) > 0 && d * (x.o - x.c) > 0 && t.lastFill !== b.t) {   // 4h test a mi irányunkkal szemben, a szinten túl zárva
-        const q = t.open * 0.5; closePart(t, q, b.c, b, "mobil rács: minta érvénytelen (4h testzárás a szinten túl) – 50 % tehermentesítés", TAKER_); t.mrInvN = (t.mrInvN || 0) + 1;
-        const P2 = b.c * (1 - d * (V.mrInvD ?? 0.10)); let add = q; const cu = crashCapUnit(t.sub, d, [{ p: P2, units: 1 }], P2, sizeEq(t.sub, b.t)); if (isFinite(cu)) add = Math.min(add, Math.max(0, cu));
-        t.mrInvLvl = P2; t.mrAdd = add > 0 ? { p: P2, q: add } : null; return; } }
+      const x = MR4.get(b.t + 300000), M = V.mrInv; let trig = false, why = "";
+      if (x) {
+        if (M === 1 || M === "body") { const lvl = t.mrInvLvl ?? t.legs[1].p; trig = d * (lvl - x.c) > 0 && d * (x.o - x.c) > 0; why = "4h testzárás a DCA-szinten túl"; }
+        else if (M === "lvl") { const lvl = t.mrInvLvl ?? t.mrNext; trig = lvl != null && d * (lvl - x.c) > 0; why = "a következő mért szint is áttörve (4h zárás)"; }
+        else if (M === "pat") { const lvl = t.mrInvLvl ?? t.mrPatStop; trig = lvl != null && d * (lvl - x.c) > 0 && d * (x.o - x.c) > 0; why = "a kör mintája érvénytelen (4h testzárás a vonalon túl)"; }
+        else if (M === "dir") { const SN = mrSz(b.t + 300000); let vt = 0; if (SN) for (const h of SN.hyps) if ((h.tf === "4h" || h.tf === "1D") && (h.state === "alakul" || h.state === "kitört") && h.target != null && h.dir * (h.target - b.c) / b.c >= 0.03) vt += h.dir * (h.tf === "1D" ? 2 : 1) * (h.state === "kitört" ? 2 : 1);
+          const against = vt * d < 0; trig = against && !t.mrAgainst; t.mrAgainst = against; why = "a nagy minta iránya megfordult a kör ellen"; } }
+      if (trig) {
+        const q = t.open * 0.5; closePart(t, q, b.c, b, `mobil rács: ${why} – 50 % tehermentesítés`, TAKER_); t.mrInvN = (t.mrInvN || 0) + 1;
+        const P2 = M === "lvl" && t.mrNext != null && d * (b.c - t.mrNext) > 0 ? t.mrNext : b.c * (1 - d * (V.mrInvD ?? 0.10));
+        let add = q; const cu = crashCapUnit(t.sub, d, [{ p: P2, units: 1 }], P2, sizeEq(t.sub, b.t)); if (isFinite(cu)) add = Math.min(add, Math.max(0, cu));
+        t.mrInvLvl = P2 * (1 - d * (V.mrInvD ?? 0.10)); t.mrAdd = add > 0 ? { p: P2, q: add } : null; return; } }
     if (t.mrAdd && (d > 0 ? b.l <= t.mrAdd.p - tick : b.h >= t.mrAdd.p + tick)) { const a = t.mrAdd; t.mrAdd = null;
       const fee = a.q * a.p * MAKER; t.cost += a.q * a.p; t.qty += a.q; t.open += a.q; t.avg = (t.avg * (t.open - a.q) + a.p * a.q) / t.open; t.fees += fee; if (t.sub) realSub[t.sub] = (realSub[t.sub] || 0) - fee; real -= fee;
       t.fills.push({ t: b.t, p: a.p, qty: a.q, why: "kiegészítő DCA (érvénytelenedés után)", fee }); t.lastFill = b.t; t.mrStop = posStop(t.avg, d); events.push({ t: b.t, acc: "SB", sub: t.sub, pnl: -fee, trade: t.id, why: "SB kiegészítő DCA díj" }); return; }
@@ -1984,7 +1997,7 @@ export function* simulateSBGen(bars, cfg) {
       t.legs = [{ p: e, why: "minta + rés belépő", units: 1 }, { p: S, why: "DCA1 (a minta érvénytelenítési szintje)", units: 1 }, { p: S * (1 - d * 0.04), why: "DCA2 (+4 %)", units: 2 }, { p: S * (1 - d * 0.08), why: "DCA3 (+8 %)", units: 4 }];
       { const cu = crashCapUnit(t.sub, d, t.legs, e, sizeEq(t.sub, b.t)); if (isFinite(cu)) t.unit = Math.max(0, Math.min(t.unit, Math.floor(cu * 10) / 10)); }
       if (V.swg && t.unit > 0) swgAdj(t, b);
-      if (t.mr) { t.legs = t.mrLegs; t.unit = t.mrUnit; }   // a mobil rács köre már az openRk-ban megkapta a lábait és a méretét (a belépő is töltött) – a minta + rés létrája nem írja felül   // a minta + rés köre a saját lábait az openRk UTÁN kapja – a swing-változat itt is érvényes
+      if (t.mr) { t.legs = t.mrLegs; t.unit = t.mrUnit; t.mrPatStop = S; }   // a mobil rács köre már az openRk-ban megkapta a lábait és a méretét (a belépő is töltött) – a minta + rés létrája nem írja felül   // a minta + rés köre a saját lábait az openRk UTÁN kapja – a swing-változat itt is érvényes
       t.fixTp = true; setTp(t, tp, `a minta mért célja (${x.name})`, b); } }
   // V.rtUnload (Zsófi, 2026-12-07 – „bele kell számolni, hogy az ár vissza fogja tesztelni eséskor is a kulcstámasz és ellenállás szinteket”):
   //  visszateszt-tehermentesítés. Kulcsszintek: VPOC (1h, 100), leggyakoribb ár (1h, 200), RBME/POI, a nyitott 1h rések szélei, a korrekciók
