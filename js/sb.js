@@ -2016,7 +2016,11 @@ export function* simulateSBGen(bars, cfg) {
     const t = { id: ++id, acc: "SB", sub, rk: true, evt: true, swg: "evt", swgN: 3, dir, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: `Eseménykereskedés (${ev.nm})`,
       wkey: "ev" + b.t + dir, fvg: null, target: null, L: null, atr: atr[i], fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true,
       why: `${ev.nm}: ${ev.nm === "FOMC" ? "a sajtótájékoztató" : "a közlés"} után a sáv ${S.side > 0 ? "teteje" : "alja"} kisöpörve (${f3(S.side > 0 ? hi : lo)}), ≥ ${V.evtVx ?? 2}× volumennel, és visszazárt`, evR: { hi, lo, mid, e } };
-    setTp(t, mid, "eseménykereskedés: a sáv közepe (50 %)", b); trades.push(t); fill(t, 0, b, TAKER_);
+    if (V.evtFull) t.evFull = true;
+    // V.evtG (Zsófi, 2026-12-09): ha az esemény idején nincs nyitott (vagy függő) gridkör, az eseménykötés DCA1-szintjén a grid első tagja is belép (limit), és onnan a v4.81 szerint halad; ha van, az eseménykötés csak plusz kötés
+    const gridOn = trades.some(x => !x.evt && (x.state === "aktív" || x.state === "vár"));
+    setTp(t, mid, `eseménykereskedés: a sáv közepe (${t.evFull ? "100" : "50"} %)`, b); trades.push(t); fill(t, 0, b, TAKER_);
+    if (V.evtG && !gridOn) { const g = openRk(dir, b, p1, null, 1, `Eseménygrid (${ev.nm})`, `az eseménykereskedés DCA1-szintjén (${f3(p1)}) induló gridkör`, atr[i], "LIMIT", []); if (g) g.limExp = b.t + (V.evtGH ?? 24) * 3600e3; }
     logs.push({ key: t.wkey, idx: -2, t: b.t, fvg: null, placed: {}, miss: {}, log: [`Eseménykereskedés ${side(dir)} → ${sub}: belépő ${f3(e)}, DCA1 ${f3(p1)}, DCA2 ${f3(p2)}, TP ${f3(mid)}`] }); }
   function evtManage(t, b) { const d = t.dir, R = t.evR;
     if (t.state !== "aktív" || t.open <= 0) return;
@@ -2025,10 +2029,12 @@ export function* simulateSBGen(bars, cfg) {
     if (t.lastFill === b.t) return;
     const st = t.evStage || 0, T1 = st === 0 ? R.mid : st === 1 ? R.e : t.legs[1].p, T2 = st === 0 ? (d > 0 ? R.hi : R.lo) : st === 1 ? R.mid : R.e;
     // a robot ugyanezt lássa: a TP-megbízás mindig az aktuális szakasz célja (a rész előtt 50 %, utána a teljes maradék), a rész után a stop az átlagon, és nincs több DCA
-    if (!t.evHalf) { if (!t.tp || t.tp.p !== T1) t.tp = { p: T1, why: `eseménykereskedés: rész-TP ${st === 0 ? "a sáv közepén" : st === 1 ? "az eredeti belépőnél" : "a DCA1 szintjén"}` }; }
+    if (!t.evHalf) { if (!t.tp || t.tp.p !== T1) t.tp = { p: T1, why: `eseménykereskedés: ${t.evFull ? "TP (100 %)" : "rész-TP"} ${st === 0 ? "a sáv közepén" : st === 1 ? "az eredeti belépőnél" : "a DCA1 szintjén"}` }; }
     else { if (!t.tp || t.tp.p !== T2) t.tp = { p: T2, why: "eseménykereskedés: a maradék célja" }; t.splitDone = true; t.tp1Hit = true; t.stop = t.evStop; }
     const hit = p => d > 0 ? b.h >= p + tick : b.l <= p - tick;
     if (t.evHalf && (d > 0 ? b.l <= t.evStop - tick : b.h >= t.evStop + tick)) { closePart(t, t.open, gapPx(t.evStop, d, b), b, "eseménykereskedés: nullás stop (átlag + díj) a rész-TP után", TAKER_); return; }
+    // V.evtFull (Zsófi, 2026-12-09): a TP1-en a teljes eseménykötés zár (nincs 50–50)
+    if (t.evFull && hit(T1) && d * (T1 - t.avg) > 0) { closePart(t, t.open, T1, b, `eseménykereskedés: TP (100 %) ${st === 0 ? "a sáv közepén" : st === 1 ? "az eredeti belépőnél" : "a DCA1 szintjén"}`, MAKER); return; }
     if (!t.evHalf && hit(T1) && d * (T1 - t.avg) > 0) { closePart(t, t.open * 0.5, T1, b, `eseménykereskedés: rész-TP (50 %) ${st === 0 ? "a sáv közepén" : st === 1 ? "az eredeti belépőnél" : "a DCA1 szintjén"}`, MAKER); t.evHalf = true; t.evStop = t.avg * (1 + d * 2 * TAKER_); }
     if (hit(T2) && d * (T2 - t.avg) > 0) closePart(t, t.open, T2, b, `eseménykereskedés: TP ${st === 0 ? "a sáv túloldala" : st === 1 ? "a sáv közepe" : "az eredeti belépő"}`, MAKER); }
   function openRk(dir, b, e, sub, frac, window, why, atrv, fee, lines) {
