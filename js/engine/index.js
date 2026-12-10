@@ -27,6 +27,7 @@ import { crtSignals, vol3, crtLayer } from "./crt3.js";
 import { wyckoffScan, wyckoffLayer } from "./wyckoff2.js";
 import { wyckoffSchemaAll, wyckoffSchemaLayer } from "./wysem.js";
 import { wyComboLayer } from "./wycombo.js";
+import { wyRulesLayer } from "./wyrules.js";
 import { ipaScan, ipaLayer } from "./ipa.js";
 import { liqLayer } from "./liqmap.js";
 import { candleLayer } from "./candles2.js";
@@ -119,6 +120,8 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
   // Wyckoff-sémakövető (2026-12-10): alak-alapú illesztés a sémákhoz és Zsófi rajzaihoz, a mintafelismerő belső alakzataival – csak kijelzés
   if (layers.wy) { try { let hy = []; try { hy = structsNow(bars, barSec, daily).hyps; } catch (e) { /* belső minták nélkül is megy */ }
     ctx.wysem = wyckoffSchemaAll(bars, hy, barSec); items.push(...wyckoffSchemaLayer(bars, ctx.wysem)); } catch (e) { /* ne állítsa meg a motort */ } }
+  // Wyckoff-események szabály szerint (SC/BC, AR, ST, Spring/UTAD, Test, SOS/SOW, LPS/LPSY) a chart idősíkján
+  if (layers.wy) { try { items.push(...wyRulesLayer(bars, barSec, barSec <= 900 ? "15m" : barSec <= 3600 ? "1h" : barSec <= 14400 ? "4h" : "1D")); } catch (e) { /* ne állítsa meg a motort */ } }
   // Wyckoff-jelkombó (Zsófi, 2026-12-10): a várt fázispontokhoz mi áll össze (minta, gyertya, CRT, volumen, voldiv, fib, likviditás, Gann, kisebb TF, OF)
   if (layers.wk) { try { if (!ctx.wysem) ctx.wysem = wyckoffSchemaAll(bars, [], barSec);
     const wk = wyComboLayer(bars, barSec, ctx, { ofSig }); ctx.wycombo = wk.res; items.push(...wk.items); } catch (e) { /* ne állítsa meg a motort */ } }
