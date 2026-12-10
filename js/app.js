@@ -30,10 +30,10 @@ export const INSTRUMENTS = {
 const ACCOUNTS = ["Fő", "Al1", "Al2", "Al3", "Al4", "SB"];   // OKX: főszámla + 4 alszámla a rács, az 5. alszámla (SB) a silver bullet + extrém izo
 // fül -> elrendezés: [termék, számla] cellák
 const TABS = [
-  ...ACCOUNTS.map(a => ({ id: a, label: a, layout: "single", cells: [["HYPE", a]] })),
+  // (2026-12-10, Zsófi: „kiveheted azokat a füleket, amiket már nem használunk”) – csak a két (virtuális) számla; az Al2–Al4, SB és a 6×HYPE fül kikerült
+  ...ACCOUNTS.slice(0, 2).map(a => ({ id: a, label: a, layout: "single", cells: [["HYPE", a]] })),
   { id: "BTC", label: "BTC", layout: "single", cells: [["BTC", null]] },
   { id: "BNB", label: "BNB", layout: "single", cells: [["BNB", null]] },
-  { id: "6HYPE", label: "6×HYPE", layout: "six", cells: ACCOUNTS.slice(0, 6).map(a => ["HYPE", a]) },
   { id: "TRIO", label: "HYPE·BTC·BNB", layout: "three", cells: [["HYPE", null], ["BTC", null], ["BNB", null]] },
   ...["HYPE", "BTC", "BNB"].map(k => ({ id: "d" + k, label: k + " adat", layout: "data", key: k, cells: [] })),
   { id: "PAPER", label: "Papír", layout: "data", key: "HYPE", paper: true, cells: [] },

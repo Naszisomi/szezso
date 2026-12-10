@@ -150,8 +150,8 @@ export function renderPaper(el, plans, key, rerender) {
     }
     const lq = (sim.sb && sim.sb.liqs) || [];
     if (lq.length) o.push(`<p style="background:#FFEBEE;color:#B71C1C;padding:6px 10px;border-radius:6px"><b>Likvidáció a szimulációban:</b> ${lq.map(x => `${x.sub} ${fmtT.format(x.t)}`).join(", ")}</p>`);
-    o.push(`<div class="ptabs"><button data-mode="all" class="${all ? "on" : ""}">Összesen</button><button data-mode="sb" class="${mode === "sb" ? "on" : ""}">SB-rács</button><button data-mode="rk" class="${mode === "rk" ? "on" : ""}">RSI-KDJ + alakzat</button><button data-mode="safe" class="${mode === "safe" ? "on" : ""}">Biztos (SB számla)</button></div>`);
-    o.push(`<div class="ptabs">${["Összes", ...ALL_ACC].map(a => `<button data-acc="${a}" class="${a === acc ? "on" : ""}">${a}</button>`).join("")}</div>`);
+    o.push(`<div class="ptabs"><button data-mode="all" class="${all ? "on" : ""}">Összesen</button><button data-mode="rk" class="${mode === "rk" ? "on" : ""}">RSI-KDJ + alakzat</button></div>`);
+    o.push(`<div class="ptabs">${["Összes", ...ALL_ACC.slice(0, 2)].map(a => `<button data-acc="${a}" class="${a === acc ? "on" : ""}">${a}</button>`).join("")}</div>`);
   } else
   o.push(`<div class="ptabs"><button data-mode="all" class="${all ? "on" : ""}">Összesen (rács + SB)</button><button data-mode="grid" class="${mode === "grid" ? "on" : ""}">Rács (cross)</button><button data-mode="sb" class="${sb && !ext ? "on" : ""}">Silver bullet (SB számla)</button><button data-mode="ext" class="${ext ? "on" : ""}">Extrém izo (SB számla)</button><button data-mode="rsi" class="${rsiM ? "on" : ""}">RSI (${ACC_NAMES[ACC_NAMES.length - 1]})</button></div>`);
   if (rsiM) o.push(`<p class="muted">RSI kereskedés (a legalsó rácsszámlán): long, ha a 15m RSI < 30, J < 15, az előző 4h alja áttörve és a 4h RSI < 35 (short fordítva: 70 / 85 / teteje / 65). Cél az előző 1h teteje → DCA után a közepe → az alja. DCA: 4h RSI/KDJ jel, majd az előző napi alj kivétele (1/1/2). Végső kilépés 5 $-ral a 2. DCA után.</p>`);
@@ -210,7 +210,7 @@ export function renderPaper(el, plans, key, rerender) {
         Object.entries(G).sort((p, q) => q[1].net - p[1].net).map(([k, g]) => { const avgN = g.nh / (days * 24); return [k, g.n + (g.open ? ` (${g.open} nyitva)` : ""), g.neg, usd(g.net), usd(g.net / g.n), `${(g.hrs / g.n).toFixed(1)} óra`, usd(avgN, false), `${(avgN / 10 / cap * 100).toFixed(1)} %`, g.nh > 0 ? usd(g.net / (g.nh / 24) * 1000) : "–", usd(g.peak, false)]; }), "Még nincs kereskedés.") +
         `<p class="muted">A nettó a díjakkal és a nyitott körök lebegő eredményével együtt. „Átl. lekötött pozíció”: a nyitott pozíciók értéke átlagosan, a teljes időszakra elosztva. A pénz nagy része azért áll, mert a körök többsége már az első lábon TP-t ér, a méretezés viszont a teljes (4 lábas) kitöltésre és az összeomlás-próbára van szabva.</p>`);
       // 23/5 figyelő: az amerikai tőzsde 2026-12-06-tól 23/5-ben kereskedik – az SB-rács (NY-ülésre épülő ablakok) azóta is ugyanúgy hoz-e?
-      { const D235 = Date.UTC(2026, 11, 7, 2), DAY = 86400000, sbOnly = all.filter(t => kindOf(t) === "SB-rács"), rows = [];
+      if (RULES.v < 4.87) { const D235 = Date.UTC(2026, 11, 7, 2), DAY = 86400000, sbOnly = all.filter(t => kindOf(t) === "SB-rács"), rows = [];
         for (const [nm, a, b] of [["Előtte (60 nap)", D235 - 60 * DAY, D235], ["23/5 óta", D235, END]]) { const ts = sbOnly.filter(t => t.fills[0].t >= a && t.fills[0].t < b), d = Math.max(0, (Math.min(b, END) - a) / DAY);
           const net = ts.reduce((x, t) => x + t.realized - t.fees + (t.state === "aktív" ? t.dir * (sbs.last.c - t.avg) * t.open : 0), 0), neg = ts.filter(t => t.state === "lezárva" && t.realized - t.fees < 0).length;
           rows.push([nm, d >= 1 ? `${d.toFixed(0)} nap` : "még nincs", ts.length, d >= 1 ? (ts.length / d).toFixed(2) : "–", neg, usd(net), ts.length ? usd(net / ts.length) : "–", d >= 1 ? usd(net / d) : "–"]); }
