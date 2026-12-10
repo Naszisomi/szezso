@@ -395,22 +395,25 @@ http.createServer((req, res) => {
   if (req.url.startsWith("/status")) { res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify({ ...status, log: recent.slice(-80) })); return; }
   // gombok a Robot fülről: vészleállító és szünet PIN nélkül (biztonság felé), folytatás és mindent lezár csak PIN-nel
   if (req.method === "POST") { let body = ""; req.on("data", c => body += c); req.on("end", async () => { let j = {}; try { j = JSON.parse(body || "{}"); } catch {}
+    // (2026-12-10, Zsófi) honnan jött a gombnyomás: Tailscale-felhasználó (ha a tailscale serve átadja), cím, eszköz (böngésző-azonosítóból)
+    const ua = String(req.headers["user-agent"] || ""), dev = (ua.match(/\(([^)]*)\)/) || [, ua])[1].split(";").map(x => x.trim()).filter(x => x && !/^(Linux|U|wv|K|x64|Win64|KHTML.*)$/.test(x)).slice(0, 3).join(", ").slice(0, 70);
+    const who = [req.headers["tailscale-user-login"] && `Tailscale: ${req.headers["tailscale-user-login"]}`, `cím ${String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "?").replace(/^::ffff:/, "")}`, dev && `eszköz: ${dev}`].filter(Boolean).join(" · ");
     const okPin = String(j.pin || "") === String(pin), r = (code, msg) => { res.statusCode = code; res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify({ msg })); };
-    if (req.url === "/stop") { S.halt = true; saveState(); log("vészleállító", "a Robot fülről – minden függő megbízás törlése, új nem nyílik"); cycle(); return r(200, "Vészleállító bekapcsolva."); }
-    if (req.url === "/pause") { S.paused = true; S.pausedAt = Date.now(); saveState(); status.paused = true; log("szünet", "a Robot fülről"); pushDrive(); return r(200, "Szünet."); }
-    if (!okPin) return r(403, "Hibás PIN.");
+    if (req.url === "/stop") { S.halt = true; saveState(); log("vészleállító", `a Robot fülről – minden függő megbízás törlése, új nem nyílik (forrás: ${who})`); cycle(); return r(200, "Vészleállító bekapcsolva."); }
+    if (req.url === "/pause") { S.paused = true; S.pausedAt = Date.now(); saveState(); status.paused = true; log("szünet", `a Robot fülről (forrás: ${who})`); pushDrive(); return r(200, "Szünet."); }
+    if (!okPin) { log("figyelmeztetés", `hibás PIN a Robot fülről (${req.url}; forrás: ${who})`); return r(403, "Hibás PIN."); }
     if (req.url === "/update") {
       if (!WATCHED) return r(409, "A robot nem a figyelővel fut – zárd be az ablakát, és indítsd a start-robot.cmd-vel.");
       if (!status.update.available) return r(200, "Nincs új verzió.");
-      requestUpdate("a Robot oldalról (PIN)"); return r(200, "Frissítés: a robot a mostani ciklus után újraindul az új verzióval (kb. 1 perc)."); }
+      requestUpdate(`a Robot oldalról (PIN; forrás: ${who})`); return r(200, "Frissítés: a robot a mostani ciklus után újraindul az új verzióval (kb. 1 perc)."); }
     // be-/kifizetés kézi rögzítése (ha a kivonatból nem ismerte fel) és egy téves tétel törlése – PIN-nel
     if (req.url === "/flow") { const sub = String(j.acc || ""), amt = +j.amt; if (!cfg.accounts[sub]) return r(400, "Ismeretlen számla.");
-      if (!isFinite(amt) || amt === 0) return r(400, "Az összeg nem lehet 0 (befizetés: pozitív, kivét: negatív)."); addFlow(sub, amt, "kézi"); return r(200, "Rögzítve."); }
+      if (!isFinite(amt) || amt === 0) return r(400, "Az összeg nem lehet 0 (befizetés: pozitív, kivét: negatív)."); addFlow(sub, amt, "kézi"); log("pénzmozgás", `kézi rögzítés: ${sub} ${amt} $ (forrás: ${who})`); return r(200, "Rögzítve."); }
     if (req.url === "/flowdel") { const k = +j.idx, f = S.flows[k]; if (!f) return r(404, "Nincs ilyen tétel.");
       S.flows.splice(k, 1); const sub = f.to === "Külső" ? f.from : f.to, amt = f.to === "Külső" ? f.amt : -f.amt; if (S.peak[sub] != null) S.peak[sub] = Math.max(0, S.peak[sub] + amt);
-      saveState(); eng.setFlows(engFlows()); log("pénzmozgás", `törölve: ${f.from} → ${f.to} ${f.amt} $ (${f.src})`); return r(200, "Törölve."); }
-    if (req.url === "/resume") { S.paused = false; S.halt = false; S.warned = {}; try { fs.unlinkSync(path.join(DATA_DIR, "STOP")); } catch {} saveState(); log("folytatás", "a Robot fülről (PIN)"); cycle(); return r(200, "Folytatás."); }
-    if (req.url === "/closeall") { S.halt = true; saveState(); log("mindent lezár", "a Robot fülről (PIN, dupla megerősítés)");
+      saveState(); eng.setFlows(engFlows()); log("pénzmozgás", `törölve: ${f.from} → ${f.to} ${f.amt} $ (${f.src}; forrás: ${who})`); return r(200, "Törölve."); }
+    if (req.url === "/resume") { S.paused = false; S.halt = false; S.warned = {}; try { fs.unlinkSync(path.join(DATA_DIR, "STOP")); } catch {} saveState(); log("folytatás", `a Robot fülről (PIN; forrás: ${who})`); cycle(); return r(200, "Folytatás."); }
+    if (req.url === "/closeall") { S.halt = true; saveState(); log("mindent lezár", `a Robot fülről (PIN, dupla megerősítés; forrás: ${who})`);
       for (const [sub, o] of Object.entries(ex)) { try { const a = await readActual(o, TRADE_ID); const acts = a.orders.filter(x => (x.clOrdId || "").startsWith("sz")).map(x => ({ type: "cancel", clOrdId: x.clOrdId, why: "mindent lezár" }))
           .concat(a.algos.filter(x => (x.algoClOrdId || "").startsWith("sz")).map(x => ({ type: "cancelAlgo", algoId: x.algoId, why: "mindent lezár" })))
           .concat(["long", "short"].filter(ps => a.pos[ps] > 0).map(ps => ({ type: "market", posSide: ps, side: ps === "long" ? "sell" : "buy", reduceOnly: true, sz: a.pos[ps], why: "mindent lezár" })));
