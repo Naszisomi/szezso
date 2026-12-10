@@ -154,7 +154,7 @@ if (keys.google) { try { drive = new Drive(loadClient(), keys.google.refresh); l
   catch (e) { log("figyelmeztetés", "Drive: " + e.message); } }
 // GitHub-állapot (2026-12-07): óránként (és szünetnél) a privát tárolóba – Claude óránkénti figyelése ebből olvas. Kulcs nincs benne.
 let gh = null, ghErr = null;
-if (keys.telegram) { try { const { Tg } = await import("./telegram.mjs"); tg = new Tg(keys.telegram); log("indulás", "Telegram-riasztás: be"); } catch (e) { log("figyelmeztetés", "Telegram: " + e.message); } }
+if (keys.telegram) { try { const { Tg } = await import("./telegram.mjs"); tg = new Tg(keys.telegram); log("indulás", "Telegram: be (új kör, DCA, zárás, riasztások)"); tg.send("szezso robot elindult – Telegram-értesítés: új kör, DCA, zárás, baj esetén").catch(() => {}); } catch (e) { log("figyelmeztetés", "Telegram: " + e.message); } }
 if (keys.github) { try { gh = new GhState(keys.github); log("indulás", `GitHub-állapot: ${keys.github.repo} (óránként)`); } catch (e) { log("figyelmeztetés", "GitHub-állapot: " + e.message); } }
 // (2026-12-10, Zsófi) a napló (log.jsonl) óránként a privát tárolóba is: naplo/log-ÉÉÉÉ-HH-NN.jsonl (UTC-nap), így Somának nem kell
 //  külön elküldenie. Csak a log.jsonl sorai (config.json és keys.enc SOHA), tokenszűréssel; nap váltásakor az előző nap egyszer még véglegesítve.

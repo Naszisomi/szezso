@@ -1,4 +1,4 @@
-// Telegram-riasztás (2026-12-08, Zsófi: „a robot maga figyelmeztessen”) – a robot Soma gépéről küld üzenetet a telefonra, csak baj esetén.
+// Telegram-riasztás (2026-12-08, Zsófi: „a robot maga figyelmeztessen”) – a robot Soma gépéről küld üzenetet a telefonra: új kör, DCA, zárás (tradeNews) és baj esetén.
 // A bot-token titkosítva a keys.enc-ben (node robot/keys.mjs telegram); a tokent soha nem írjuk naplóba, státuszba vagy repóba.
 export class Tg {
   constructor({ token, chat }) { if (!/^\d+:[\w-]{30,}$/.test(token || "")) throw new Error("a bot-token formátuma nem jó"); if (!/^-?\d+$/.test(String(chat || ""))) throw new Error("a chat-azonosító nem szám"); this.token = token; this.chat = String(chat); }
