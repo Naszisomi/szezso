@@ -183,6 +183,10 @@ async function pushLogGh() {
     for (const d of todo) { if (!byDay[d]) continue; let txt = byDay[d].join("\n") + "\n"; if (txt.length > 9e5) txt = txt.slice(-9e5).replace(/^[^\n]*\n/, "");
       await gh.putText(`naplo/log-${d}.jsonl`, txt, `napló ${d} (${byDay[d].length} sor)`);
       if (d < today) { S.logDone = [...(S.logDone || []), d].slice(-30); saveState(); } }
+    // (2026-12-10, Zsófi: „nézd meg, milyen jelzéseket adott az order flow”) az order flow napló is (jelek + 5 perces vödrök), a vége ≤ 900 kB
+    for (const fn of fs.readdirSync(DATA_DIR).filter(f => /^of-.*\.jsonl$/.test(f))) { const fp = path.join(DATA_DIR, fn), sz = fs.statSync(fp).size, n2 = Math.min(sz, 9e5);
+      const b2 = Buffer.alloc(n2), fd2 = fs.openSync(fp, "r"); fs.readSync(fd2, b2, 0, n2, sz - n2); fs.closeSync(fd2);
+      let txt = b2.toString("utf8"); if (sz > n2) txt = txt.replace(/^[^\n]*\n/, ""); if (txt.trim()) await gh.putText(`naplo/${fn}`, txt, `order flow ${fn}`); }
   } catch (e) { if (!ghErr) log("figyelmeztetés", "napló-feltöltés (GitHub) sikertelen (a kereskedést nem érinti): " + e.message); }
 }
 async function pushGh(force) {
