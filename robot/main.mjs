@@ -293,19 +293,30 @@ async function logFills(sub, o) {
   S.fillT[sub] = maxT; if (n) saveState();
 }
 // (2026-12-10, Zsófi: „azt is építsd be”) napi összevetés: az előző nap (budapesti idő) valós realizált eredménye (tőke − lebegő változása,
-//  pénzmozgás nélkül – benne díj, csúszás, finanszírozás) a stratégia ugyanerre a napra számolt realizált eredményéhez (zárások − díjak) képest.
+//  pénzmozgás nélkül – benne díj, csúszás, finanszírozás) a stratégia ugyanarra a napra ÉLŐBEN látott realizált eredményéhez képest.
+//  JAVÍTVA (2026-12-10 13:29-es téves riasztás): a stratégia napi eredményét nem a mostani kóddal visszaszámolt múltból vesszük (egy
+//  kódjavítás után a múlt körei mások lehetnek, mint amit a robot akkor követett), hanem ciklusonként gyűjtjük: csak az ÚJ (az előző
+//  ciklus óta lezárt gyertyákon történt) töltések és zárások számítanak. Ha a napnak nem minden órája volt meg, nincs riasztás.
 //  Ha a különbség > 25 $: Telegram-üzenet a körökkel.
-function dailyCmp(sim) { try {
+function stratAcc(sim, lastBar) { try {
+  S.sAcc = S.sAcc || {}; const prev = S.sAccT, now = lastBar + 300000; S.sAccT = now; if (!prev || now <= prev) return;
+  const day = T => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Budapest" }).format(new Date(T));
+  const trades = ((sim.sb && sim.sb.trades) || []).filter(t => t.sub && t.fills && t.fills.length && t.fills[0].t >= cfg.start);
+  for (const t of trades) { const ev = []; for (const f of t.fills) ev.push([f.t + 300000, -(f.fee || 0)]); for (const e of t.exits || []) ev.push([e.t + 300000, (e.pnl || 0) - (e.fee || 0)]);
+    for (const [T, x] of ev) { if (!(T > prev && T <= now) || !x) continue; const k = day(T), A = S.sAcc[k] = S.sAcc[k] || { sum: 0, rows: {}, first: prev };
+      const nm = `${t.window || "kör"} ${sideHu(t.dir)}`; A.sum += x; A.rows[nm] = (A.rows[nm] || 0) + x; } }
+  { const k = day(now); S.sAcc[k] = S.sAcc[k] || { sum: 0, rows: {}, first: prev }; S.sAcc[k].last = now; }
+  for (const k of Object.keys(S.sAcc).sort().slice(0, -10)) delete S.sAcc[k];
+} catch (e) { log("figyelmeztetés", "stratégia-gyűjtő: " + e.message); } }
+function dailyCmp() { try {
   const t1 = dayStartBudapest(), t0 = dayStartBudapest(t1 - 1), day = new Date(t0 + 12 * 3600e3).toISOString().slice(0, 10);
   if (S.cmpDay === day || Date.now() < t1 + 10 * 60000) return; S.cmpDay = day; S.cmp = S.cmp || [];
-  const trades = ((sim.sb && sim.sb.trades) || []).filter(t => t.sub && t.fills && t.fills.length && t.fills[0].t >= cfg.start);
+  const A = (S.sAcc || {})[day], full = A && A.first <= t0 + 600000 && A.last >= t1 - 600000;
   for (const acc of Object.keys(status.accounts || {})) { const H = (S.eqHist || {})[acc] || [], at = T => H.find(h => h.t >= T && h.t < T + 3600e3);
-    const a = at(t0), b = at(t1); if (!a || !b) { log("összevetés", `${day} ${acc}: nincs elég óránkénti tőkeadat az összevetéshez`); continue; }
-    const subs = ONE && acc === ONE ? VIRT : [acc], inside = x => x.t + 300000 > t0 && x.t + 300000 <= t1;
+    const a = at(t0), b = at(t1); if (!a || !b || !full) { log("összevetés", `${day} ${acc}: nincs teljes napi adat (a robot nem futott végig, vagy ez az első nap) – most nincs összevetés`); continue; }
+    const subs = ONE && acc === ONE ? VIRT : [acc];
     const fl = S.flows.filter(f => f.t >= t0 && f.t < t1).reduce((x, f) => x + (subs.includes(f.to) && !subs.includes(f.from) ? f.amt : subs.includes(f.from) && !subs.includes(f.to) ? -f.amt : 0), 0);
-    const real = (b.eq - b.upl) - (a.eq - a.upl) - fl; let strat = 0; const rows = [];
-    for (const t of trades.filter(t => subs.includes(t.sub))) { let x = 0; for (const f of t.fills) if (inside(f)) x -= f.fee || 0; for (const e of t.exits || []) if (inside(e)) x += (e.pnl || 0) - (e.fee || 0);
-      if (Math.abs(x) > 1e-6) { strat += x; rows.push(`• ${t.window || "kör"} ${sideHu(t.dir)}: ${x >= 0 ? "+" : ""}${x.toFixed(2)} $`); } }
+    const real = (b.eq - b.upl) - (a.eq - a.upl) - fl, strat = A.sum, rows = Object.entries(A.rows).map(([k, v]) => `• ${k}: ${v >= 0 ? "+" : ""}${hu(v, 2)} $`);
     const diff = real - strat, rec = { day, acc, real: +real.toFixed(2), strat: +strat.toFixed(2), diff: +diff.toFixed(2) }; S.cmp.push(rec); if (S.cmp.length > 60) S.cmp.shift();
     log("összevetés", `${day} ${acc}: valós ${rec.real} $ · stratégia ${rec.strat} $ · különbség ${rec.diff} $`, { cmp: rec });
     if (Math.abs(diff) > 25) baj("⚠️ szezso – eltérés a stratégiától", `${day}, ${acc}: a valós realizált eredmény ${hu(real, 2)} $, a stratégia szerint ${hu(strat, 2)} $ – különbség ${diff >= 0 ? "+" : ""}${hu(diff, 2)} $\nkörök a stratégiában:\n${rows.join("\n") || "• nincs zárás/díj"}\n(a valósban benne van a díj, a csúszás és a finanszírozás is; a kitöltések a naplóban, „kitöltés”)`, "cmp:" + day + acc, "a naplóban a „kitöltés” sorok mutatják, melyik vétel/eladás tért el a stratégia árától; ha díjszint-eltérés, a szimulátor díját igazítjuk");
@@ -444,7 +455,7 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
         const A = Object.entries(status.accounts).filter(([, x]) => x && x.pnl && x.pnl.first), ch = A.reduce((y, [, x]) => y + x.pnl.first.change, 0);
         const pos = Object.entries(status.accounts).map(([sub, x]) => x && x.haveHype ? `${sub}: ${x.haveHype.long ? "L " + x.haveHype.long : ""}${x.haveHype.short ? " S " + x.haveHype.short : ""}`.trim() : "").filter(z => z && !/: $/.test(z)).join(", ") || "nincs pozíció";
         notify("szezso – napi jelentés", `él, ${cfg.mode === "demo" ? "demó" : cfg.mode}, v${RULES.v}, hibák: ${status.errors}; ár ${price}; ${A.length ? `összesen ${ch >= 0 ? "+" : ""}${ch.toFixed(0)} $ az indulás óta; ` : ""}pozíciók: ${pos}`, "daily:" + day); } }
-    dailyCmp(sim); if (!status.cmp && S.cmp) status.cmp = S.cmp.slice(-14);
+    stratAcc(sim, lastBar); dailyCmp(); if (!status.cmp && S.cmp) status.cmp = S.cmp.slice(-14);
     if (ONE) { status.oneBal = S.oneBal || null; status.oneSince = S.oneSince || null; }
     status.flows = S.flows.slice(-12).map((f, k, A) => ({ ...f, idx: S.flows.length - A.length + k }));
     ERRN = 0; status.last = Date.now(); status.paused = S.paused; status.halt = S.halt; status.ms = Date.now() - t0;
