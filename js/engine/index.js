@@ -25,6 +25,7 @@ import { dgtMove, mostTouched, premiumDiscount, goldenPocketZones, elliott, oteA
 import { tgif, tgifLayer, volDivergence, volDivLayer } from "./extra.js";
 import { crtSignals, vol3, crtLayer } from "./crt3.js";
 import { wyckoffScan, wyckoffLayer } from "./wyckoff2.js";
+import { wyckoffSchema, wyckoffSchemaLayer } from "./wysem.js";
 import { ipaScan, ipaLayer } from "./ipa.js";
 import { liqLayer } from "./liqmap.js";
 import { candleLayer } from "./candles2.js";
@@ -113,6 +114,9 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
   if (layers.liq) { try { items.push(...liqLayer(bars.filter(b => b.done !== false))); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.ipa) { try { items.push(...ipaLayer(bars, ipaScan(bars.filter(b => b.done !== false)), 10)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.wy) { try { items.push(...wyckoffLayer(bars, wyckoffScan(bars.filter(b => b.done !== false)), 2)); } catch (e) { /* a Wyckoff-réteg hibája ne állítsa meg a motort */ } }
+  // Wyckoff-sémakövető (2026-12-10): alak-alapú illesztés a sémákhoz és Zsófi rajzaihoz, a mintafelismerő belső alakzataival – csak kijelzés
+  if (layers.wy) { try { let hy = []; try { hy = structsNow(bars, barSec, daily).hyps; } catch (e) { /* belső minták nélkül is megy */ }
+    ctx.wysem = wyckoffSchema(bars, hy); items.push(...wyckoffSchemaLayer(bars, ctx.wysem)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.mt && ctx.pat2) { try { items.push(...patterns2Layer(bars, barSec, ctx.pat2)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.fk && tick === 0.001) { try { items.push(...scenarioLayer(bars)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.cme) { try { items.push(...cmeLayer(bars, ny)); } catch (e) { /* ne állítsa meg a motort */ } }
