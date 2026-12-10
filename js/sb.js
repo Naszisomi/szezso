@@ -312,7 +312,13 @@ export function* simulateSBGen(bars, cfg) {
   // kísérlet (Zsófi, 2026-12-03): V.cup = "rim" | "handle" | "both" – csésze-fül 1h/4h: a jobb peremen ellenirányú kör (a fül visszahúzása),
   // a fül alján (Fib 0,382/0,5/0,618) a csésze irányába; V.gapR = min. méret ATR-ben – a Rések réteg (gyertyatest-szakadás) 1h/4h
   // réseinek első érintése: a rés felől ellenirányú DCA-kör (fölötte levő piros rés → short, alatta levő zöld rés → long)
-  const agg = ms => { const m = []; for (const x of bars) { const k = x.t - x.t % ms, g = m[m.length - 1]; if (!g || g.t !== k) m.push({ t: k, o: x.o, h: x.h, l: x.l, c: x.c, v: x.v || 0, done: true }); else { g.h = Math.max(g.h, x.h); g.l = Math.min(g.l, x.l); g.c = x.c; g.v += x.v || 0; } } m.pop(); return m; };
+  const agg = ms => { const m = []; for (const x of bars) { const k = x.t - x.t % ms, g = m[m.length - 1]; if (!g || g.t !== k) m.push({ t: k, o: x.o, h: x.h, l: x.l, c: x.c, v: x.v || 0, done: true }); else { g.h = Math.max(g.h, x.h); g.l = Math.min(g.l, x.l); g.c = x.c; g.v += x.v || 0; } }
+    // (2026-12-10 javítás) az utolsó csoportot csak akkor dobja el, ha tényleg befejezetlen. Korábban mindig eldobta: az appban ez
+    //  helyes volt (ott a futó 5m gyertya is benne van), de a robot dec. 5. óta csak lezárt gyertyákat ad át, így pl. 06:00:30-kor a
+    //  teljes 05:00–06:00-s órát is eldobta, és az „1h záráskor” jelek (V-visszapattanás, relatív erő, teknősleves …) 5 perccel később,
+    //  rosszabb áron jöttek. Most: befejezett, ha az utolsó LEZÁRT gyertya vége eléri a csoport végét.
+    const L = bars[bars.length - 1], st = bars.length > 1 ? L.t - bars[bars.length - 2].t : 300000, g = m[m.length - 1];
+    if (g && !(L.done !== false && L.t + st >= g.t + ms)) m.pop(); return m; };
   let MAGH = null, MAGHi = null, MAGG = null;
   const XEV = new Map(); const xev = (T, o) => { const L = XEV.get(T) || []; L.push(o); XEV.set(T, L); };
   if (V.cup || V.gapR) for (const [tf, ms] of [["1h", 3600000], ["4h", 14400000]]) {
