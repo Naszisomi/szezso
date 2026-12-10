@@ -319,7 +319,7 @@ function dailyCmp() { try {
     const real = (b.eq - b.upl) - (a.eq - a.upl) - fl, strat = A.sum, rows = Object.entries(A.rows).map(([k, v]) => `• ${k}: ${v >= 0 ? "+" : ""}${hu(v, 2)} $`);
     const diff = real - strat, rec = { day, acc, real: +real.toFixed(2), strat: +strat.toFixed(2), diff: +diff.toFixed(2) }; S.cmp.push(rec); if (S.cmp.length > 60) S.cmp.shift();
     log("összevetés", `${day} ${acc}: valós ${rec.real} $ · stratégia ${rec.strat} $ · különbség ${rec.diff} $`, { cmp: rec });
-    if (Math.abs(diff) > 25) baj("⚠️ szezso – eltérés a stratégiától", `${day}, ${acc}: a valós realizált eredmény ${hu(real, 2)} $, a stratégia szerint ${hu(strat, 2)} $ – különbség ${diff >= 0 ? "+" : ""}${hu(diff, 2)} $\nkörök a stratégiában:\n${rows.join("\n") || "• nincs zárás/díj"}\n(a valósban benne van a díj, a csúszás és a finanszírozás is; a kitöltések a naplóban, „kitöltés”)`, "cmp:" + day + acc, "a naplóban a „kitöltés” sorok mutatják, melyik vétel/eladás tért el a stratégia árától; ha díjszint-eltérés, a szimulátor díját igazítjuk");
+    if (Math.abs(diff) > 25) baj("📊 szezso – napi összevetés", `${day}, ${acc}: a valós realizált eredmény ${hu(real, 2)} $, a stratégia szerint ${hu(strat, 2)} $ – különbség ${diff >= 0 ? "+" : ""}${hu(diff, 2)} $\nkörök a stratégiában:\n${rows.join("\n") || "• nincs zárás/díj"}\n(a valósban benne van a díj, a csúszás és a finanszírozás is; a kitöltések a naplóban, „kitöltés”)`, "cmp:" + day + acc, "a naplóban a „kitöltés” sorok mutatják, melyik vétel/eladás tért el a stratégia árától; ha díjszint-eltérés, a szimulátor díját igazítjuk");
   }
   saveState(); status.cmp = S.cmp.slice(-14); } catch (e) { log("figyelmeztetés", "napi összevetés: " + e.message); } }
 let rejects = 0, running = false;
