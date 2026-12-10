@@ -1,0 +1,35 @@
+Mintakereskedés (V.patTr, v4.84/4.86 alapon), 2026-12-10
+2 év, min. 2 megerősítés: összesen 511 445 $ (alap 581 848), a Mintakereskedés 1128 kör −16 615 $
+2 év, min. 3: összesen 636 054 $, a Mintakereskedés 202 kör +23 267 $ (1 vesztes, −15 868)
+
+csomag, min. 3, 15m+1h+4h:
+valós 18 hó                      nettó    207553 $  likvidáció 0  vészfék 0  együtt 56 % (100494 $, 2026-01-21T17:35)
+valós 2 év                       nettó    636054 $  likvidáció 0  vészfék 0  együtt 57 % (232254 $, 2026-01-21T17:35)
+mélyebb zuhanás (−61 %)          nettó    617677 $  likvidáció 0  vészfék 0  együtt 57 % (227482 $, 2026-01-21T17:35)
+tükrözött piac                   nettó    142420 $  likvidáció 0  vészfék 0  együtt 29 % (44659 $, 2025-04-07T06:50)
+A: a rajz                        nettó     81106 $  likvidáció 0  vészfék 0  együtt 37 % (67489 $, 2028-10-06T22:40)
+B: disztribúció, mosttól         nettó     23057 $  likvidáció 0  vészfék 0  együtt 37 % (46452 $, 2028-10-06T22:40)
+B: a SOW után (friss tőke)       nettó     -8363 $  likvidáció 0  vészfék 0  együtt 37 % (34785 $, 2028-10-06T22:40)
+B: az UT után, disztribúció      nettó    -24578 $  likvidáció 0  vészfék 0  együtt 57 % (54701 $, 2027-08-27T02:25)
+B2: re-akkumuláció, mosttól      nettó     24648 $  likvidáció 0  vészfék 0  együtt 43 % (60898 $, 2027-08-27T02:25)
+B2: az UT után, re-akkumuláció   nettó     -6016 $  likvidáció 0  vészfék 0  együtt 57 % (54701 $, 2027-08-27T02:25)
+C1R: SOW 38, reakk               nettó     46319 $  likvidáció 0  vészfék 0  együtt 58 % (76326 $, 2028-06-12T16:25)
+C1D: SOW 38, disztribúció        nettó     77778 $  likvidáció 0  vészfék 0  együtt 54 % (68950 $, 2027-12-31T22:30)
+C2R: SOW 54, reakk               nettó     53573 $  likvidáció 0  vészfék 0  együtt 57 % (78969 $, 2028-06-12T16:25)
+C2D: SOW 54, disztribúció        nettó     84124 $  likvidáció 0  vészfék 0  együtt 54 % (70990 $, 2027-12-31T22:30)
+
+csomag, min. 3, 15m+4h:
+valós 18 hó                      nettó    205111 $  likvidáció 0  vészfék 0  együtt 56 % (99397 $, 2026-01-21T17:35)
+valós 2 év                       nettó    626077 $  likvidáció 0  vészfék 0  együtt 57 % (226839 $, 2026-01-21T17:35)
+mélyebb zuhanás (−61 %)          nettó    589841 $  likvidáció 0  vészfék 0  együtt 57 % (221878 $, 2026-01-21T17:35)
+tükrözött piac                   nettó    145072 $  likvidáció 0  vészfék 0  együtt 29 % (44400 $, 2025-04-07T06:50)
+A: a rajz                        nettó     88634 $  likvidáció 0  vészfék 0  együtt 37 % (70427 $, 2028-10-06T22:40)
+B: disztribúció, mosttól         nettó     24761 $  likvidáció 0  vészfék 0  együtt 37 % (47434 $, 2028-10-06T22:40)
+B: a SOW után (friss tőke)       nettó    -10774 $  likvidáció 0  vészfék 0  együtt 37 % (33806 $, 2028-10-06T22:40)
+B: az UT után, disztribúció      nettó    -25984 $  likvidáció 0  vészfék 0  együtt 58 % (54037 $, 2027-08-27T02:25)
+B2: re-akkumuláció, mosttól      nettó     26588 $  likvidáció 0  vészfék 0  együtt 47 % (67771 $, 2027-08-27T02:25)
+B2: az UT után, re-akkumuláció   nettó     -8228 $  likvidáció 0  vészfék 0  együtt 58 % (54037 $, 2027-08-27T02:25)
+C1R: SOW 38, reakk               nettó     49885 $  likvidáció 0  vészfék 0  együtt 64 % (85847 $, 2028-06-12T16:25)
+C1D: SOW 38, disztribúció        nettó     78820 $  likvidáció 0  vészfék 0  együtt 54 % (70171 $, 2027-12-31T22:30)
+C2R: SOW 54, reakk               nettó     57581 $  likvidáció 0  vészfék 0  együtt 61 % (87340 $, 2028-06-12T16:25)
+C2D: SOW 54, disztribúció        nettó     85937 $  likvidáció 0  vészfék 0  együtt 57 % (75704 $, 2027-12-31T22:30)
