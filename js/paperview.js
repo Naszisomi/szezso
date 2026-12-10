@@ -181,7 +181,7 @@ export function renderPaper(el, plans, key, rerender) {
   } else if (sub === "ord") {
     const rows = [], OFX = globalThis.szezsoFlow ? ofContext(globalThis.szezsoFlow.insts.map(x => x.instId).filter(x => x.startsWith("HYPE"))) : null;
     for (const t of ordTrades) {
-      if (t.state === "vár" || (t.state === "aktív" && !t.exits.length)) t.legs.forEach((l, i) => { if (i >= t.filled) rows.push([t.sub || t.acc, t.dir > 0 ? "Vétel" : "Eladás", "Limit", (l.units * t.unit).toFixed(1), f(l.p), i ? "DCA" + i : "entry", fmtT.format(t.from), ofHint(OFX, i ? "dca" : "entry", t.dir, l.p)]); });
+      if (t.state === "vár" || (t.state === "aktív" && !t.exits.length)) t.legs.forEach((l, i) => { if (i >= t.filled && !l.off) rows.push([t.sub || t.acc, t.dir > 0 ? "Vétel" : "Eladás", "Limit", (l.units * t.unit).toFixed(1), f(l.p), i ? "DCA" + i : "entry", fmtT.format(t.from), ofHint(OFX, i ? "dca" : "entry", t.dir, l.p)]); });
       if (OPEN.includes(t.state) && t.tps) t.tps.forEach((x, i) => { if (t.shares[i] && !t.tpHit.includes(i)) rows.push([t.acc, t.dir > 0 ? "Eladás" : "Vétel", "Limit (TP)", (t.qty * t.shares[i]).toFixed(1), f(x.p), (i < 3 ? "TP" + (i + 1) : "swing") + " · " + esc(x.why), "–", ofHint(OFX, "tp", t.dir, x.p)]); });
       if (OPEN.includes(t.state) && slOf(t) != null) rows.push([t.sub || t.acc, t.dir > 0 ? "Eladás" : "Vétel", "Stop", t.open.toFixed(1), f(slOf(t)), "pozitív stop", fmtT.format(t.stopT || t.beT || t.be2T || t.rkBeT || t.from), ofHint(OFX, "stop", t.dir, slOf(t))]);
     }

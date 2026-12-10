@@ -567,12 +567,12 @@ export class PlanManager {
       const open = t.state === "aktív" || t.state === "részben" || t.state === "védett", today = t.day === T0;
       // nyitott, várakozó, és a ma lezárt kereskedések (szürkén); a lejárt megbízások nem
       if (!(open || t.state === "vár" || (t.state === "lezárva" && (today || t.closeT >= T0)))) continue;
-      const sb = t.acc === "SB", sd = (t.rk ? "RSI " : t.safe ? "Biztos " : sb ? (t.sub && t.sub !== "SB" ? "Rács-SB " : "SB ") : "") + (t.dir > 0 ? "L" : "S"), old = !today && !sb, pre = old ? `${fmtDay.format(t.day)} ` : "";
+      const sb = t.acc === "SB", sd = (t.evt ? "Esemény " : t.rk ? "RSI " : t.safe ? "Biztos " : sb ? (t.sub && t.sub !== "SB" ? "Rács-SB " : "SB ") : "") + (t.dir > 0 ? "L" : "S"), old = !today && !sb, pre = old ? `${fmtDay.format(t.day)} ` : "";
       const t1 = Math.min(Math.max(t.from, lastT - 40 * bs), lastT - 12 * bs);
       const day = s.days.find(x => x.T === t.day), primary = day && day.primary === t.dir;
       const w = !old && primary && !sb ? 3 : 2, base = sb ? "#9C27B0" : old ? COL.old : t.dir > 0 ? COL.long : COL.short;
       const rows = [];
-      t.legs.forEach((l, i) => rows.push({ y: l.p, text: `${pre}${sd}${i ? "DCA" + i : "E"} ${f(l.p)}`, done: i < t.filled, width: i ? Math.max(1, w - 1) : w, style: i ? "dotted" : "solid" }));
+      t.legs.forEach((l, i) => { if (!l.off) rows.push({ y: l.p, text: `${pre}${sd}${i ? "DCA" + i : "E"} ${f(l.p)}`, done: i < t.filled, width: i ? Math.max(1, w - 1) : w, style: i ? "dotted" : "solid" }); });   // (2026-12-10) a kikapcsolt láb (off, pl. eseménykör 4. lába) nem rajzolódik
       if (t.tps) t.tps.forEach((x, i) => { if (t.shares[i]) rows.push({ y: x.p, text: sb ? `${sd}${t.tps.length > 1 ? "TP" + (i + 1) : "TP"} ${f(x.p)}${t.tps.length > 1 ? " · " + Math.round(t.shares[i] * 100) + "%" : ""}` : `${pre}${sd}${i < 3 ? "TP" + (i + 1) : "SWING"} ${f(x.p)} · ${Math.round(t.shares[i] * 100)}%`, done: t.tpHit.includes(i), width: Math.max(1, w - 1), style: "dashed" }); });
       if (t.stop != null) rows.push({ y: t.stop, text: `${pre}${sd}SL+ ${f(t.stop)}`, done: t.exits.some(e => /^pozitív stop/.test(e.why)), width: 1, style: "dashed", color: "#616161" });
       if (open && t.open > 0) items.push({ type: "dot", t: Math.max(t.fills[0].t, t1), p: t.avg, r: 7, color: "#B8860B", fill: "#FFD700" });   // arany pötty: a futó pozíció átlagára (a látható szakaszon)
