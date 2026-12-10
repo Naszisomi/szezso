@@ -74,7 +74,7 @@ export const ALT_V = { crashDn: 0.75, crashUp: 1.0, noShortZ: 0.3 };
 export const ALT_V_MER = { mer: "up", merSolo: 1, merF: [1, 1, 1.1, 1.2, 1.3, 1.4], merMax: 1.5 };
 const osszBucket = (kind, t) => /^elo/.test(kind) ? Math.floor(t / 3600000) : Math.floor(t / 86400000);
 // a szimulátor javításainak sorszáma (2026-12-10): ha nő, a tárolt Papír-eredmény magától újraszámolódik (szabályváltozás nélkül is)
-const SIM_FIX = 3;   // 3: újra-DCA a nyitóáron, ha a gyertya a limiten túl nyit; 1: az 1h-s összerakás utolsó órája; 2: eseménykötés az élő kezdés előtt
+const SIM_FIX = 4;   // 4: a minta-belépők a kezdés előtt nem nyitnak kört; 3: újra-DCA a nyitóáron, ha a gyertya a limiten túl nyit; 1: az 1h-s összerakás utolsó órája; 2: eseménykötés az élő kezdés előtt
 export const RULES = { v: 4.89, date: "2026-12-10", reset: 52,   // reset 45: javítás – a pozitív stop résnél a nyitóáron teljesül (a független ellenőrző találta)
   note: "felosztás (v4.55-től): Fő és Al1 51 000–51 000 $ – SB-rács, RSI-KDJ-csoport, gapzárás és reverse körök; SB és Al2–Al4 0 $. A részleteket a változásnapló sorolja fel",
   changes: [
@@ -508,9 +508,9 @@ export class PlanManager {
     if (key === "HYPE") { await this.loadFund(); if (RULES.v >= 4.62) await this.loadCme(); }
     if (this.insts[key].short !== "HYPE") return null;
     // v4.55: „2 év + élő” (kind "h24") a data/h24-hype.json-ból (2024.12.18-tól); a 180 nap és a 18 hónap a h18-ból
-    const kB = /B$/.test(kind), kb = kind.replace(/B$/, ""), ELO = kb === "elo", LS = +getPref("paper.liveStart", 1795647600000);
+    const kB = /B$/.test(kind), kb = kind.replace(/B$/, ""), ELO = kb === "elo", Y1 = kb === "y1", LS = +getPref("paper.liveStart", 1795647600000);
     // „elo” (v4.66): az Élő nézet ugyanazzal a hosszú előzménnyel számol, mint a 2 éves (a kezdés előtti 200 nap a jelzők bemelegítése, új kör csak a kezdéstől)
-    const FILE = kb === "h24" || ELO ? "data/h24-hype.json" : "data/h18-hype.json";
+    const FILE = kb === "h24" || ELO || Y1 ? "data/h24-hype.json" : "data/h18-hype.json";
     this.osszBases = this.osszBases || {};
     if (!this.osszBases[FILE]) {
       const r = await fetch(FILE, { cache: "no-cache" });
@@ -535,9 +535,9 @@ export class PlanManager {
         return hit.sim; } }
     const m = (a, b) => this.merge(a, b || []);
     // 180 nap: ugyanabból az adatból, csak az utolsó 180 nap tervei (a jelzők a teljes előzményből számolnak)
-    const from = ELO ? LS - 200 * DAY : kb === "h18" || kb === "h24" ? (B.from ?? Math.min(...Object.values(B.days).map(x => x.T))) : B.until - 180 * DAY, bd = Object.fromEntries(Object.entries(B.days).filter(([, x]) => x.T >= from));
+    const Y1T = Y1 ? B.until - 365 * DAY : 0, from = ELO ? LS - 200 * DAY : Y1 ? Y1T - 200 * DAY : kb === "h18" || kb === "h24" ? (B.from ?? Math.min(...Object.values(B.days).map(x => x.T))) : B.until - 180 * DAY, bd = Object.fromEntries(Object.entries(B.days).filter(([, x]) => x.T >= from));
     const src = { d: { bars5: m(B.bars5, d.bars5), bars15: m(B.bars15, d.bars15), bars: m(B.bars, d.bars), bars4: m(B.bars4, d.bars4), daily: m(B.daily, d.daily) },
-      st: { days: { ...bd, ...st.days } }, v: kB ? (RULES.v >= 4.76 ? REAL_V_475 : { ...REAL_V, ...(RULES.v >= 4.69 ? ALT_V : { sigX: RULES.v >= 4.67 ? 0.5 : 1 }) }) : REAL_V, startT: ELO ? LS : 0 };
+      st: { days: { ...bd, ...st.days } }, v: kB ? (RULES.v >= 4.76 ? REAL_V_475 : { ...REAL_V, ...(RULES.v >= 4.69 ? ALT_V : { sigX: RULES.v >= 4.67 ? 0.5 : 1 }) }) : REAL_V, startT: ELO ? LS : Y1 ? Y1T : 0 };
     await new Promise(r => setTimeout(r, 30));                     // a „számolás…” felirat kirajzolódhasson
     const sim = await this.runSimAsync(key, src, p => { if (typeof document === "undefined") return; const e = document.getElementById("ossz-prog-" + kind); if (e) e.textContent = Math.round(p * 100) + " %"; });
     if (sim) { sim.calcT = Date.now(); sim.ossz = { from, until: B.until, synth: kb === "h18" || kb === "h24" ? B.synth : null, kind }; sim.balUsed = null; }

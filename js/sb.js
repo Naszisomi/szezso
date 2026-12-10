@@ -365,6 +365,15 @@ export function* simulateSBGen(bars, cfg) {
         if (V.patExt) { const L = PXi.get(x.t + ms) || []; L.push({ d: x.dir, tgt: x.target, why: `${tf} ${x.name} (${x.belepo}) · ${c.length}/4` }); PXi.set(x.t + ms, L); continue; }
         PE.push({ T: x.t + ms, d: x.dir, tgt: x.target, a: AA[x.i] || 0, c: B[x.i].c, why: `${tf} ${x.name} (${x.belepo}) · megerősítés ${c.length}/4${c.length ? ": " + c.join(", ") : ""}`, win: "Mintakereskedés", conf: c.length, tf, stop: V.patTrS ? x.stop : null }); } }
     PEi.clear(); for (const o of PE) { const L = PEi.get(o.T) || []; L.push(o); PEi.set(o.T, L); } }
+  // V.wyTr (Zsófi, 2026-12-10 – „a wyckoffot a volumennel (divergencia) együtt szokás értelmezni … színezett volumengyertya”): Wyckoff-kereskedés –
+  //  a szabály szerinti Wyckoff-belépők (js/engine/wyrules.js: Spring, Test, SOS, LPS és tükörképeik) 1h/4h-n, ha a jel gyertyáján és az előtte lévő
+  //  4-en a színezett volumengyertya és/vagy a volumendivergencia megvan (legalább V.wyTr darab a kettőből); DCA-kör a szokásos létrával, TP a Wyckoff-cél
+  if (V.wyTr) { for (const [tf, ms] of [["1h", 3600000], ["4h", 14400000]]) { const B = agg(ms); if (B.length < 120) continue; const AA = atrG(B); let sc = null, tr = [];
+      try { sc = wyComboScan(B, ms / 1000); tr = wyRules(B).tr; } catch (e) { continue; }
+      for (const x of tr) { const k = x.dir > 0 ? 0 : 1, got = new Set(); for (let j = Math.max(0, x.i - 4); j <= x.i; j++) for (const y of (sc && sc.S[k][j]) || []) got.add(y.k);
+        const c = ["volumen", "voldiv"].filter(q => got.has(q)); if (c.length < +V.wyTr) continue;
+        PE.push({ T: x.t + ms, d: x.dir, tgt: x.tgt, a: AA[x.i] || 0, c: B[x.i].c, why: `${tf} Wyckoff ${x.e} · ${c.map(q => q === "volumen" ? "színezett volumengyertya" : "volumendivergencia").join(" + ")}`, win: "Wyckoff-kereskedés", conf: c.length, tf }); } }
+    PEi.clear(); for (const o of PE) { const L = PEi.get(o.T) || []; L.push(o); PEi.set(o.T, L); } }
   if (V.cup || V.gapR) for (const [tf, ms] of [["1h", 3600000], ["4h", 14400000]]) {
     const B = agg(ms); if (B.length < 60) continue; const AA = atrG(B);
     if (V.cup) for (const x of patterns2(B, ms / 1000, Infinity, { rim: V.cup !== "handle" }).sig) {
@@ -605,15 +614,16 @@ export function* simulateSBGen(bars, cfg) {
   function xStep(i, b) { const L = XEV.get(b.t + 300000); if (!L || halted || V.noSB || sbDead) return;
     for (const o of L) { const t = openRk(o.d, b, b.c, null, 1, o.k === "cup" ? `Csésze ${/perem/.test(o.why) ? "perem" : "fül"} ${o.d > 0 ? "long" : "short"}` : "Rés-érintés DCA", o.why, o.a, TAKER_, curLines);
       if (t && o.k === "cup" && o.d * (o.tgt - b.c) >= 0.5 * o.a) setTp(t, o.tgt, `mintacél (${o.why})`, b); } }
-  function peStep(i, b) { const T = b.t + 300000, L = PEi.get(T); if (!L || halted || V.noSB || sbDead) return;
-    for (const o of L) { const dir = o.d; if (o.win === "Mintakereskedés" && !coOk(dir, T)) continue; let sub = null; for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir, o.win === "Mintakereskedés") < SLN) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } }
+  function peStep(i, b) { if (cfg.startT && b.t < cfg.startT) return;   // JAVÍTVA 2026-12-11: a kezdés előtti minta-/Wyckoff-jel nem nyit kört (Élő nézetben egy 05.22-i kör jelent meg)
+    const T = b.t + 300000, L = PEi.get(T); if (!L || halted || V.noSB || sbDead) return;
+    for (const o of L) { const dir = o.d; if ((o.win === "Mintakereskedés" || (o.win === "Wyckoff-kereskedés" && V.wyTrCo)) && !coOk(dir, T)) continue; let sub = null; for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir, o.win === "Mintakereskedés") < SLN) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } }
       if (!sub) continue; const e = b.c, legs = [{ p: e, why: `minta-belépő (${o.why})`, units: U0 }];
       for (let q = 1; q < 4; q++) { const prev = legs[q - 1].p, st = stepD(prev, 4); legs.push({ p: prev - dir * st, why: `DCA${q}`, units: LU[q] }); }
       if (V.dynL) dynLegs(dir, legs);   // Zsófi mély, fix helyű létrája (2026-12-07)
       const worst = legs[3].p - dir * stepD(legs[3].p, 4), wl = legs.reduce((y, l) => y + l.units * dir * (l.p - worst), 0), eq2 = sizeEq(sub, T);
       const cap = 10 * eq2 / legs.reduce((y, l) => y + l.units * l.p, 0), uFull = Math.min((RISK ?? 0.25) * eq2 / wl, cap), unit = Math.floor(Math.min(uFull, crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10;
       if (!(unit > 0) || unit < MINF * uFull) continue;
-      if (V.patTrFull && o.win === "Mintakereskedés" && unit < Math.floor(uFull * 10) / 10 - 1e-9) continue;   // (Zsófi, 2026-12-10) csak ha teljes lábbal van rá keret
+      if (V.patTrFull && (o.win === "Mintakereskedés" || o.win === "Wyckoff-kereskedés") && unit < Math.floor(uFull * 10) / 10 - 1e-9) continue;   // (Zsófi, 2026-12-10) csak ha teljes lábbal van rá keret
       if (o.stop != null && !(dir * (e - o.stop) > 0)) continue;   // a stop már a rossz oldalon: a minta érvénytelen
       const tp = dir * (o.tgt - e) >= 0.5 * o.a ? o.tgt : e * (1 + dir * 0.03);
       const t = { id: ++id, acc: "SB", sub, rk: true, pe: true, dir, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: o.win || "Minta-belépő", ptConf: o.conf, ptTf: o.tf,
@@ -715,6 +725,17 @@ export function* simulateSBGen(bars, cfg) {
   // a cél: a legközelebbi szint az átlagártól ≥ 0,3 $-ra (vastag vonal, ablak-nyitás/FVG, előző napi csúcs/alj, rajzolt vonal, nyílhegy)
   // OB-törzs határok (js/engine/obbb.js, 1h + 4h): a d irányú kör TP-jének útjában álló ellenirányú OB / BB törzs-széle
   let OBE = null;
+  // V.wLad (Zsófi, 2026-12-10 – „W trade: TP1 a W közepe, TP2 a jobb felén az OB teteje, TP3 a jobb felén a legalsó pont (likviditássöprés)”):
+  //  ha egy short RSI-KDJ-típusú kör egy 1h/4h W (dupla alj) kitörése után (legfeljebb 120 gyertyán belül) a W közepe FÖLÖTT nyílik, a TP-k lépcsőzetesek:
+  //  1/3 a W közepén, 1/2 a maradékból a jobb oldali bikás OB törzs-tetején, a többi a jobb oldal legalján (mind 2 tickkel elé); TP1 után pozitív stop, DCA nincs
+  let WL = null;
+  function wLadder(T, e) { if (!WL) { WL = []; for (const [ms, nm] of [[3600000, "1h"], [14400000, "4h"]]) { const B = agg(ms); if (B.length < 60) continue; let sg = []; try { sg = patterns2(B, ms / 1000, Infinity).sig; } catch (er) { sg = []; } const ob = obbbScan(B).ob;
+        for (const x of sg) { if (x.dir !== 1 || !/^dupla alj/.test(x.name) || x.belepo !== "kitörés" || !x.lines || x.lines.length < 2) continue; const M = x.lines[0][3], L2 = x.lines[1][3], tH = x.lines[0][2];
+          const o = ob.filter(q => q.dir > 0 && q.t >= tH && q.t <= x.t && q.top < M && q.top > L2).sort((p, q) => q.top - p.top)[0];
+          WL.push({ t: x.t + ms, end: x.t + 120 * ms, M, L2, ob: o ? o.top : null, nm }); } } }
+    const w = WL.filter(q => q.t <= T && T <= q.end && e > q.M && (!V.wLadMax || e <= q.M * (1 + V.wLadMax))).sort((p, q) => q.t - p.t)[0]; if (!w) return null;
+    const L = [w.M + 2 * tick, ...(w.ob != null ? [w.ob + 2 * tick] : []), w.L2 + 2 * tick]; return { L, why: `W ${w.nm}` }; }
+  function wApply(t, b) { if (!V.wLad || t.dir > 0) return; const w = wLadder(b.t + 300000, t.legs[0].p); if (!w) return; t.wl = w.L; t.wlI = 0; t.wlN = w.L.length; t.fixTp = true; setTp(t, w.L[0], `W-létra TP1 (${w.why}: a W közepe)`, b); }
   function obEdges(T, d) { if (!OBE) { OBE = []; for (const [ms, nm] of [[3600000, "1h"], [14400000, "4h"]]) { const B = agg(ms); if (B.length < 30) continue; const r = obbbScan(B);
       for (const o of r.ob) OBE.push({ o, ms, nm }); } }
     const out = []; for (const { o, ms, nm } of OBE) { const kn = o.known + ms; if (kn > T) continue; const fl = o.flip ? o.flip.t + ms : Infinity, dd = o.dead != null ? o.dead + ms : Infinity; if (dd <= T) continue;
@@ -1268,6 +1289,8 @@ export function* simulateSBGen(bars, cfg) {
       // V.d1Inv (arány, pl. 0.15): az 1D mintacél-forduló érvénytelenítése – ha az ár ennyivel túlmegy a célon, a kör zár (biztosítás)
       if (t.d1 && V.d1Inv && t.d1tgt) { const lim = t.d1tgt * (1 - d * V.d1Inv); if (d < 0 ? b.h >= lim : b.l <= lim) { closePart(t, t.open, lim + (d < 0 ? 2 : -2) * tk, b, `érvénytelenítés: az ár ${Math.round(V.d1Inv * 100)} %-kal túlment az 1D célon`, TAKER_); continue; } }
       if (t.cmeFill && V.cmeExit && b.t + 300000 >= t.cmeFill && t.state === "aktív" && (V.cmeExit === "all" || d * (b.c - t.avg) >= t.avg * (MAKER + TAKER_) * 2)) { t.cmeFill = null; closePart(t, t.open, b.c, b, "a BTC kitöltötte a CME-rést", TAKER_); continue; }
+      if (t.wl && t.wlI < t.wlN && hit(t.wl[t.wlI])) { const k = t.wlI, left = t.wlN - k, px = t.wl[k]; closePart(t, left > 1 ? t.open / left : t.open, px, b, `W-létra TP${k + 1}`, MAKER); t.wlI++; if (t.state !== "aktív") continue;
+        if (k === 0) { t.tp1Hit = true; t.splitDone = true; t.be2 = posStop(t.avg, d); t.be2T = b.t; t.be2F = t.lastFill; } setTp(t, t.wl[t.wlI], `W-létra TP${t.wlI + 1}`, b); continue; }
       if (t.ptp && !t.ptpDone && hit(t.ptp.p)) { closePart(t, t.open * t.ptp.share, t.ptp.p, b, t.ptp.why || "részleges TP a likviditásnál", MAKER); t.ptpDone = true; t.be2 = trueBe(t, b.t, b.c) ?? posStop(t.avg, d); t.be2T = b.t; t.be2F = t.lastFill; if (t.state !== "aktív") continue; }
       else if (t.be2 != null && b.t > t.be2T && (d > 0 ? b.l <= t.be2 - tk : b.h >= t.be2 + tk)) { closePart(t, t.open, gapPx(t.be2, d, b) - d * 2 * tk, b, "pozitív stop (rész-TP után)", TAKER_); continue; }
       // kísérlet (V.bnc = min. nyereség az átlagártól, pl. 0.01; Zsófi, 2026-12-03 – „mint egy dallamra táncolni”): a KDJ-csoport köre
@@ -1394,7 +1417,7 @@ export function* simulateSBGen(bars, cfg) {
     if (IDO && S4 && V.idoUp) idoUpStep(i, b);
     if (BNC && IDO && S4) bounceStep(i, b);
     if (cfg.manualClose && cfg.manualClose.length) mcStep(i, b);
-    if ((V.patEnt || (V.patTr != null && V.patTr !== false)) && S4) peStep(i, b);
+    if ((V.patEnt || (V.patTr != null && V.patTr !== false) || V.wyTr) && S4) peStep(i, b);
     if (V.patExt && PXi.size) pxStep(i, b);
     if (needLog && (b.t + 300000) % 3600000 === 0) for (const a of [...cfg.sbAccs, cfg.safeAcc]) { const x = statAt(a, b.c, b.t); if (x.need > 1) { const g = needLog[a] = needLog[a] || { h: 0, max: 0, crash: 0, margin: 0, both: 0 }; g.h++; g.max = Math.max(g.max, x.need); const c1 = x.crash - 0.9 * x.eq > 1, c2 = x.full / 10 - x.eq > 1; if (c1 && c2) g.both++; else if (c1) g.crash++; else g.margin++; } }
 
@@ -2092,9 +2115,11 @@ export function* simulateSBGen(bars, cfg) {
     const S = E.sw; S.ext = S.side > 0 ? Math.max(S.ext, b.h) : Math.min(S.ext, b.l);
     if (i - S.k > 5) { E.done = true; return; }
     if (!(S.side > 0 ? b.c < hi : b.c > lo)) return;
-    E.done = true; const dir = -S.side, e = b.c, dist = Math.max(Math.abs(e - S.ext), (V.evtDmin ?? 0.01) * e), p1 = S.ext - dir * dist, p2 = p1 - dir * 2 * dist;
+    E.done = true; const dir = -S.side, e = b.c, dist = Math.max(Math.abs(e - S.ext), (V.evtDmin ?? 0.01) * e); let p1 = S.ext - dir * dist, p2 = p1 - dir * 2 * dist, k1 = null;
+    // V.evtKey (Zsófi, 2026-12-10 – „a dcát már most meg kellene változtatni … előtte van a trendvonal” / OB-törzs): a DCA1 a közeli OB-törzs szélére (1,5 $-on belül)
+    if (V.evtKey) { const sv = V.obDca; V.obDca = 1; const sn = obSnap(dir, e, p1); V.obDca = sv; if (sn) { p1 = sn.p; k1 = sn.why; p2 = p1 - dir * 2 * dist; } }
     const sub = cfg.sbAccs[0]; if (!sub) return;
-    const legs = [{ p: e, why: "entry (eseménykereskedés)", units: 1 }, { p: p1, why: "DCA1 (a söprés kanócán túl)", units: 2 }, { p: p2, why: "DCA2", units: 4 }, { p: dir > 0 ? -1 : 1e12, why: "–", units: 0, off: true }];
+    const legs = [{ p: e, why: "entry (eseménykereskedés)", units: 1 }, { p: p1, why: k1 ? `DCA1 (${k1})` : "DCA1 (a söprés kanócán túl)", units: 2 }, { p: p2, why: "DCA2", units: 4 }, { p: dir > 0 ? -1 : 1e12, why: "–", units: 0, off: true }];
     const eq2 = sizeEq(sub, T), worst = p2 - dir * dist, wl = legs.reduce((x, l) => x + (l.off ? 0 : l.units * dir * (l.p - worst)), 0);
     const cap = 10 * eq2 / legs.reduce((x, l) => x + (l.off ? 0 : l.units * l.p), 0), unit = Math.floor(Math.min((RISK ?? 0.25) * eq2 / wl, cap, crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10;
     if (!(unit > 0)) return;
@@ -2124,15 +2149,17 @@ export function* simulateSBGen(bars, cfg) {
     // KÉZI DÖNTÉS (Zsófi, 2026-12-10 16:26 – „Én most is oda tenném a tp-t. Előtte van a trendvonal is.”): a 12.10. 14:30-as CPI-eseménykör
     //  maradékának célja a sáv alja (62,02) helyett a narancssárga emelkedő trendvonal elé, 62,25-re. Egyszeri, csak erre a körre.
     const TPOV = { [Date.UTC(2026, 11, 10, 13, 30)]: 62.30 }, T2o = st === 0 && t.evKey != null && TPOV[t.evKey] != null && d * (TPOV[t.evKey] - R.mid) > 0 ? TPOV[t.evKey] : null;
+    // V.evtKey: a maradék célja (T2) a sáv túloldala helyett az útjában álló első OB-törzs széle előtt (2 tickkel), ha az közelebb van
+    let T2k = null; if (V.evtKey && t.evHalf && T2o == null) { if (t.evK2 === undefined) { const c = obEdges(b.t + 300000, d).filter(q => d * (q.p - t.avg) > 0 && d * (T2 - q.p) > 0).sort((x, y) => d * (x.p - y.p))[0]; t.evK2 = c ? { p: c.p - d * 2 * tick, why: c.why } : null; } if (t.evK2) T2k = t.evK2.p; }
     // a robot ugyanezt lássa: a TP-megbízás mindig az aktuális szakasz célja (a rész előtt 50 %, utána a teljes maradék), a rész után a stop az átlagon, és nincs több DCA
     if (!t.evHalf) { if (!t.tp || t.tp.p !== T1) t.tp = { p: T1, why: `eseménykereskedés: ${t.evFull ? "TP (100 %)" : "rész-TP"} ${st === 0 ? "a sáv közepén" : st === 1 ? "az eredeti belépőnél" : "a DCA1 szintjén"}` }; }
-    else { const T2f = T2o ?? T2; if (!t.tp || t.tp.p !== T2f) t.tp = { p: T2f, why: T2o != null ? "eseménykereskedés: a maradék célja – kézi: a trendvonal előtt (Zsófi)" : "eseménykereskedés: a maradék célja" }; t.splitDone = true; t.tp1Hit = true; t.stop = t.evStop; }
+    else { const T2f = T2o ?? T2k ?? T2; if (!t.tp || t.tp.p !== T2f) t.tp = { p: T2f, why: T2o != null ? "eseménykereskedés: a maradék célja – kézi: a trendvonal előtt (Zsófi)" : T2k != null ? `eseménykereskedés: a maradék célja – ${t.evK2.why} előtt` : "eseménykereskedés: a maradék célja" }; t.splitDone = true; t.tp1Hit = true; t.stop = t.evStop; }
     const hit = p => d > 0 ? b.h >= p + tick : b.l <= p - tick;
     if (t.evHalf && (d > 0 ? b.l <= t.evStop - tick : b.h >= t.evStop + tick)) { closePart(t, t.open, gapPx(t.evStop, d, b), b, "eseménykereskedés: nullás stop (átlag + díj) a rész-TP után", TAKER_); return; }
     // V.evtFull (Zsófi, 2026-12-09): a TP1-en a teljes eseménykötés zár (nincs 50–50)
     if (t.evFull && hit(T1) && d * (T1 - t.avg) > 0) { closePart(t, t.open, T1, b, `eseménykereskedés: TP (100 %) ${st === 0 ? "a sáv közepén" : st === 1 ? "az eredeti belépőnél" : "a DCA1 szintjén"}`, MAKER); return; }
     if (!t.evHalf && hit(T1) && d * (T1 - t.avg) > 0) { closePart(t, t.open * 0.5, T1, b, `eseménykereskedés: rész-TP (50 %) ${st === 0 ? "a sáv közepén" : st === 1 ? "az eredeti belépőnél" : "a DCA1 szintjén"}`, MAKER); t.evHalf = true; t.evStop = t.avg * (1 + d * 2 * TAKER_); }
-    const T2c = T2o ?? T2; if (hit(T2c) && d * (T2c - t.avg) > 0) closePart(t, t.open, T2c, b, `eseménykereskedés: TP ${T2o != null ? "a trendvonal előtt (kézi, Zsófi)" : st === 0 ? "a sáv túloldala" : st === 1 ? "a sáv közepe" : "az eredeti belépő"}`, MAKER); }
+    const T2c = T2o ?? T2k ?? T2; if (hit(T2c) && d * (T2c - t.avg) > 0) closePart(t, t.open, T2c, b, `eseménykereskedés: TP ${T2o != null ? "a trendvonal előtt (kézi, Zsófi)" : st === 0 ? "a sáv túloldala" : st === 1 ? "a sáv közepe" : "az eredeti belépő"}`, MAKER); }
   function openRk(dir, b, e, sub, frac, window, why, atrv, fee, lines) {
     if (halted || V.noSB || sbDead || (cfg.startT && b.t < cfg.startT)) return null;
     { const v = fltVeto(dir, b.t + 300000); if (v) { (globalThis.__veto = globalThis.__veto || []).length < 5000 && globalThis.__veto.push({ t: b.t, dir, window, v }); return null; } frac *= fltSize(dir, b.t + 300000); }
@@ -2153,6 +2180,7 @@ export function* simulateSBGen(bars, cfg) {
     const t = { id: ++id, acc: "SB", sub, rk: true, dir, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window,
       wkey: "rx" + b.t + dir + window, fvg: null, target: null, L: null, atr: atrv, fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true, why };
     const x0 = rkTp(dir, e, lines || [], T); setTp(t, x0.p, x0.why, b);
+    wApply(t, b);
     trades.push(htfAdj(t, b)); logs.push({ key: t.wkey, idx: -2, t: b.t, fvg: null, placed: {}, miss: {}, log: [`${window} ${side(dir)} → ${sub} (${why}), belépő ${f3(e)}, TP ${f3(t.tp.p)}`] });
     if (fee === "LIMIT") { t.limExp = b.t + (V.liqLimH ?? 4) * 3600000; t.liqLim = true; return t; }   // előre kitett limit: a láb-kitöltő tölti, ha az ár odaér
     fill(t, 0, b, fee ?? TAKER_); return t;
@@ -2345,7 +2373,7 @@ export function* simulateSBGen(bars, cfg) {
       const t = { id: ++id, acc: "SB", sub, rk: true, dir, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: "RSI-KDJ + alakzat",
         wkey: "rk" + T + dir, fvg: null, target: null, L: null, atr: at15[k], fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true,
         why: `15m RSI ${Math.round(r15[k])}, J ${Math.round(J15[k])}, 1h chartminta${boost > 1 ? `, egyirányú volumendivergencia → ×${VDB} méret` : ""}` };
-      const x0 = rkTp(dir, e, lines, T); setTp(t, x0.p, x0.why, b);
+      const x0 = rkTp(dir, e, lines, T); setTp(t, x0.p, x0.why, b); wApply(t, b);
       trades.push(htfAdj(t, b)); logs.push({ key: t.wkey, idx: -2, t: b.t, fvg: null, placed: {}, miss: {}, log: [`RSI-KDJ + alakzat ${side(dir)} → ${sub} számla (${t.why}), belépő ${f3(e)}, TP ${f3(t.tp.p)} (${x0.why})`] });
       fill(t, 0, b, TAKER_);
     }

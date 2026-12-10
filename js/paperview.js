@@ -14,6 +14,7 @@ import { FIRST0 as FIRST0_, OPTC as OPTC_ } from "./optc.js";
 import { VENUES, venue } from "./plans.js";
 
 const fmtT = new Intl.DateTimeFormat("hu-HU", { timeZone: "Europe/Budapest", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+const fmtTY = new Intl.DateTimeFormat("hu-HU", { timeZone: "Europe/Budapest", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 // a pozitív stop a kör típusától függően más mezőben van (SB-rács TP1 után: stop; DCA-s körök: be / be2 / rkBe) – a kijelzés mindet mutatja
 const slOf = t => t.stop ?? t.be2 ?? t.rkBe ?? t.be ?? null;
@@ -21,7 +22,7 @@ const usd = (x, sign = true) => !isFinite(x) ? "–" : `${sign && x >= 0 ? "+" :
 const cls = x => x >= 0 ? "up" : "dn";
 const OPEN = ["aktív", "részben", "védett"];
 let acc = "Összes", sub = "pos", mode = "all", view = "naplo";
-const KIND_OF = { ossz: "ossz", h18: "h18", h24: "h24" }, KIND_TXT = { elo: "Élő, a teljes előzménnyel", eloB: "Élő (B)", ossz: "180 nap + élő", h18: "18 hónap + élő", h24: "2 év + élő", h18B: "18 hónap + élő (B)", h24B: "2 év + élő (B)", osszB: "180 nap + élő (B)" };
+const KIND_OF = { ossz: "ossz", h18: "h18", h24: "h24", y1: "y1" }, KIND_TXT = { y1: "1 év – minden kereskedés (a mostani szabályokkal; új kör csak az utolsó 365 napban)", elo: "Élő, a teljes előzménnyel", eloB: "Élő (B)", ossz: "180 nap + élő", h18: "18 hónap + élő", h24: "2 év + élő", h18B: "18 hónap + élő (B)", h24B: "2 év + élő (B)", osszB: "180 nap + élő (B)" };
 
 let PL = null, RR = null, fundHooked = false;
 // v4.69 (Zsófi, 2026-12-04): a „Miért nyílt” oszlop az SB-rács köreinél is kiír indoklást (az ablak és a belépő szintje)
@@ -190,7 +191,7 @@ export function renderPaper(el, plans, key, rerender) {
     const done = trades.filter(t => t.state === "lezárva" && t.fills.length).sort((a, b) => b.closeT - a.closeT);
     o.push(table(["Számla", "Irány", "Nyitás", "Zárás", "Menny.", "Átlagár", "Miért nyílt", "Zárások", "Díj", "Nettó"], done.map(t => {
       const net = t.realized - t.fees;
-      return [(t.sub ? t.sub + " · " : t.acc + " ") + (t.window || ""), side(t), fmtT.format(t.fills[0].t), fmtT.format(t.closeT), t.qty.toFixed(1), f(t.avg), esc(whyOf(t)),
+      return [(t.sub ? t.sub + " · " : t.acc + " ") + (t.window || ""), side(t), (view === "y1" ? fmtTY : fmtT).format(t.fills[0].t), (view === "y1" ? fmtTY : fmtT).format(t.closeT), t.qty.toFixed(1), f(t.avg), esc(whyOf(t)),
         t.exits.map(e => `${esc(e.why)} ${f(e.p)} × ${e.qty.toFixed(1)}`).join("<br>"), usd(-t.fees), `<span class="${cls(net)}">${usd(net)}</span>`];
     }), "Még nincs lezárt kereskedés."));
   } else if (sub === "bal") {
@@ -294,8 +295,8 @@ export function renderPaper(el, plans, key, rerender) {
   };
 }
 
-const viewTabs = v => `<div class="ptabs"><button data-view="naplo" class="${v === "naplo" ? "on" : ""}">Élő</button><button data-view="ossz" class="${v === "ossz" ? "on" : ""}">180 nap + élő</button><button data-view="h18" class="${v === "h18" ? "on" : ""}">18 hónap + élő</button><button data-view="h24" class="${v === "h24" ? "on" : ""}">2 év + élő</button></div><div class="seg" style="margin-top:6px">Tőzsde: ${Object.entries(VENUES).map(([k, x]) => `<button data-venue="${k}" class="${venue() === k ? "on" : ""}">${x.name}</button>`).join("")} <span class="muted">díj: maker ${(VENUES[venue()].maker * 100).toFixed(3)} % / taker ${(VENUES[venue()].taker * 100).toFixed(3)} % · funding: ${esc((PL && PL.fundInfo && PL.fundInfo[venue()]) || "töltődik…")}</span></div>`;
-function bindViews(el, rerender) { el.querySelectorAll("[data-view]").forEach(b => b.onclick = () => { view = b.dataset.view; rerender(); });
+const viewTabs = v => `<div class="ptabs"><button data-view="naplo" class="${v === "naplo" ? "on" : ""}">Élő</button><button data-view="ossz" class="${v === "ossz" ? "on" : ""}">180 nap + élő</button><button data-view="h18" class="${v === "h18" ? "on" : ""}">18 hónap + élő</button><button data-view="h24" class="${v === "h24" ? "on" : ""}">2 év + élő</button><button data-view="y1" class="${v === "y1" ? "on" : ""}">1 év – kereskedések</button></div><div class="seg" style="margin-top:6px">Tőzsde: ${Object.entries(VENUES).map(([k, x]) => `<button data-venue="${k}" class="${venue() === k ? "on" : ""}">${x.name}</button>`).join("")} <span class="muted">díj: maker ${(VENUES[venue()].maker * 100).toFixed(3)} % / taker ${(VENUES[venue()].taker * 100).toFixed(3)} % · funding: ${esc((PL && PL.fundInfo && PL.fundInfo[venue()]) || "töltődik…")}</span></div>`;
+function bindViews(el, rerender) { el.querySelectorAll("[data-view]").forEach(b => b.onclick = () => { view = b.dataset.view; if (view === "y1") { sub = "hist"; acc = "Összes"; mode = "all"; } rerender(); });
   el.querySelectorAll("[data-venue]").forEach(b => b.onclick = () => { setPref("paper.venue", b.dataset.venue); if (PL) { PL.sims.clear(); PL.osszSims = {}; PL.loadFund(); } rerender(); }); }
 const side = t => `<span class="${t.dir > 0 ? "up" : "dn"}">${t.dir > 0 ? "Long" : "Short"}</span>`;
 const roleTxt = t => ({ full: "egyben TP1", split: "50/30/20", swing: "swing" }[t.role] || "–");
