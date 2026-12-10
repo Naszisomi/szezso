@@ -1,0 +1,18 @@
+OB-törzs DCA1 (V.obDca, ablak obDcaW), v4.88 alap (javított szimulátor), független ellenőrző 14/14 mindháromra
+piac            v4.88       1,5 $          3 $            5 $
+valós 18 hó     330 278     +26 324        +34 014        +50 624
+valós 2 év      1 095 354   +46 399        +200 391       +262 998
+mélyebb zuh.    1 075 701   +24 895        +175 267       +177 096
+tükör           178 424     +19 926        +17 224        −43 838
+A               92 104      +250           −5 066         −4 850
+B               38 124      +1 658         −3 467         −2 753
+B SOW után      18 356      +3             −2 251         −2 250
+B2              40 656      +3 903         −1 356         −1 787
+B UT után       8 447       +102           −2 022         −2 023
+B2 UT után      16 736      −199           +244           −550
+C1R             33 383      +3 956         +4 338         +3 871
+C1D             88 606      +1 782         +2 724         +2 279
+C2R             50 823      −2 814         −3 649         −3 698
+C2D             112 777     −6 681         −6 562         −6 663
+Élesítve: 1,5 $ (v4.89). Egy számla (eqFrac 0,5, 4 hely): nem egyenértékű, valós piacokon kicsit rosszabb – marad a 2 virtuális számla.
+OB-törzs mint TP (obTp): vegyes, nem élesítve.
