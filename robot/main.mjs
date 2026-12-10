@@ -64,7 +64,7 @@ const f4 = x => x == null ? "–" : (+x).toFixed(3), sideHu = d => d > 0 ? "LONG
 const hu = (x, d = 2) => x == null || !isFinite(x) ? "–" : (+x).toLocaleString("hu-HU", { minimumFractionDigits: d, maximumFractionDigits: d });
 const tpTxt = t => { const a = t.tp1 && t.tp1.p ? t.tp1 : t.tp; return a && a.p ? `${hu(a.p, 3)}${a.why ? " (" + String(a.why).slice(0, 60) + ")" : ""}${t.tp1 && t.tp2 && t.tp2.p && t.tp2 !== t.tp1 ? ` · TP2 ${hu(t.tp2.p, 3)}` : ""}` : "–"; };
 const nextDca = t => { const f = t.filled || 0, L = t.legs && t.legs[f]; return L && L.p > 0 && !L.off ? `${hu(L.p, 3)} · ${hu((L.units || 1) * (t.unit || 0), 1)} HYPE (${String(L.why || "").replace(/\s*\(.*$/, "").slice(0, 40)})` : "nincs több DCA-láb"; };
-let NEXTIN = [];   // a még nem töltött (várakozó) belépők a legutóbbi ciklusból – a zárásüzenet „várható új belépő” sorához
+let NEXTIN = [], STARTMSG = false;   // a még nem töltött (várakozó) belépők a legutóbbi ciklusból – a zárásüzenet „várható új belépő” sorához
 function tradeNews(trades, price, all) { const first = !S.tn; S.tn = S.tn || {}; let ch = false;
   try { NEXTIN = (all || []).filter(t => t.state === "aktív" && !(t.filled > 0) && t.legs && t.legs[0] && t.legs[0].p > 0).slice(-4).map(t => `${/\b(long|short)\b/i.test(t.window || "") ? t.window : (t.window || "kör") + " " + sideHu(t.dir)} @ ${hu(t.legs[0].p, 3)}`); } catch { NEXTIN = []; }
   for (const t of trades) { const k = `${t.window || ""}|${t.dir}|${t.fills[0].t}`, was = S.tn[k], closed = t.state !== "aktív" && t.state !== "vár", f = t.filled || 0;
@@ -168,7 +168,7 @@ if (keys.google) { try { drive = new Drive(loadClient(), keys.google.refresh); l
   catch (e) { log("figyelmeztetés", "Drive: " + e.message); } }
 // GitHub-állapot (2026-12-07): óránként (és szünetnél) a privát tárolóba – Claude óránkénti figyelése ebből olvas. Kulcs nincs benne.
 let gh = null, ghErr = null;
-if (keys.telegram) { try { const { Tg } = await import("./telegram.mjs"); tg = new Tg(keys.telegram); log("indulás", "Telegram: be (belépés, DCA, zárás, riasztás)"); tg.send("szezso robot elindult – Telegram: belépés, DCA, zárás, riasztás").catch(() => {}); } catch (e) { log("figyelmeztetés", "Telegram: " + e.message); } }
+if (keys.telegram) { try { const { Tg } = await import("./telegram.mjs"); tg = new Tg(keys.telegram); log("indulás", "Telegram: be (belépés, DCA, zárás, riasztás)"); } catch (e) { log("figyelmeztetés", "Telegram: " + e.message); } }
 if (keys.github) { try { gh = new GhState(keys.github); log("indulás", `GitHub-állapot: ${keys.github.repo} (óránként)`); } catch (e) { log("figyelmeztetés", "GitHub-állapot: " + e.message); } }
 // (2026-12-10, Zsófi) a napló (log.jsonl) óránként a privát tárolóba is: naplo/log-ÉÉÉÉ-HH-NN.jsonl (UTC-nap), így Somának nem kell
 //  külön elküldenie. Csak a log.jsonl sorai (config.json és keys.enc SOHA), tokenszűréssel; nap váltásakor az előző nap egyszer még véglegesítve.
@@ -279,7 +279,7 @@ async function cycle() {
     // 2026-12-08 (Zsófi: „Somáét úgy mutatni, ahogy az enyémet a papíron”): a stratégia nyitott körei a Robot oldalhoz (körönként, virtuális számlával)
     try { status.trades = ((sim.sb && sim.sb.trades) || []).filter(t => t.state === "aktív" && t.sub && (t.open > 0 || (t.legs && t.filled < t.legs.length))).map(t => { const L = t.legs && t.legs[t.filled || 0];
         return { id: t.id, sub: t.sub, w: t.window || "kör", dir: t.dir, open: +(t.open || 0).toFixed(2), avg: t.avg ? +t.avg.toFixed(4) : null, tp: t.tp && t.tp.p ? +t.tp.p.toFixed(4) : null, tpWhy: t.tp && t.tp.why ? String(t.tp.why).slice(0, 80) : "",
-          next: L && L.p > 0 ? { p: +L.p.toFixed(4), q: +((L.units || 1) * (t.unit || 0)).toFixed(2), why: String(L.why || "").slice(0, 60) } : null, t0: t.fills && t.fills[0] ? t.fills[0].t : null }; }); } catch { status.trades = null; }
+          p0: t.fills && t.fills[0] ? +t.fills[0].p.toFixed(4) : null, next: L && L.p > 0 ? { p: +L.p.toFixed(4), q: +((L.units || 1) * (t.unit || 0)).toFixed(2), why: String(L.why || "").slice(0, 60) } : null, t0: t.fills && t.fills[0] ? t.fills[0].t : null }; }); } catch { status.trades = null; }
 status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary();
     // 2026-12-09 (Zsófi: „itt üzend meg, ha új kereskedés nyílik, zár, probléma van – az összes robotra és a paper trade-re”): a stratégia körei
     //  (ugyanazok, mint a papír K1-ben) – nyitás, DCA, zárás – Telegramon. Induláskor a már meglévőket csendben megjelöli (nincs régi-üzenet-áradat).
@@ -385,6 +385,12 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
       MISM[sub] = dW > tolW ? (MISM[sub] || 0) + 1 : 0;
       if (MISM[sub] >= 3) baj("⚠️ szezso – eltérés", `${sub}: a kívánt és a valós pozíció 3 ciklus óta eltér (kívánt L ${x.want?.long ?? 0} / S ${x.want?.short ?? 0}, valós L ${x.haveHype?.long ?? 0} / S ${x.haveHype?.short ?? 0})`, "mism:" + sub, "a robot magától igazít; ha 1 óra múlva is fennáll, nézd meg az OKX-en (kézi kötés, részteljesülés vagy kerekítés)"); }
     if (S.halt) baj("🛑 szezso – VÉSZLEÁLLÍTÁS", "a robot vészleállított állapotban van (új megbízás nem megy ki)", "halt", "ha szándékos volt, rendben; ha nem, a Robot fülön Folytatás (PIN)");
+    // (2026-12-10, Zsófi: „pont az adatokat nem tartalmazza”) induláskor, az első teljes ciklus után: az állapot adatokkal
+    if (tg && !STARTMSG && Object.keys(status.accounts || {}).length) { STARTMSG = true;
+      const acc = Object.entries(status.accounts).map(([k, x]) => `${k} ${hu(x.eq, 0)} $${x.peak ? ` (csúcs ${hu(x.peak, 0)} $)` : ""}`).join(" · ");
+      const tr = (status.trades || []).filter(t => t.open > 0).map(t => `• ${/\b(long|short)\b/i.test(t.w) ? t.w : t.w + " " + sideHu(t.dir)}: belépő ${hu(t.p0, 3)} · ${hu(t.open, 1)} HYPE · átlag ${hu(t.avg, 3)} · TP1 ${hu(t.tp, 3)} · következő DCA ${t.next ? hu(t.next.p, 3) + " · " + hu(t.next.q, 1) + " HYPE" : "nincs"}`);
+      const tot = Object.values(status.accounts).reduce((a, x) => a + ((x.pnl && x.pnl.upl) || 0), 0);
+      tg.send(`🤖 szezso robot elindult – ${cfg.mode === "demo" ? "demó" : cfg.mode}, szabályok v${RULES.v}\ntőke: ${acc}\nár: ${hu(price, 3)}\nnyitott körök: ${tr.length ? "\n" + tr.join("\n") : "nincs"}\nösszes lebegő (OKX): ${hu(tot, 0)} $\nvárakozó belépők: ${NEXTIN.length ? NEXTIN.join("; ") : "most nincs kint"}\nértesítés: belépés, DCA, zárás, riasztás`).catch(e => log("figyelmeztetés", "Telegram: " + e.message)); }
     // napi életjel reggel 8-kor (budapesti idő): ha ez elmarad, a robot vagy a gép leállt
     { const bp = new Date(new Date().toLocaleString("en-US", { timeZone: "Europe/Budapest" })), day = bp.toISOString().slice(0, 10);
       if (bp.getHours() >= 8 && S.dailyDay !== day) { S.dailyDay = day; saveState();
