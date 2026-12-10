@@ -80,7 +80,7 @@ const engine = (() => {
         if (msg.tail) for (const b of msg.tail) { const l = s0.bars[s0.bars.length - 1]; if (l && l.t === b.t) s0.bars[s0.bars.length - 1] = b; else if (!l || b.t > l.t) s0.bars.push(b); }
         if (msg.daily !== undefined) s0.daily = msg.daily;
         st.set(msg.id, s0);
-        const r = runEngine({ bars: s0.bars, barSec: msg.barSec, daily: s0.daily, layers: msg.layers, tick: msg.tick, plan: msg.plan, minGap: msg.minGap, gannUser: msg.gannUser });
+        const r = runEngine({ bars: s0.bars, barSec: msg.barSec, daily: s0.daily, layers: msg.layers, tick: msg.tick, plan: msg.plan, minGap: msg.minGap, gannUser: msg.gannUser, ofSig: msg.ofSig });
         const codes = new Uint8Array(r.barColors ? s0.bars.length : 0);
         if (r.barColors) r.barColors.forEach((c, i) => { codes[i] = c === "#FFEB3B" ? 1 : c === "#9C27B0" ? 2 : 0; });
         cb({ id: msg.id, seq: msg.seq, items: r.items, plans: r.ctx && r.ctx.plans, info: msg.info ? ctxInfo(r.ctx, s0.bars) : null, codes, hasColors: !!r.barColors, t0: s0.bars.length ? s0.bars[0].t : 0 });
@@ -237,6 +237,7 @@ class DataSet {
     if (this.busy) { this.pending = true; return; }
     this.busy = true; this.pending = false;
     const msg = { id: this.wid, seq: ++this.seq, barSec: BARS[this.tf].sec, layers: { ...layers }, tick: this.inst.tick, gannUser: getPref("gann.user", []) };
+    try { msg.ofSig = this.ofRecent(); } catch (e) { /* order flow nélkül is megy */ }
     const b = this.bars, first = b.length ? b[0].t : 0;
     if (this.sentFirst === first && b.length >= this.sentLen && b.length - this.sentLen <= 2) msg.tail = b.slice(Math.max(0, this.sentLen - 1));
     else msg.bars = b;
@@ -258,6 +259,16 @@ class DataSet {
       for (const p of this.panels) p.applyResult(recolor);
     }
     if (this.pending) setTimeout(() => this.compute(), 120);
+  }
+  // a Wyckoff-jelkombóhoz: az utolsó ~1 óra order flow-jelei (5 perces kötésekből), irány + név
+  ofRecent() {
+    const F = globalThis.szezsoFlow; if (!F || !this.inst) return null;
+    const ids = this.inst.short === "HYPE" ? [this.inst.instId, "HYPE-USDT-SWAP"] : [this.inst.instId];
+    const step = this.inst.short === "HYPE" ? 0.01 : 10, src = ids.map(id => F.bars.get(id) || []).find(a => a.filter(x => x.n).length >= 12);
+    if (!src) return null;
+    const A = ofAggregate(src.slice(-400), 300, step); if (A.length < 12) return null;
+    const S = ofSignals(A, step), from = A.length - 12;
+    return S.sig.filter(x => x.i >= from).map(x => ({ dir: x.dir, k: x.k })).reverse();
   }
   // order flow rajzok a rögzített kötésekből (5 másodpercenként frissül)
   ofScene() {

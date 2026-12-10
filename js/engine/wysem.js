@@ -129,9 +129,9 @@ export function wyckoffSchema(bars, hyps = [], tfs = [["4h", 14400, 2.5], ["1D",
   // a következő esemény ára és ideje a legjobb illesztés léptékében (log-ár, idő a kezdőszakasz arányában)
   let proj = null;
   if (nx) { const { w, ps } = best, ny = (nx.y - ps.lo) / ((ps.hi - ps.lo) || 1), nxx = (nx.x - ps.x0) / ((ps.x1 - ps.x0) || 1);
-    proj = { e: nx.e || (nx.k === "H" ? "csúcs" : "alj"), p: Math.exp(w.lo + ny * (w.hi - w.lo)), t: w.x0 + nxx * (w.x1 - w.x0) }; }
+    proj = { e: nx.e || (nx.k === "H" ? "csúcs" : "alj"), k: nx.k, p: Math.exp(w.lo + ny * (w.hi - w.lo)), t: w.x0 + nxx * (w.x1 - w.x0) }; }
   const lastNamed = best.sc.pts.slice(0, best.e + 1).filter(p => p.e).pop();
-  return { best: { tf: best.tf, name: best.sc.name, grp: best.sc.grp, d: best.d, at: lastNamed ? lastNamed.e : ev.e, swings: best.n }, proj, groups: W8, inner,
+  return { best: { tf: best.tf, name: best.sc.name, grp: best.sc.grp, dir: best.sc.dir, d: best.d, at: lastNamed ? lastNamed.e : ev.e, cur: { e: ev.e, k: ev.k }, swings: best.n }, proj, groups: W8, inner,
     top: res.slice(0, 5).map(r => ({ tf: r.tf, name: r.sc.name, at: (r.sc.pts.slice(0, r.e + 1).filter(p => p.e).pop() || {}).e, d: +r.d.toFixed(3), n: r.n })) };
 }
 export function wyckoffSchemaLayer(bars, M) {

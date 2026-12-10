@@ -26,6 +26,7 @@ import { tgif, tgifLayer, volDivergence, volDivLayer } from "./extra.js";
 import { crtSignals, vol3, crtLayer } from "./crt3.js";
 import { wyckoffScan, wyckoffLayer } from "./wyckoff2.js";
 import { wyckoffSchemaAll, wyckoffSchemaLayer } from "./wysem.js";
+import { wyComboLayer } from "./wycombo.js";
 import { ipaScan, ipaLayer } from "./ipa.js";
 import { liqLayer } from "./liqmap.js";
 import { candleLayer } from "./candles2.js";
@@ -42,6 +43,7 @@ export const LAYERS = [
   { key: "voldiv", label: "Vol. div.", def: true },
   { key: "crt3",   label: "CRT 3 gy.", def: true },
   { key: "wy",     label: "Wyckoff",   def: true },
+  { key: "wk",     label: "Wy-jelkombó", def: true },
   { key: "ipa",    label: "Intézményi", def: true },
   { key: "mt",     label: "Minták v2", def: true },
   { key: "sz",     label: "Szerkezetek", def: true },
@@ -57,7 +59,7 @@ export const LAYERS = [
 ];
 
 // input: { bars, barSec, daily, layers:{kz:true,...} } -> { items, ctx, barColors }
-export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gannUser }) {
+export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gannUser, ofSig }) {
   const items = [];
   if (!bars.length) return { items, ctx: null };
   const ny = nyClock(bars);
@@ -117,6 +119,9 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
   // Wyckoff-sémakövető (2026-12-10): alak-alapú illesztés a sémákhoz és Zsófi rajzaihoz, a mintafelismerő belső alakzataival – csak kijelzés
   if (layers.wy) { try { let hy = []; try { hy = structsNow(bars, barSec, daily).hyps; } catch (e) { /* belső minták nélkül is megy */ }
     ctx.wysem = wyckoffSchemaAll(bars, hy, barSec); items.push(...wyckoffSchemaLayer(bars, ctx.wysem)); } catch (e) { /* ne állítsa meg a motort */ } }
+  // Wyckoff-jelkombó (Zsófi, 2026-12-10): a várt fázispontokhoz mi áll össze (minta, gyertya, CRT, volumen, voldiv, fib, likviditás, Gann, kisebb TF, OF)
+  if (layers.wk) { try { if (!ctx.wysem) ctx.wysem = wyckoffSchemaAll(bars, [], barSec);
+    const wk = wyComboLayer(bars, barSec, ctx, { ofSig }); ctx.wycombo = wk.res; items.push(...wk.items); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.mt && ctx.pat2) { try { items.push(...patterns2Layer(bars, barSec, ctx.pat2)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.fk && tick === 0.001) { try { items.push(...scenarioLayer(bars)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.cme) { try { items.push(...cmeLayer(bars, ny)); } catch (e) { /* ne állítsa meg a motort */ } }
