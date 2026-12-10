@@ -29,6 +29,7 @@ import { wyckoffSchemaAll, wyckoffSchemaLayer } from "./wysem.js";
 import { wyComboLayer } from "./wycombo.js";
 import { wyRulesLayer } from "./wyrules.js";
 import { ipaScan, ipaLayer } from "./ipa.js";
+import { obbbLayer } from "./obbb.js";
 import { liqLayer } from "./liqmap.js";
 import { candleLayer } from "./candles2.js";
 import { scenarioLayer } from "./scenario.js";
@@ -51,6 +52,7 @@ export const LAYERS = [
   { key: "liq",    label: "Likv. térkép", def: true },
   { key: "of",     label: "Order flow", def: true },
   { key: "vob",    label: "Volumatic OB", def: true },
+  { key: "obbb",   label: "OB·BB·FVG", def: true },   // gyertyatörzs szerinti OB / breaker / FVG (Zsófi, 2026-12-10)
   { key: "cme",    label: "CME gap",   def: false },
   { key: "gy",     label: "Gyertyaminták", def: true },   // az app rajzolja a rögzített kötésekből (ofsignals.js), a motor nem
   { key: "cf",     label: "Egyezés",   def: true },
@@ -115,6 +117,7 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
   if (layers.crt3) items.push(...crtLayer(bars, ctx.crt3));
   if (layers.gy) { try { items.push(...candleLayer(bars.filter(b => b.done !== false), barSec)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.liq) { try { items.push(...liqLayer(bars.filter(b => b.done !== false))); } catch (e) { /* ne állítsa meg a motort */ } }
+  if (layers.obbb) { try { items.push(...obbbLayer(bars)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.ipa) { try { items.push(...ipaLayer(bars, ipaScan(bars.filter(b => b.done !== false)), 10)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.wy) { try { items.push(...wyckoffLayer(bars, wyckoffScan(bars.filter(b => b.done !== false)), 2)); } catch (e) { /* a Wyckoff-réteg hibája ne állítsa meg a motort */ } }
   // Wyckoff-sémakövető (2026-12-10): alak-alapú illesztés a sémákhoz és Zsófi rajzaihoz, a mintafelismerő belső alakzataival – csak kijelzés
