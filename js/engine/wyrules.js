@@ -19,14 +19,17 @@ function atrArr(B, n = 14) { const out = []; let a = null; for (let i = 0; i < B
 export function wyRules(bars, opt = {}) {
   const VX = opt.vx || 2, RX = opt.rx || 1.3, MX = opt.mx || 3;   // klimax: volumen ×, gyertya ATR-ben, előtte mozgás ATR-ben (Zsófi: mérve szigorú / lazább)
   const B = bars.filter(b => b.done !== false), N = B.length, A = atrArr(B), V = B.map(b => b.v || 0);
-  const ev = [], tr = []; if (N < 80) return { ev, tr, R: null, B };
+  const ev = [], tr = []; if (N < 80) return { ev, tr, R: null, B, spans: [] };
   const M50 = new Array(N).fill(NaN), M20 = new Array(N).fill(NaN);
   for (let i = 50; i < N; i++) { M50[i] = med(V.slice(i - 50, i)); M20[i] = med(V.slice(i - 20, i)); }
   let R = null;
   const X = d => d > 0 ? { o: i => B[i].o, h: i => B[i].h, l: i => B[i].l, c: i => B[i].c } : { o: i => -B[i].o, h: i => -B[i].l, l: i => -B[i].h, c: i => -B[i].c };
   const push = (i, k, p, extra = {}) => ev.push({ i, t: B[i].t, dir: R.dir, k, e: NAMES[R.dir][k], p: R.dir * p, ...extra });
   const trade = (i, k, entry, stop, tgt) => { if (stop < entry && entry < tgt) tr.push({ i, t: B[i].t, dir: R.dir, k, e: NAMES[R.dir][k], entry: R.dir * entry, stop: R.dir * stop, tgt: R.dir * tgt, start: R.ci }); };
+  const spans = []; let RL = null;   // (2026-12-10) a megerősített tartományok időszakai: {dir, from (AR), to} – a Mintakereskedés fázisszűrőjéhez
+  const spanEnd = i => { if (RL && RL.ok) spans.push({ dir: RL.dir, from: B[RL.okI].t, to: B[Math.max(i, 0)].t }); };
   for (let i = 60; i < N; i++) {
+    if (RL && RL !== R) spanEnd(i); RL = R;
     const a = A[i];
     if (!R) {
       if (!(V[i] >= VX * M50[i] && B[i].h - B[i].l >= RX * a)) continue;
@@ -40,7 +43,7 @@ export function wyRules(bars, opt = {}) {
     if (!R.ok) {                                   // A fázis: az AR épül (10 gyertya)
       if (x.l(i) < R.bot) { if (i <= R.ci + 3) { R.bot = x.l(i); R.ci = i; R.cv = Math.max(R.cv, V[i]); } else { R = null; continue; } }
       if (x.h(i) > R.top) { R.top = x.h(i); R.ai = i; }
-      if (i >= R.ci + 10) { if (R.top - R.bot < 2 * a) { R = null; continue; } R.ok = true; R.hgt = R.top - R.bot; push(i, "AR", R.top, { at: R.ai }); }
+      if (i >= R.ci + 10) { if (R.top - R.bot < 2 * a) { R = null; continue; } R.ok = true; R.okI = i; R.hgt = R.top - R.bot; push(i, "AR", R.top, { at: R.ai }); }
       continue;
     }
     const bot = R.bot, top = R.top, H = R.hgt;
@@ -62,9 +65,10 @@ export function wyRules(bars, opt = {}) {
         push(i, "LP", x.l(i)); trade(i, "LP", x.c(i), Math.min(x.l(i) - 0.25 * a, top - 0.35 * H - 0.1 * a), top + H); R = null; }
     }
   }
+  if (R && R.ok) spans.push({ dir: R.dir, from: B[R.okI].t, to: Infinity });
   const live = R && R.ok ? { dir: R.dir, typ: R.dir > 0 ? "akkumuláció" : "disztribúció", bot: R.dir * R.bot, top: R.dir * R.top, since: B[R.ci].t,
     done: ["ST", "SP", "TE", "SO"].filter(k => R[{ ST: "st", SP: "sp", TE: "te", SO: "so" }[k]] != null).map(k => NAMES[R.dir][k]) } : null;
-  return { ev, tr, R: live, B };
+  return { ev, tr, R: live, B, spans };
 }
 
 // rajzréteg: az aktív (szabály szerinti) tartomány, a megtörtént események és a következő várt esemény

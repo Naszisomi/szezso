@@ -33,6 +33,7 @@ import { rsi, kdj } from "./engine/osc.js";
 import { makeSz } from "./engine/structs.js";
 import { patterns2 } from "./engine/patterns2.js";
 import { wyComboScan } from "./engine/wycombo.js";
+import { wyRules } from "./engine/wyrules.js";
 import { candleScan, CANDLE_GOOD } from "./engine/candles2.js";
 import { computeGaps, GAP_DEFAULTS, atr as atrG } from "./engine/gaps.js";
 import { allPatterns } from "./engine/patterns.js";
@@ -334,13 +335,25 @@ export function* simulateSBGen(bars, cfg) {
   //  új 20 gyertyás szélsőértéken) · volumendivergencia · kulcsár (fib 0,5–0,786 vagy likviditás-kisöprés) – a js/engine/wycombo.js szerint.
   //  V.patTrTf: idősíkok ("15m,1h,4h"); V.patTrX: méret-arány (alap 1).
   if (V.patTr != null && V.patTr !== false) { const TFS = String(V.patTrTf || "15m,1h,4h").split(","), MS = { "15m": 900000, "1h": 3600000, "4h": 14400000 };
+    //  V.patTrF (2026-12-10, Zsófi: „a kettőt együtt”): szűrő – 1) a nagyobb idősík iránya: 15m-en az 1h ÉS a 4h, 1h-n a 4h utolsó lezárt
+    //   gyertyája a 50-es EMA-ja megfelelő oldalán zár; 2) Wyckoff-fázis (js/engine/wyrules.js, 1h és 4h): megerősített disztribúciós
+    //   tartományban nincs long kitörés, akkumulációsban nincs short. V.patTrF = "htf" | "wy" | 1 (mindkettő).
+    //  V.patTrS (2026-12-10): stop a minta érvénytelenülésénél (a Minták v2 jelének stop-szintje), DCA NÉLKÜL – az első láb mérete változatlan.
+    const HT = {}; if (V.patTrF) for (const [tf, ms] of [["1h", 3600000], ["4h", 14400000]]) { const B = agg(ms), k2 = 2 / 51; let e = null; const E = B.map(x => e = e == null ? x.c : e + (x.c - e) * k2);
+      let sp = []; try { sp = wyRules(B).spans || []; } catch (er) { sp = []; } HT[tf] = { B, E, sp, ms }; }
+    const htfOk = (tf, T, d) => { const F = String(V.patTrF), up = tf === "15m" ? ["1h", "4h"] : tf === "1h" ? ["4h"] : [];
+      if (F !== "wy") for (const u of up) { const H = HT[u]; if (!H) continue; let lo = 0, hi = H.B.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (H.B[m].t + H.ms <= T) { k = m; lo = m + 1; } else hi = m - 1; }
+        if (k >= 50 && d * (H.B[k].c - H.E[k]) <= 0) return false; }
+      if (F !== "htf") for (const u of ["1h", "4h"]) { const H = HT[u]; if (!H) continue; for (const s of H.sp) if (s.from <= T && T < s.to && s.dir === -d) return false; }
+      return true; };
     for (const tf of TFS) { const ms = MS[tf]; if (!ms) continue; const B = agg(ms); if (B.length < 80) continue; const AA = atrG(B);
       let sc = null; try { sc = wyComboScan(B, ms / 1000); } catch (e) { sc = null; }
       const conf = (i, d) => { if (!sc) return []; const k = d > 0 ? 0 : 1, got = new Set(); for (let j = Math.max(0, i - 4); j <= i; j++) for (const x of sc.S[k][j] || []) got.add(x.k);
         const c = []; if (got.has("CRT")) c.push("CRT"); if (got.has("volumen")) c.push("volumengyertya"); if (got.has("voldiv")) c.push("volumendiv"); if (got.has("fib") || got.has("likviditás")) c.push("kulcsár"); return c; };
       for (const x of patterns2(B, ms / 1000, Infinity).sig) { if (/CRT|Turtle/.test(x.name) || !/kitörés|reteszt/.test(x.belepo || "")) continue;
         const c = conf(x.i, x.dir); if (c.length < +V.patTr) continue;
-        PE.push({ T: x.t + ms, d: x.dir, tgt: x.target, a: AA[x.i] || 0, c: B[x.i].c, why: `${tf} ${x.name} (${x.belepo}) · megerősítés ${c.length}/4${c.length ? ": " + c.join(", ") : ""}`, win: "Mintakereskedés", conf: c.length, tf }); } }
+        if (V.patTrF && !htfOk(tf, x.t + ms, x.dir)) continue;
+        PE.push({ T: x.t + ms, d: x.dir, tgt: x.target, a: AA[x.i] || 0, c: B[x.i].c, why: `${tf} ${x.name} (${x.belepo}) · megerősítés ${c.length}/4${c.length ? ": " + c.join(", ") : ""}`, win: "Mintakereskedés", conf: c.length, tf, stop: V.patTrS ? x.stop : null }); } }
     PEi.clear(); for (const o of PE) { const L = PEi.get(o.T) || []; L.push(o); PEi.set(o.T, L); } }
   if (V.cup || V.gapR) for (const [tf, ms] of [["1h", 3600000], ["4h", 14400000]]) {
     const B = agg(ms); if (B.length < 60) continue; const AA = atrG(B);
@@ -590,9 +603,11 @@ export function* simulateSBGen(bars, cfg) {
       const worst = legs[3].p - dir * stepD(legs[3].p, 4), wl = legs.reduce((y, l) => y + l.units * dir * (l.p - worst), 0), eq2 = sizeEq(sub, T);
       const cap = 10 * eq2 / legs.reduce((y, l) => y + l.units * l.p, 0), uFull = Math.min((RISK ?? 0.25) * eq2 / wl, cap), unit = Math.floor(Math.min(uFull, crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10;
       if (!(unit > 0) || unit < MINF * uFull) continue;
+      if (o.stop != null && !(dir * (e - o.stop) > 0)) continue;   // a stop már a rossz oldalon: a minta érvénytelen
       const tp = dir * (o.tgt - e) >= 0.5 * o.a ? o.tgt : e * (1 + dir * 0.03);
       const t = { id: ++id, acc: "SB", sub, rk: true, pe: true, dir, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: o.win || "Minta-belépő", ptConf: o.conf, ptTf: o.tf,
         wkey: "pe" + T + dir, fvg: null, target: null, L: null, atr: o.a, fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true, why: o.why };
+      if (o.stop != null) { t.ptStop = o.stop; t.swgN = 1; t.why += ` · stop ${f3(o.stop)} (DCA nélkül)`; }
       setTp(t, tp, `minta célja (${o.why})`, b); trades.push(htfAdj(t, b)); fill(t, 0, b, TAKER_); } }
   const BNC = V.bounce ?? cfg.bounce, bAct = [];
   const idoSt = { month: -1, start: 0, pnl: 0, halt: false, run: 0, pause: 0, n: 0, list: [] };
@@ -1100,6 +1115,7 @@ export function* simulateSBGen(bars, cfg) {
       if (!t.safe && !t.rk && !V.sbTpFix && !t.dynX) refreshTp1(t, b);
       // kísérlet (V.sbTpFix): az SB-rács kör fix céllal zár az átlagártól (pl. 2 $)
       if (V.sbTpFix && !t.safe && !t.rk && t.avg != null) { const p = t.avg + d * V.sbTpFix; if (!t.tp || Math.abs(t.tp.p - p) > 1e-9) setTp(t, p, `fix ${V.sbTpFix} $ az átlagártól`, b); }
+      if (t.ptStop != null && t.open > 0 && (d > 0 ? b.l <= t.ptStop - tk : b.h >= t.ptStop + tk)) { closePart(t, t.open, gapPx(t.ptStop, d, b) - d * 2 * tk, b, "Mintakereskedés: a minta érvénytelen (stop)", TAKER_); continue; }
       if (V.hardStop && d * (b.c - t.avg) * t.open < -V.hardStop * (cfg.bal || 17000)) { closePart(t, t.open, b.c - d * 2 * tk, b, `vészkijárat (−${Math.round(V.hardStop * 100)} %)`, TAKER_); continue; }
       // kísérlet (V.dynB, Zsófi 2026-12-04 – „ahol mélypontot látok, ott nagyobb DCA, aztán gyorsan ki”): a lábak a szokott módon
       //  töltenek; ha a kör már legalább a DCA2-ig kitelt és mínuszban van, egy ERŐS mélypontjelre (lezárt 1h fordulógyertya: a mi
