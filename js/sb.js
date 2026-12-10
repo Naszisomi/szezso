@@ -34,6 +34,7 @@ import { makeSz } from "./engine/structs.js";
 import { patterns2 } from "./engine/patterns2.js";
 import { wyComboScan } from "./engine/wycombo.js";
 import { wyRules } from "./engine/wyrules.js";
+import { obbbScan } from "./engine/obbb.js";
 import { candleScan, CANDLE_GOOD } from "./engine/candles2.js";
 import { computeGaps, GAP_DEFAULTS, atr as atrG } from "./engine/gaps.js";
 import { allPatterns } from "./engine/patterns.js";
@@ -151,7 +152,7 @@ export function* simulateSBGen(bars, cfg) {
   //  cross számla fedezi – a krach-keret a teljes tőkére és MINDEN azonos irányú körre szól, a likvidáció is a közös tőkén számolódik
   const SUBS1 = () => [...new Set(trades.filter(t => t.sub && !t.ext).map(t => t.sub).concat(cfg.sbAccs || []))];
   const crashCapUnit = (sub, dir, legs, ref, eq) => { if (!(V.crashCap ?? cfg.crashCap)) return Infinity;
-    if (V.oneAcct) eq = SUBS1().reduce((x, a) => x + sizeEq(a, tNow), 0) || eq;
+    if (V.oneAcct) eq = SUBS1().reduce((x, a) => x + sizeEq0(a, tNow), 0) || eq;
     const other = trades.filter(t => !t.ext && !t.hg && (V.oneAcct || t.sub === sub) && t.dir === dir && !(CCX && t.evt) && (t.state === "aktív" || t.state === "vár")).reduce((x, t) => x + Math.max(0, crashLoss(t, ref)), 0);
     const one = crashLoss({ dir, legs, unit: 1, filled: 0, open: 0 }, ref); return one > 0 ? Math.max(0, ((V.crashEq ?? cfg.crashEq ?? 0.9) * eq - other) / one) : Infinity; };
   // v4.2: számlánkénti cross likvidáció (Fő, Al1–Al4, SB): ha a számla saját tőkéje a gyertya legrosszabb árán a fenntartási
@@ -162,7 +163,10 @@ export function* simulateSBGen(bars, cfg) {
   // kísérlet (V.eqMark): az új kör méretezése a számla PIACI tőkéjéből (a nyitott körök nem realizált mínuszával csökkentve),
   // hogy egy beragadt kör mellett ne nyíljon túl nagy új; alapból a realizált tőke számít
   var RESV = {}, RD0 = {}, RDAY = null, GRP = new Map(), VZ = null;   // v5: napi tartalék, körkörös csoportok, vészjelző (var: TDZ)
-  const sizeEq = (a, t) => { const r = base(a, t) + (realSub[a] || 0) - (V.reserve && a !== V.stink ? (RESV[a] || 0) : 0); if (!V.eqMark) return r; const u = trades.filter(x => !x.ext && x.sub === a && x.state === "aktív" && x.open > 0).reduce((y, x) => y + x.dir * (lastPx - x.avg) * x.open, 0); return r + Math.min(0, u); };
+  // V.eqFrac (2026-12-10, Zsófi: „Mehet” – egy számla): a kör a tőke ennyi részéhez méreteződik (0,5 = mint a két 51 ezres virtuális számla);
+  //  a krach-keret a teljes tőkét nézi (sizeEq0)
+  const sizeEq = (a, t) => sizeEq0(a, t) * (V.eqFrac ?? 1);
+  const sizeEq0 = (a, t) => { const r = base(a, t) + (realSub[a] || 0) - (V.reserve && a !== V.stink ? (RESV[a] || 0) : 0); if (!V.eqMark) return r; const u = trades.filter(x => !x.ext && x.sub === a && x.state === "aktív" && x.open > 0).reduce((y, x) => y + x.dir * (lastPx - x.avg) * x.open, 0); return r + Math.min(0, u); };
   let lastPx = bars[0] ? bars[0].c : 0;
   // kísérlet (V.gpDca; Zsófi, 2026-12-02): DCA a friss 10/10-es golden pocketre – amikor egy DCA-láb tölt, és az ár és az
   // átlagár között (legfeljebb 3 ATR-re a töltés fölött / alatt) van friss 10/10-es golden pocket, a láb mérete akkora, hogy az
@@ -609,6 +613,7 @@ export function* simulateSBGen(bars, cfg) {
       const worst = legs[3].p - dir * stepD(legs[3].p, 4), wl = legs.reduce((y, l) => y + l.units * dir * (l.p - worst), 0), eq2 = sizeEq(sub, T);
       const cap = 10 * eq2 / legs.reduce((y, l) => y + l.units * l.p, 0), uFull = Math.min((RISK ?? 0.25) * eq2 / wl, cap), unit = Math.floor(Math.min(uFull, crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10;
       if (!(unit > 0) || unit < MINF * uFull) continue;
+      if (V.patTrFull && o.win === "Mintakereskedés" && unit < Math.floor(uFull * 10) / 10 - 1e-9) continue;   // (Zsófi, 2026-12-10) csak ha teljes lábbal van rá keret
       if (o.stop != null && !(dir * (e - o.stop) > 0)) continue;   // a stop már a rossz oldalon: a minta érvénytelen
       const tp = dir * (o.tgt - e) >= 0.5 * o.a ? o.tgt : e * (1 + dir * 0.03);
       const t = { id: ++id, acc: "SB", sub, rk: true, pe: true, dir, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: o.win || "Minta-belépő", ptConf: o.conf, ptTf: o.tf,
@@ -708,12 +713,22 @@ export function* simulateSBGen(bars, cfg) {
   const RK = V.rsiK ?? cfg.rsiK, VDB = V.vdBoost ?? cfg.vdBoost ?? 1;
   const MINF = V.minFrac ?? cfg.minFrac ?? 0;   // ennél kisebb (a normál méret arányában) kör nem nyílik
   // a cél: a legközelebbi szint az átlagártól ≥ 0,3 $-ra (vastag vonal, ablak-nyitás/FVG, előző napi csúcs/alj, rajzolt vonal, nyílhegy)
+  // OB-törzs határok (js/engine/obbb.js, 1h + 4h): a d irányú kör TP-jének útjában álló ellenirányú OB / BB törzs-széle
+  let OBE = null;
+  function obEdges(T, d) { if (!OBE) { OBE = []; for (const [ms, nm] of [[3600000, "1h"], [14400000, "4h"]]) { const B = agg(ms); if (B.length < 30) continue; const r = obbbScan(B);
+      for (const o of r.ob) OBE.push({ o, ms, nm }); } }
+    const out = []; for (const { o, ms, nm } of OBE) { const kn = o.known + ms; if (kn > T) continue; const fl = o.flip ? o.flip.t + ms : Infinity, dd = o.dead != null ? o.dead + ms : Infinity; if (dd <= T) continue;
+      const res = fl <= T ? o.dir > 0 : o.dir < 0;   // ellenállás (long útjában): medvés OB, vagy letört bikás OB (BB/MB)
+      if (d > 0 && res) out.push({ p: o.bot, why: `OB-törzs alja ${nm}${fl <= T ? " (" + o.flip.kind + ")" : ""}` });
+      if (d < 0 && !res) out.push({ p: o.top, why: `OB-törzs teteje ${nm}${fl <= T ? " (" + o.flip.kind + ")" : ""}` }); }
+    return out; }
   const rkTp = (d, avg, lines, t) => {
     const c = lines.filter(g => g.n >= 5).map(g => ({ p: g.p, why: `EGYEZÉS ${g.n}` }));
     for (const src of [lv, lvPrev]) for (const [k, v] of Object.entries(src)) { if (!v) continue; c.push({ p: v.open, why: k }); if (v.fvg) for (const p of v.fvg) c.push({ p, why: k + " FVG" }); }
     const z = cfg.dailyAt ? cfg.dailyAt(t) : null; if (z && z.h != null) c.push({ p: z.h, why: "PDH" }, { p: z.l, why: "PDL" });
     if (cfg.userLines) for (const x of cfg.userLines(t)) c.push({ p: x.p, why: "rajzolt vonal" });
     if (cfg.arrowTips) for (const x of cfg.arrowTips(t)) c.push(x);
+    if (V.obTp) for (const q of obEdges(t, d)) c.push(q);   // (Zsófi, 2026-12-10) OB-törzs határ mint TP (kicsit elé – a −2 tick lent)
     const x = c.filter(q => d * (q.p - avg) >= FL(0.3, avg)).sort((p, q) => d * (p.p - q.p))[0];
     return x ? { p: x.p - d * 2 * tick, why: `${x.why} (a legközelebbi ≥ 0,3 $-ra)` } : { p: avg + d * FL(1.5, avg), why: "átlagár ± 1,5 $" };
   };
