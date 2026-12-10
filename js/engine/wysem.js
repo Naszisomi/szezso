@@ -87,6 +87,18 @@ const ROLE = [
   [/csésze/i, 1, "csésze-fül → akkumuláció (a fül a Test/LPS)"], [/reakkumuláció/i, 1, "re-akkumulációs sáv"], [/redisztribúció/i, -1, "redisztribúciós sáv"],
 ];
 // bars: tetszőleges idősík (a modul 4h és 1D gyertyákat képez belőle); hyps: a szerkezetolvasó értelmezései (structsNow().hyps), ha vannak
+// Zsófi (2026-12-10): „nem csak 1D timeframe-en van, hanem miniben megjelenik kisebbeken is” – minden idősík külön, és együtt is
+export const WY_TFS = [["15m", 900, 2.5], ["1h", 3600, 2.5], ["4h", 14400, 2.5], ["1D", 86400, 2.5]];
+export function wyckoffSchemaAll(bars, hyps = [], barSec = 300) {
+  const per = [];
+  for (const tf of WY_TFS) { if (tf[1] < barSec) continue; const m = wyckoffSchema(bars, hyps.filter(h => !h.tf || h.tf === tf[0] || h.tf === "1W"), [tf]); if (m) per.push(m); }
+  if (!per.length) return null;
+  // összesítés: a nagyobb idősík nagyobb súllyal (15m 1, 1h 1,5, 4h 2, 1D 3)
+  const W = { "15m": 1, "1h": 1.5, "4h": 2, "1D": 3 }, G = {}; let tot = 0;
+  for (const m of per) { const w = W[m.best.tf] || 1; for (const [g, v] of Object.entries(m.groups)) { G[g] = (G[g] || 0) + w * v; tot += w * v; } }
+  for (const g in G) G[g] /= tot || 1;
+  return { per, groups: G };
+}
 export function wyckoffSchema(bars, hyps = [], tfs = [["4h", 14400, 2.5], ["1D", 86400, 2.5]]) {
   const res = [];
   for (const [tf, sec, k] of tfs) {
@@ -122,15 +134,17 @@ export function wyckoffSchema(bars, hyps = [], tfs = [["4h", 14400, 2.5], ["1D",
   return { best: { tf: best.tf, name: best.sc.name, grp: best.sc.grp, d: best.d, at: lastNamed ? lastNamed.e : ev.e, swings: best.n }, proj, groups: W8, inner,
     top: res.slice(0, 5).map(r => ({ tf: r.tf, name: r.sc.name, at: (r.sc.pts.slice(0, r.e + 1).filter(p => p.e).pop() || {}).e, d: +r.d.toFixed(3), n: r.n })) };
 }
-export function wyckoffSchemaLayer(bars, m) {
-  if (!m || !bars.length) return [];
-  const L = bars[bars.length - 1], pct = x => Math.round((x || 0) * 100), G = m.groups;
+export function wyckoffSchemaLayer(bars, M) {
+  if (!M || !bars.length) return [];
+  const L = bars[bars.length - 1], pct = x => Math.round((x || 0) * 100), G = M.groups;
   const up = (G["akkumuláció"] || 0) + (G["re-akkumuláció"] || 0), col = up >= 0.5 ? "#089981" : "#9C27B0";
-  const lines = [`Wyckoff-séma (${m.best.tf}): ${m.best.name} · most: ${m.best.at || "–"} (eltérés ${(m.best.d * 100).toFixed(0)} %)`,
-    `akkumuláció ${pct(G["akkumuláció"])} % · re-akk. ${pct(G["re-akkumuláció"])} % · disztribúció ${pct(G["disztribúció"])} % · redisztr. ${pct(G["redisztribúció"])} %`];
-  if (m.inner.length) lines.push("belső minta: " + m.inner.slice(0, 3).map(i => `${i.tf} ${i.name} (${i.role})`).join(" · "));
-  const items = [{ type: "label", t: L.t, p: L.h, text: lines.join("\n"), color: col, size: 11 }];
-  if (m.proj) items.push({ type: "hline", p: m.proj.p, color: col, style: "dashed", width: 1, t1: L.t,
-    text: `Wyckoff-séma – következő: ${m.proj.e} ~${m.proj.p.toFixed(2)} (${m.proj.t <= L.t ? "most esedékes" : "~" + new Date(m.proj.t).toISOString().slice(0, 10)})` });
+  const lines = [`Wyckoff-séma, összesítve: akkumuláció ${pct(G["akkumuláció"])} % · re-akk. ${pct(G["re-akkumuláció"])} % · disztribúció ${pct(G["disztribúció"])} % · redisztr. ${pct(G["redisztribúció"])} %`];
+  const items = [];
+  for (const m of M.per) { lines.push(`${m.best.tf}: ${m.best.name} · most: ${m.best.at || "–"}` + (m.proj ? ` → következő: ${m.proj.e} ~${m.proj.p.toFixed(2)}` : "") + ` (eltérés ${(m.best.d * 100).toFixed(0)} %)`);
+    if (m.proj && (m.best.tf === "4h" || m.best.tf === "1h")) items.push({ type: "hline", p: m.proj.p, color: col, style: "dashed", width: 1, t1: L.t,
+      text: `Wyckoff-séma ${m.best.tf} – következő: ${m.proj.e} ~${m.proj.p.toFixed(2)} (${m.proj.t <= L.t ? "most esedékes" : "~" + new Date(m.proj.t).toISOString().slice(0, 10)})` }); }
+  const inner = M.per.flatMap(m => m.inner).filter((x, k, a) => a.findIndex(y => y.tf === x.tf && y.name === x.name) === k);
+  if (inner.length) lines.push("belső minta: " + inner.slice(0, 3).map(i => `${i.tf} ${i.name} (${i.role})`).join(" · "));
+  items.unshift({ type: "label", t: L.t, p: L.h, text: lines.join("\n"), color: col, size: 11 });
   return items;
 }
