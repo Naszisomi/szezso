@@ -32,6 +32,7 @@ import { makeFilter, to15 } from "./filters.js";
 import { rsi, kdj } from "./engine/osc.js";
 import { makeSz } from "./engine/structs.js";
 import { patterns2 } from "./engine/patterns2.js";
+import { wyComboScan } from "./engine/wycombo.js";
 import { candleScan, CANDLE_GOOD } from "./engine/candles2.js";
 import { computeGaps, GAP_DEFAULTS, atr as atrG } from "./engine/gaps.js";
 import { allPatterns } from "./engine/patterns.js";
@@ -327,6 +328,20 @@ export function* simulateSBGen(bars, cfg) {
     if (g && !(L.done !== false && L.t + st >= g.t + ms)) m.pop(); return m; };
   let MAGH = null, MAGHi = null, MAGG = null;
   const XEV = new Map(); const xev = (T, o) => { const L = XEV.get(T) || []; L.push(o); XEV.set(T, L); };
+  // kísérlet (V.patTr = a kötelező megerősítések száma 0–4; Zsófi, 2026-12-10 – „Mintakereskedés”): a Minták v2 kitörés- és retesztjelei
+  //  15m / 1h / 4h-n (a CRT TBS/TWS és a Turtle Soup nélkül) belépőként, DCA-körként, TP a minta célja (ha ≥ 0,5 ATR, különben ±3 %).
+  //  Megerősítés (a jel gyertyáján és az előtte lévő 4-en, a jel irányában): CRT · színezett volumengyertya (≥ 2,5× a 20 gyertyás medián,
+  //  új 20 gyertyás szélsőértéken) · volumendivergencia · kulcsár (fib 0,5–0,786 vagy likviditás-kisöprés) – a js/engine/wycombo.js szerint.
+  //  V.patTrTf: idősíkok ("15m,1h,4h"); V.patTrX: méret-arány (alap 1).
+  if (V.patTr != null && V.patTr !== false) { const TFS = String(V.patTrTf || "15m,1h,4h").split(","), MS = { "15m": 900000, "1h": 3600000, "4h": 14400000 };
+    for (const tf of TFS) { const ms = MS[tf]; if (!ms) continue; const B = agg(ms); if (B.length < 80) continue; const AA = atrG(B);
+      let sc = null; try { sc = wyComboScan(B, ms / 1000); } catch (e) { sc = null; }
+      const conf = (i, d) => { if (!sc) return []; const k = d > 0 ? 0 : 1, got = new Set(); for (let j = Math.max(0, i - 4); j <= i; j++) for (const x of sc.S[k][j] || []) got.add(x.k);
+        const c = []; if (got.has("CRT")) c.push("CRT"); if (got.has("volumen")) c.push("volumengyertya"); if (got.has("voldiv")) c.push("volumendiv"); if (got.has("fib") || got.has("likviditás")) c.push("kulcsár"); return c; };
+      for (const x of patterns2(B, ms / 1000, Infinity).sig) { if (/CRT|Turtle/.test(x.name) || !/kitörés|reteszt/.test(x.belepo || "")) continue;
+        const c = conf(x.i, x.dir); if (c.length < +V.patTr) continue;
+        PE.push({ T: x.t + ms, d: x.dir, tgt: x.target, a: AA[x.i] || 0, c: B[x.i].c, why: `${tf} ${x.name} (${x.belepo}) · megerősítés ${c.length}/4${c.length ? ": " + c.join(", ") : ""}`, win: "Mintakereskedés", conf: c.length, tf }); } }
+    PEi.clear(); for (const o of PE) { const L = PEi.get(o.T) || []; L.push(o); PEi.set(o.T, L); } }
   if (V.cup || V.gapR) for (const [tf, ms] of [["1h", 3600000], ["4h", 14400000]]) {
     const B = agg(ms); if (B.length < 60) continue; const AA = atrG(B);
     if (V.cup) for (const x of patterns2(B, ms / 1000, Infinity, { rim: V.cup !== "handle" }).sig) {
@@ -576,7 +591,7 @@ export function* simulateSBGen(bars, cfg) {
       const cap = 10 * eq2 / legs.reduce((y, l) => y + l.units * l.p, 0), uFull = Math.min((RISK ?? 0.25) * eq2 / wl, cap), unit = Math.floor(Math.min(uFull, crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10;
       if (!(unit > 0) || unit < MINF * uFull) continue;
       const tp = dir * (o.tgt - e) >= 0.5 * o.a ? o.tgt : e * (1 + dir * 0.03);
-      const t = { id: ++id, acc: "SB", sub, rk: true, pe: true, dir, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: "Minta-belépő",
+      const t = { id: ++id, acc: "SB", sub, rk: true, pe: true, dir, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: o.win || "Minta-belépő", ptConf: o.conf, ptTf: o.tf,
         wkey: "pe" + T + dir, fvg: null, target: null, L: null, atr: o.a, fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true, why: o.why };
       setTp(t, tp, `minta célja (${o.why})`, b); trades.push(htfAdj(t, b)); fill(t, 0, b, TAKER_); } }
   const BNC = V.bounce ?? cfg.bounce, bAct = [];
@@ -1157,7 +1172,8 @@ export function* simulateSBGen(bars, cfg) {
           const q = Math.min(f.qty, t.open - first); if (!(q > 0)) break;
           closePart(t, q, px, b, `tehercsökkentés: a DCA-láb (${f3(f.p)}) leadva ${Math.round(tp * 100)} %-kal fölötte`, MAKER); t.trimDone++; t.trimN = (t.trimN || 0) + 1; if (t.trimT == null) t.trimT = b.t; if (V.trueBe) t.be = null;
           // V.trimRe (pl. 0.06): a leadott láb újra kihelyezve mélyebben – a töltési ára alatt ennyivel (Zsófi: „még egyszer meg lehet dcázni mélyen”)
-          const RE = V.trimRe ?? cfg.trimRe; if (RE != null && !V.trimNoRe && t.state === "aktív") (t.reLegs = t.reLegs || []).push({ p: f.p * (1 - d * RE), q: q * (V.trimReX ?? cfg.trimReX ?? 1) }); }
+          const RE = V.trimRe ?? cfg.trimRe; if (RE != null && !V.trimNoRe && t.state === "aktív" && !(V.reMax != null && (t.reN || 0) >= V.reMax))   // V.reMax: körönként legfeljebb ennyi újra-DCA (2026-12-10)
+            (t.reLegs = t.reLegs || []).push({ p: f.p * (1 - d * RE), q: q * (V.trimReX ?? cfg.trimReX ?? 1) }); }
         if (t.state !== "aktív") continue;
       }
       // V.resv (Zsófi, 2026-12-05 – „nem DCA tovább, plusz egy-egy entry alul és legalul”): veszélyben a kör nem tölt tovább a
@@ -1327,7 +1343,7 @@ export function* simulateSBGen(bars, cfg) {
     if (IDO && S4) idoStep(i, b);
     if (IDO && S4 && V.idoUp) idoUpStep(i, b);
     if (BNC && IDO && S4) bounceStep(i, b);
-    if (V.patEnt && S4) peStep(i, b);
+    if ((V.patEnt || (V.patTr != null && V.patTr !== false)) && S4) peStep(i, b);
     if (needLog && (b.t + 300000) % 3600000 === 0) for (const a of [...cfg.sbAccs, cfg.safeAcc]) { const x = statAt(a, b.c, b.t); if (x.need > 1) { const g = needLog[a] = needLog[a] || { h: 0, max: 0, crash: 0, margin: 0, both: 0 }; g.h++; g.max = Math.max(g.max, x.need); const c1 = x.crash - 0.9 * x.eq > 1, c2 = x.full / 10 - x.eq > 1; if (c1 && c2) g.both++; else if (c1) g.crash++; else g.margin++; } }
 
     // megbízások: az FVG után mindkét irányba, a cél (az ablak nyitóvonala) két oldalán
