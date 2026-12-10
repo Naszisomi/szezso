@@ -16,7 +16,8 @@ const NAMES = { 1: { SC: "SC", AR: "AR", ST: "ST", SP: "Spring", TE: "Test", SO:
 const med = a => { const s = a.slice().sort((x, y) => x - y); return s[s.length >> 1]; };
 function atrArr(B, n = 14) { const out = []; let a = null; for (let i = 0; i < B.length; i++) { const pc = i ? B[i - 1].c : B[0].c, tr = Math.max(B[i].h - B[i].l, Math.abs(B[i].h - pc), Math.abs(B[i].l - pc)); a = a == null ? tr : a + (tr - a) / n; out.push(a); } return out; }
 
-export function wyRules(bars) {
+export function wyRules(bars, opt = {}) {
+  const VX = opt.vx || 2, RX = opt.rx || 1.3, MX = opt.mx || 3;   // klimax: volumen ×, gyertya ATR-ben, előtte mozgás ATR-ben (Zsófi: mérve szigorú / lazább)
   const B = bars.filter(b => b.done !== false), N = B.length, A = atrArr(B), V = B.map(b => b.v || 0);
   const ev = [], tr = []; if (N < 80) return { ev, tr, R: null, B };
   const M50 = new Array(N).fill(NaN), M20 = new Array(N).fill(NaN);
@@ -28,9 +29,9 @@ export function wyRules(bars) {
   for (let i = 60; i < N; i++) {
     const a = A[i];
     if (!R) {
-      if (!(V[i] >= 2 * M50[i] && B[i].h - B[i].l >= 1.3 * a)) continue;
+      if (!(V[i] >= VX * M50[i] && B[i].h - B[i].l >= RX * a)) continue;
       let lo = Infinity, hi = -Infinity; for (let k = i - 50; k < i; k++) { lo = Math.min(lo, B[k].l); hi = Math.max(hi, B[k].h); }
-      const d = B[i].l <= lo && B[i].c < B[i - 30].c - 3 * a ? 1 : B[i].h >= hi && B[i].c > B[i - 30].c + 3 * a ? -1 : 0;
+      const d = B[i].l <= lo && B[i].c < B[i - 30].c - MX * a ? 1 : B[i].h >= hi && B[i].c > B[i - 30].c + MX * a ? -1 : 0;
       if (!d) continue;
       const x = X(d); R = { dir: d, x, ci: i, cv: V[i], bot: x.l(i), top: -Infinity, ai: -1, ok: false };
       push(i, "SC", R.bot); continue;

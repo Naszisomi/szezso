@@ -1,0 +1,100 @@
+Események száma idősíkonként:
+  1h {"BC":66,"AR":84,"ST":71,"SOW":16,"LPSY":11,"SC":65,"Spring":22,"Test":36,"SOS":14,"bukás (nem akkumuláció)":18,"UTAD":19,"bukás (nem disztribúció)":23,"LPS":7}
+  4h {"BC":20,"AR":20,"SC":12,"ST":14,"UTAD":5,"bukás (nem disztribúció)":7,"SOW":4,"LPSY":3,"bukás (nem akkumuláció)":3,"Spring":2,"Test":4,"SOS":1}
+
+== 1h
+  Spring  n  22  R díj után -0.44  (félév -0.15 / -1.07)  kontroll +0.05  cél előbb 18%  cél 3.7R
+  UTAD    n  19  R díj után +0.52  (félév +1.14 / +0.06)  kontroll -0.26  cél előbb 42%  cél 3.4R
+  Test    n  20  R díj után -0.57  (félév -0.30 / -1.07)  kontroll -0.20  cél előbb 20%  cél 3.1R
+  Test    n  16  R díj után +0.72  (félév +1.15 / +0.47)  kontroll -0.26  cél előbb 50%  cél 2.3R
+  SOS     n  14  R díj után -0.58  (félév -0.40 / -1.03)  kontroll -0.21  cél előbb 14%  cél 1.4R
+  SOW     n  16  R díj után -0.18  (félév -0.43 / +0.25)  kontroll -0.19  cél előbb 38%  cél 1.4R
+  LPS     n   7  R díj után -1.04  (félév -1.03 / -1.05)  kontroll -0.15  cél előbb 0%  cél 2.1R
+  LPSY    n  11  R díj után +0.41  (félév -0.18 / +1.12)  kontroll +0.07  cél előbb 45%  cél 2.5R
+
+== 4h
+  Spring  n   2  R díj után +0.48  (félév   –   / +0.48)  kontroll -0.72  cél előbb 50%  cél 2.8R
+  UTAD    n   5  R díj után -1.05  (félév -1.03 / -1.06)  kontroll -0.56  cél előbb 0%  cél 4.0R
+  Test    n   2  R díj után +0.42  (félév   –   / +0.42)  kontroll -1.02  cél előbb 50%  cél 2.6R
+  Test    n   2  R díj után -1.02  (félév   –   / -1.02)  kontroll +0.21  cél előbb 0%  cél 1.8R
+  SOS     n   1  R díj után +1.21  (félév   –   / +1.21)  kontroll -1.01  cél előbb 100%  cél 1.2R
+  SOW     n   4  R díj után +0.87  (félév +0.48 / +1.25)  kontroll -0.22  cél előbb 75%  cél 1.3R
+  LPSY    n   3  R díj után +0.71  (félév +0.34 / +1.45)  kontroll -0.05  cél előbb 67%  cél 1.4R
+
+== minden idősík együtt
+  Spring  n  24  R díj után -0.37  (félév -0.15 / -0.73)  kontroll -0.01  cél előbb 21%  cél 3.6R
+  UTAD    n  24  R díj után +0.19  (félév +0.71 / -0.18)  kontroll -0.33  cél előbb 33%  cél 3.5R
+  Test    n  22  R díj után -0.48  (félév -0.30 / -0.74)  kontroll -0.28  cél előbb 23%  cél 3.1R
+  Test    n  18  R díj után +0.53  (félév +1.15 / +0.22)  kontroll -0.21  cél előbb 44%  cél 2.3R
+  SOS     n  15  R díj után -0.46  (félév -0.40 / -0.58)  kontroll -0.26  cél előbb 20%  cél 1.4R
+  SOW     n  20  R díj után +0.03  (félév -0.28 / +0.50)  kontroll -0.20  cél előbb 45%  cél 1.3R
+  LPS     n   7  R díj után -1.04  (félév -1.03 / -1.05)  kontroll -0.15  cél előbb 0%  cél 2.1R
+  LPSY    n  14  R díj után +0.47  (félév -0.05 / +1.17)  kontroll +0.05  cél előbb 50%  cél 2.3R
+  ÖSSZES  n 144  R díj után -0.08  (félév -0.05 / -0.12)  kontroll -0.18  cél előbb 31%  cél 2.6R
+Események száma idősíkonként:
+  1h {"BC":78,"AR":106,"ST":89,"SOW":16,"LPSY":9,"SC":92,"Spring":27,"Test":40,"SOS":21,"LPS":12,"UTAD":20,"bukás (nem disztribúció)":28,"bukás (nem akkumuláció)":24}
+  4h {"SC":14,"AR":26,"ST":20,"Spring":3,"bukás (nem akkumuláció)":4,"SOS":3,"BC":25,"SOW":4,"UTAD":6,"bukás (nem disztribúció)":7,"LPSY":2,"Test":6,"LPS":1}
+
+== 1h
+  Spring  n  27  R díj után -0.34  (félév -0.69 / +0.17)  kontroll -0.11  cél előbb 19%  cél 3.1R
+  UTAD    n  20  R díj után +0.01  (félév -0.56 / +0.69)  kontroll -0.29  cél előbb 35%  cél 3.5R
+  Test    n  25  R díj után -0.31  (félév -0.34 / -0.28)  kontroll -0.14  cél előbb 28%  cél 2.3R
+  Test    n  15  R díj után -0.05  (félév -0.74 / +0.41)  kontroll -0.02  cél előbb 40%  cél 2.4R
+  SOS     n  21  R díj után -0.76  (félév -0.74 / -0.77)  kontroll -0.08  cél előbb 10%  cél 1.3R
+  SOW     n  16  R díj után +0.52  (félév +0.33 / +0.77)  kontroll -0.02  cél előbb 69%  cél 1.3R
+  LPS     n  12  R díj után -0.73  (félév -0.42 / -1.05)  kontroll -0.22  cél előbb 8%  cél 2.2R
+  LPSY    n   9  R díj után +0.29  (félév -0.02 / +0.69)  kontroll -0.29  cél előbb 33%  cél 2.9R
+
+== 4h
+  Spring  n   3  R díj után -0.02  (félév -1.03 / +0.48)  kontroll +0.67  cél előbb 33%  cél 3.1R
+  UTAD    n   6  R díj után -1.05  (félév -1.04 / -1.05)  kontroll -0.73  cél előbb 0%  cél 5.0R
+  Test    n   2  R díj után +0.42  (félév   –   / +0.42)  kontroll +0.39  cél előbb 50%  cél 2.6R
+  Test    n   4  R díj után -1.03  (félév   –   / -1.03)  kontroll +0.02  cél előbb 0%  cél 3.9R
+  SOS     n   3  R díj után +0.52  (félév -1.01 / +1.29)  kontroll +0.32  cél előbb 67%  cél 1.3R
+  SOW     n   4  R díj után +0.40  (félév -0.45 / +1.25)  kontroll +0.02  cél előbb 50%  cél 0.8R
+  LPS     n   1  R díj után +3.51  (félév   –   / +3.51)  kontroll -0.11  cél előbb 100%  cél 3.5R
+  LPSY    n   2  R díj után +0.22  (félév -1.01 / +1.45)  kontroll +0.05  cél előbb 50%  cél 1.2R
+
+== minden idősík együtt
+  Spring  n  30  R díj után -0.31  (félév -0.71 / +0.22)  kontroll -0.03  cél előbb 20%  cél 3.1R
+  UTAD    n  26  R díj után -0.24  (félév -0.60 / +0.07)  kontroll -0.39  cél előbb 27%  cél 3.8R
+  Test    n  27  R díj után -0.26  (félév -0.34 / -0.18)  kontroll -0.10  cél előbb 30%  cél 2.3R
+  Test    n  19  R díj után -0.26  (félév -0.74 / -0.03)  kontroll -0.01  cél előbb 32%  cél 2.8R
+  SOS     n  24  R díj után -0.60  (félév -0.77 / -0.46)  kontroll -0.03  cél előbb 17%  cél 1.3R
+  SOW     n  20  R díj után +0.50  (félév +0.19 / +0.87)  kontroll -0.01  cél előbb 65%  cél 1.2R
+  LPS     n  13  R díj után -0.41  (félév -0.42 / -0.40)  kontroll -0.21  cél előbb 15%  cél 2.3R
+  LPSY    n  11  R díj után +0.28  (félév -0.19 / +0.84)  kontroll -0.23  cél előbb 36%  cél 2.6R
+  ÖSSZES  n 170  R díj után -0.20  (félév -0.46 / +0.05)  kontroll -0.12  cél előbb 29%  cél 2.5R
+Események száma idősíkonként:
+  1h {"BC":83,"AR":115,"ST":91,"SOW":16,"LPSY":10,"SC":89,"Spring":24,"Test":41,"SOS":20,"UTAD":25,"LPS":13,"bukás (nem disztribúció)":33,"bukás (nem akkumuláció)":27}
+  4h {"SC":16,"AR":27,"ST":21,"Spring":5,"bukás (nem akkumuláció)":5,"SOS":3,"BC":27,"SOW":5,"UTAD":6,"bukás (nem disztribúció)":6,"LPSY":3,"Test":7}
+
+== 1h
+  Spring  n  24  R díj után -0.54  (félév -0.81 / -0.28)  kontroll -0.17  cél előbb 13%  cél 3.3R
+  UTAD    n  25  R díj után -0.14  (félév -0.10 / -0.20)  kontroll -0.34  cél előbb 24%  cél 3.5R
+  Test    n  22  R díj után -0.52  (félév -0.32 / -0.67)  kontroll -0.23  cél előbb 23%  cél 2.6R
+  Test    n  19  R díj után -0.13  (félév -0.01 / -0.26)  kontroll +0.16  cél előbb 32%  cél 2.3R
+  SOS     n  20  R díj után -0.47  (félév -0.33 / -0.56)  kontroll +0.04  cél előbb 20%  cél 1.3R
+  SOW     n  16  R díj után +0.64  (félév +0.48 / +0.91)  kontroll -0.08  cél előbb 75%  cél 1.3R
+  LPS     n  13  R díj után -0.55  (félév -0.42 / -0.66)  kontroll +0.28  cél előbb 15%  cél 2.2R
+  LPSY    n  10  R díj után +0.41  (félév -0.21 / +1.03)  kontroll +0.06  cél előbb 40%  cél 2.4R
+
+== 4h
+  Spring  n   5  R díj után +0.08  (félév -1.04 / +0.83)  kontroll +0.08  cél előbb 40%  cél 3.1R
+  UTAD    n   6  R díj után -1.05  (félév -1.04 / -1.05)  kontroll -0.14  cél előbb 0%  cél 5.0R
+  Test    n   3  R díj után +0.72  (félév   –   / +0.72)  kontroll +0.67  cél előbb 67%  cél 2.1R
+  Test    n   4  R díj után -1.03  (félév   –   / -1.03)  kontroll -0.49  cél előbb 0%  cél 3.9R
+  SOS     n   3  R díj után -0.27  (félév -1.01 / +0.10)  kontroll -0.09  cél előbb 33%  cél 1.3R
+  SOW     n   5  R díj után +0.12  (félév -0.64 / +1.25)  kontroll -0.11  cél előbb 40%  cél 0.8R
+  LPSY    n   3  R díj után -0.19  (félév -1.01 / +1.45)  kontroll -0.20  cél előbb 33%  cél 1.1R
+
+== minden idősík együtt
+  Spring  n  29  R díj után -0.44  (félév -0.84 / -0.06)  kontroll -0.13  cél előbb 17%  cél 3.2R
+  UTAD    n  31  R díj után -0.32  (félév -0.16 / -0.48)  kontroll -0.30  cél előbb 19%  cél 3.8R
+  Test    n  25  R díj után -0.37  (félév -0.32 / -0.40)  kontroll -0.13  cél előbb 28%  cél 2.5R
+  Test    n  23  R díj után -0.29  (félév -0.01 / -0.50)  kontroll +0.05  cél előbb 26%  cél 2.6R
+  SOS     n  23  R díj után -0.44  (félév -0.40 / -0.47)  kontroll +0.02  cél előbb 22%  cél 1.3R
+  SOW     n  21  R díj után +0.52  (félév +0.23 / +0.99)  kontroll -0.09  cél előbb 67%  cél 1.2R
+  LPS     n  13  R díj után -0.55  (félév -0.42 / -0.66)  kontroll +0.28  cél előbb 15%  cél 2.2R
+  LPSY    n  13  R díj után +0.27  (félév -0.44 / +1.10)  kontroll -0.00  cél előbb 38%  cél 2.1R
+  ÖSSZES  n 178  R díj után -0.23  (félév -0.28 / -0.18)  kontroll -0.07  cél előbb 28%  cél 2.5R
