@@ -156,10 +156,26 @@ if (keys.google) { try { drive = new Drive(loadClient(), keys.google.refresh); l
 let gh = null, ghErr = null;
 if (keys.telegram) { try { const { Tg } = await import("./telegram.mjs"); tg = new Tg(keys.telegram); log("indulás", "Telegram-riasztás: be"); } catch (e) { log("figyelmeztetés", "Telegram: " + e.message); } }
 if (keys.github) { try { gh = new GhState(keys.github); log("indulás", `GitHub-állapot: ${keys.github.repo} (óránként)`); } catch (e) { log("figyelmeztetés", "GitHub-állapot: " + e.message); } }
+// (2026-12-10, Zsófi) a napló (log.jsonl) óránként a privát tárolóba is: naplo/log-ÉÉÉÉ-HH-NN.jsonl (UTC-nap), így Somának nem kell
+//  külön elküldenie. Csak a log.jsonl sorai (config.json és keys.enc SOHA), tokenszűréssel; nap váltásakor az előző nap egyszer még véglegesítve.
+async function pushLogGh() {
+  try {
+    const st = fs.statSync(LOG_F), n = Math.min(st.size, 4e6), fd = fs.openSync(LOG_F, "r"), buf = Buffer.alloc(n);
+    fs.readSync(fd, buf, 0, n, st.size - n); fs.closeSync(fd);
+    const lines = buf.toString("utf8").split("\n").filter(l => l.startsWith("{")), byDay = {};
+    for (const l of lines) { let t; try { t = JSON.parse(l).t; } catch { continue; } const d = new Date(t).toISOString().slice(0, 10); (byDay[d] = byDay[d] || []).push(l); }
+    const today = new Date().toISOString().slice(0, 10), days = Object.keys(byDay).sort();
+    const todo = [today, ...days.filter(d => d < today && !(S.logDone || []).includes(d)).slice(-2)];
+    for (const d of todo) { if (!byDay[d]) continue; let txt = byDay[d].join("\n") + "\n"; if (txt.length > 9e5) txt = txt.slice(-9e5).replace(/^[^\n]*\n/, "");
+      await gh.putText(`naplo/log-${d}.jsonl`, txt, `napló ${d} (${byDay[d].length} sor)`);
+      if (d < today) { S.logDone = [...(S.logDone || []), d].slice(-30); saveState(); } }
+  } catch (e) { if (!ghErr) log("figyelmeztetés", "napló-feltöltés (GitHub) sikertelen (a kereskedést nem érinti): " + e.message); }
+}
 async function pushGh(force) {
   if (!gh || (!force && Date.now() - gh.last < 3600000)) return;
   try { if (!gh.checked) { await gh.check(); gh.checked = true; }
     await gh.put({ v: 1, t: Date.now(), ...status, capital: cfg.accounts, start: cfg.start, instId: TRADE_ID, log: recent.slice(-80) });
+    await pushLogGh();
     if (ghErr) { log("GitHub", "az állapot-feltöltés újra működik"); ghErr = null; } }
   catch (e) { gh.last = Date.now(); if (!ghErr) log("figyelmeztetés", "GitHub-állapot sikertelen (a kereskedést nem érinti): " + e.message); ghErr = e.message; }
 }
