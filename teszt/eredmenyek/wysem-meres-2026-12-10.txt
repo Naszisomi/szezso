@@ -1,0 +1,74 @@
+
+==== 1h  (mérési pont 4271; átlagos hozam a következő szakaszban, irány nélkül: 0.24 %)
+A) a várt következő esemény árát eléri-e előbb, mint ugyanannyit az ellenkező irányba (kontroll ≈ 50 %)
+   mind            n 2629 (~2210 helyzet)  elérte 48%  (félév: 47% / 49%)  idő-arány medián 0.87  táv 4.54 %
+   jó illeszkedés (d < 0,05) n   12 (~9 helyzet)  elérte 50%  (félév: 83% / 17%)  idő-arány medián 2.99  táv 6.99 %
+   közepes (0,05–0,1)        n  504 (~449 helyzet)  elérte 53%  (félév: 52% / 53%)  idő-arány medián 0.83  táv 4.08 %
+   laza (≥ 0,1)              n 2113 (~1798 helyzet)  elérte 47%  (félév: 46% / 48%)  idő-arány medián 0.88  táv 4.64 %
+   felfelé vár (csúcs)       n 1257 (~1068 helyzet)  elérte 47%  (félév: 45% / 49%)  idő-arány medián 0.87  táv 4.49 %
+   lefelé vár (alj)          n 1372 (~1144 helyzet)  elérte 49%  (félév: 49% / 48%)  idő-arány medián 0.88  táv 4.60 %
+   esemény: csúcs           n  847 (~714 helyzet)  elérte 50%  (félév: 49% / 51%)  idő-arány medián 0.89  táv 4.09 %
+   esemény: alj             n  704 (~580 helyzet)  elérte 49%  (félév: 47% / 52%)  idő-arány medián 0.90  táv 4.34 %
+   esemény: ST              n  454 (~388 helyzet)  elérte 51%  (félév: 49% / 54%)  idő-arány medián 0.74  táv 4.00 %
+   esemény: LPS             n  202 (~165 helyzet)  elérte 52%  (félév: 65% / 44%)  idő-arány medián 0.59  táv 4.20 %
+   esemény: LPSY            n   81 (~75 helyzet)  elérte 42%  (félév: 45% / 40%)  idő-arány medián 0.41  táv 3.68 %
+   esemény: SOW             n   77 (~62 helyzet)  elérte 40%  (félév: 43% / 35%)  idő-arány medián 1.78  táv 8.44 %
+   esemény: markup          n   53 (~43 helyzet)  elérte 26%  (félév: 24% / 28%)  idő-arány medián 3.05  táv 8.13 %
+   esemény: SOS             n   52 (~43 helyzet)  elérte 46%  (félév: 52% / 40%)  idő-arány medián 1.46  táv 8.28 %
+   esemény: JAC             n   40 (~36 helyzet)  elérte 25%  (félév: 25% / 25%)  idő-arány medián 1.55  táv 6.65 %
+   esemény: Test            n   36 (~35 helyzet)  elérte 14%  (félév: 8% / 17%)  idő-arány medián 1.12  táv 3.00 %
+   esemény: markdown        n   20 (~12 helyzet)  elérte 40%  (félév: 0% / 73%)  idő-arány medián 2.56  táv 9.85 %
+   esemény: UT (B)          n   18 (~14 helyzet)  elérte 39%  (félév: 31% / 60%)  idő-arány medián 0.67  táv 7.68 %
+C) a séma iránya: az ár a következő szakaszban (a séma irányába mérve, %; kontroll = 0 körül)
+   akkumuláció     n  455  átlag -0.09 %  jó irány 47%  (félév: -0.54 / 0.35)
+   re-akkumuláció  n 1984  átlag 0.21 %  jó irány 48%  (félév: -0.16 / 0.53)
+   disztribúció    n 1069  átlag -0.50 %  jó irány 50%  (félév: -0.95 / 0.06)
+   redisztribúció  n  763  átlag -0.19 %  jó irány 47%  (félév: -0.36 / -0.07)
+   jó illeszkedés  n   19  átlag 1.65 %  jó irány 68%  (félév: 2.93 / 1.06)
+
+==== 4h  (mérési pont 4179; átlagos hozam a következő szakaszban, irány nélkül: 0.54 %)
+A) a várt következő esemény árát eléri-e előbb, mint ugyanannyit az ellenkező irányba (kontroll ≈ 50 %)
+   mind            n 2658 (~1671 helyzet)  elérte 45%  (félév: 41% / 47%)  idő-arány medián 0.82  táv 8.73 %
+   jó illeszkedés (d < 0,05) n   60 (~41 helyzet)  elérte 32%  (félév: 47% / 12%)  idő-arány medián 1.19  táv 6.85 %
+   közepes (0,05–0,1)        n  614 (~367 helyzet)  elérte 44%  (félév: 37% / 48%)  idő-arány medián 0.98  táv 9.14 %
+   laza (≥ 0,1)              n 1984 (~1301 helyzet)  elérte 45%  (félév: 42% / 48%)  idő-arány medián 0.79  táv 8.66 %
+   felfelé vár (csúcs)       n 1394 (~884 helyzet)  elérte 45%  (félév: 39% / 50%)  idő-arány medián 1.20  táv 9.02 %
+   lefelé vár (alj)          n 1264 (~790 helyzet)  elérte 44%  (félév: 43% / 44%)  idő-arány medián 0.71  táv 8.41 %
+   esemény: csúcs           n  981 (~634 helyzet)  elérte 42%  (félév: 36% / 47%)  idő-arány medián 1.09  táv 8.27 %
+   esemény: alj             n  568 (~357 helyzet)  elérte 48%  (félév: 59% / 40%)  idő-arány medián 0.80  táv 7.85 %
+   esemény: ST              n  544 (~336 helyzet)  elérte 37%  (félév: 22% / 46%)  idő-arány medián 0.47  táv 7.39 %
+   esemény: LPS             n  195 (~123 helyzet)  elérte 44%  (félév: 55% / 35%)  idő-arány medián 0.55  táv 8.47 %
+   esemény: LPSY            n   69 (~55 helyzet)  elérte 64%  (félév: 74% / 60%)  idő-arány medián 0.71  táv 3.64 %
+   esemény: SOS             n   62 (~31 helyzet)  elérte 60%  (félév: 26% / 94%)  idő-arány medián 1.78  táv 19.69 %
+   esemény: SOW             n   49 (~33 helyzet)  elérte 37%  (félév: 48% / 25%)  idő-arány medián 2.88  táv 13.76 %
+   esemény: UT (B)          n   48 (~18 helyzet)  elérte 73%  (félév: 0% / 92%)  idő-arány medián 2.89  táv 20.34 %
+   esemény: Test            n   40 (~31 helyzet)  elérte 40%  (félév: 25% / 50%)  idő-arány medián 0.91  táv 7.71 %
+   esemény: markup          n   40 (~18 helyzet)  elérte 68%  (félév: 100% / 0%)  idő-arány medián 2.61  táv 21.20 %
+   esemény: Spring          n   31 (~17 helyzet)  elérte 35%  (félév: 10% / 90%)  idő-arány medián 1.07  táv 12.11 %
+   esemény: JAC             n   19 (~9 helyzet)  elérte 100%  (félév: 100% / 100%)  idő-arány medián 2.52  táv 11.63 %
+C) a séma iránya: az ár a következő szakaszban (a séma irányába mérve, %; kontroll = 0 körül)
+   akkumuláció     n  402  átlag -0.59 %  jó irány 45%  (félév: -1.67 / 0.58)
+   re-akkumuláció  n 2174  átlag 0.86 %  jó irány 51%  (félév: 0.91 / 0.81)
+   disztribúció    n 1069  átlag -0.25 %  jó irány 49%  (félév: -0.55 / -0.02)
+   redisztribúció  n  534  átlag -0.70 %  jó irány 46%  (félév: -0.58 / -0.78)
+   jó illeszkedés  n   73  átlag 4.33 %  jó irány 77%  (félév: 5.93 / 2.86)
+
+==== 1D  (mérési pont 595; átlagos hozam a következő szakaszban, irány nélkül: 2.26 %)
+A) a várt következő esemény árát eléri-e előbb, mint ugyanannyit az ellenkező irányba (kontroll ≈ 50 %)
+   mind            n  357 (~286 helyzet)  elérte 49%  (félév: 37% / 56%)  idő-arány medián 1.20  táv 24.44 %
+   jó illeszkedés (d < 0,05) n    0 (~0 helyzet)  elérte 0%  (félév: – / –)  idő-arány medián –  táv 0.00 %
+   közepes (0,05–0,1)        n   97 (~80 helyzet)  elérte 62%  (félév: 71% / 60%)  idő-arány medián 1.20  táv 18.01 %
+   laza (≥ 0,1)              n  260 (~207 helyzet)  elérte 45%  (félév: 33% / 54%)  idő-arány medián 1.23  táv 26.84 %
+   felfelé vár (csúcs)       n  171 (~139 helyzet)  elérte 69%  (félév: 60% / 72%)  idő-arány medián 1.33  táv 26.43 %
+   lefelé vár (alj)          n  186 (~147 helyzet)  elérte 31%  (félév: 24% / 37%)  idő-arány medián 0.75  táv 22.61 %
+   esemény: csúcs           n  139 (~111 helyzet)  elérte 73%  (félév: 85% / 70%)  idő-arány medián 1.29  táv 24.78 %
+   esemény: alj             n   87 (~62 helyzet)  elérte 25%  (félév: 22% / 31%)  idő-arány medián 0.81  táv 32.04 %
+   esemény: LPS             n   56 (~47 helyzet)  elérte 34%  (félév: 33% / 34%)  idő-arány medián 1.00  táv 13.73 %
+   esemény: ST              n   41 (~36 helyzet)  elérte 41%  (félév: 20% / 44%)  idő-arány medián 0.57  táv 12.80 %
+   esemény: SOS             n   15 (~12 helyzet)  elérte 20%  (félév: 0% / 75%)  idő-arány medián 1.25  táv 38.72 %
+C) a séma iránya: az ár a következő szakaszban (a séma irányába mérve, %; kontroll = 0 körül)
+   akkumuláció     n   24  átlag 11.54 %  jó irány 88%  (félév: 11.78 / 6.07)
+   re-akkumuláció  n  484  átlag 1.40 %  jó irány 45%  (félév: 0.49 / 1.83)
+   disztribúció    n   74  átlag -1.84 %  jó irány 39%  (félév: -0.10 / -3.79)
+   redisztribúció  n   13  átlag -19.17 %  jó irány 15%  (félév: -19.17 / –)
+   jó illeszkedés  n    0  átlag 0.00 %  jó irány 0%  (félév: – / –)
