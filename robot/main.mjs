@@ -128,6 +128,9 @@ if (!inst) {
 log("indulás", `szezso robot, mód: ${cfg.mode}, OKX: ${REST}, szabályok v${RULES.v.toFixed(2)}, számlák: ${Object.keys(cfg.accounts).join(", ")}, termék ${TRADE_ID}${TRADE_ID !== cfg.instId ? ` (árak: ${cfg.instId})` : ""} (kontraktus ${inst.ctVal} HYPE)`);
 
 const eng = await makeEngine({ instId: cfg.instId, start: cfg.start, bal: ONE && S.oneBal ? S.oneBal : cfg.accounts });
+// order flow napló (2026-12-10, Zsófi: „Naplózd”): a jelek 0–24-ben a robot gépén, nyers 5 perces adattal – csak napló, nem kereskedik belőle
+let OFL = null; try { const { startOfLog } = await import("./oflog.mjs"); OFL = await startOfLog({ dataDir: DATA_DIR, root: path.join(path.dirname(fileURLToPath(import.meta.url)), ".."), log,
+  insts: [...new Set([cfg.instId, "HYPE-USDT-SWAP"])].map(instId => ({ instId, step: 0.01 })) }); } catch (e) { log("figyelmeztetés", "order flow napló: " + e.message); }
 if (ONE) log("indulás", `EGY CROSS SZÁMLA: ${ONE} – virtuális számlák: ${VIRT.map(v => `${v} ${Math.round((S.oneBal || cfg.accounts)[v])} $`).join(", ")}`);
 const status = { mode: cfg.mode, rules: RULES.v, instId: TRADE_ID, started: Date.now(), last: null, lastBar: null, price: null, accounts: {}, actions: [], paused: S.paused, halt: S.halt, errors: 0 };
 
@@ -243,7 +246,7 @@ async function cycle() {
     try { status.trades = ((sim.sb && sim.sb.trades) || []).filter(t => t.state === "aktív" && t.sub && (t.open > 0 || (t.legs && t.filled < t.legs.length))).map(t => { const L = t.legs && t.legs[t.filled || 0];
         return { id: t.id, sub: t.sub, w: t.window || "kör", dir: t.dir, open: +(t.open || 0).toFixed(2), avg: t.avg ? +t.avg.toFixed(4) : null, tp: t.tp && t.tp.p ? +t.tp.p.toFixed(4) : null, tpWhy: t.tp && t.tp.why ? String(t.tp.why).slice(0, 80) : "",
           next: L && L.p > 0 ? { p: +L.p.toFixed(4), q: +((L.units || 1) * (t.unit || 0)).toFixed(2), why: String(L.why || "").slice(0, 60) } : null, t0: t.fills && t.fills[0] ? t.fills[0].t : null }; }); } catch { status.trades = null; }
-status.lastBar = lastBar; status.price = price;
+status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary();
     // 2026-12-09 (Zsófi: „itt üzend meg, ha új kereskedés nyílik, zár, probléma van – az összes robotra és a paper trade-re”): a stratégia körei
     //  (ugyanazok, mint a papír K1-ben) – nyitás, DCA, zárás – Telegramon. Induláskor a már meglévőket csendben megjelöli (nincs régi-üzenet-áradat).
     try { tradeNews(((sim.sb && sim.sb.trades) || []).filter(t => t.sub && t.fills && t.fills.length && t.fills[0].t >= cfg.start), price); } catch (e) { log("figyelmeztetés", "értesítés: " + e.message); }
