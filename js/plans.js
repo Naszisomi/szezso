@@ -73,6 +73,8 @@ export const WIN_BAL = { Fő: 0, Al1: 0, Al2: 0, Al3: 0, Al4: 0, SB: 102000 };
 export const ALT_V = { crashDn: 0.75, crashUp: 1.0, noShortZ: 0.3 };
 export const ALT_V_MER = { mer: "up", merSolo: 1, merF: [1, 1, 1.1, 1.2, 1.3, 1.4], merMax: 1.5 };
 const osszBucket = (kind, t) => /^elo/.test(kind) ? Math.floor(t / 3600000) : Math.floor(t / 86400000);
+// a szimulátor javításainak sorszáma (2026-12-10): ha nő, a tárolt Papír-eredmény magától újraszámolódik (szabályváltozás nélkül is)
+const SIM_FIX = 2;   // 1: az 1h-s összerakás utolsó órája; 2: eseménykötés az élő kezdés előtt
 export const RULES = { v: 4.84, date: "2026-12-09", reset: 52,   // reset 45: javítás – a pozitív stop résnél a nyitóáron teljesül (a független ellenőrző találta)
   note: "felosztás (v4.55-től): Fő és Al1 51 000–51 000 $ – SB-rács, RSI-KDJ-csoport, gapzárás és reverse körök; SB és Al2–Al4 0 $. A részleteket a változásnapló sorolja fel",
   changes: [
@@ -519,7 +521,7 @@ export class PlanManager {
     if (!force && c && c.lastLive === BK) return c.sim;
     // v4.68: az eszközön tárolt eredmény – ha ugyanabból az órából/napból van, azonnal kész; ha régebbi, azonnal megmutatja,
     //  és a háttérben (darabolva) újraszámol, utána frissül a nézet
-    let SK = null; try { SK = "ossz|" + kind + "|v" + RULES.v + "|r" + RULES.reset + "|" + JSON.stringify([getPref("paper.liveStart", 1795647600000), getPref("paper.bal7", {}), getPref("paper.transfers", []), REAL_V, (() => { try { return loadDrawings(key).length; } catch { return 0; } })()]); } catch { SK = null; }
+    let SK = null; try { SK = "ossz|" + kind + "|v" + RULES.v + "|r" + RULES.reset + "|k" + SIM_FIX + "|" + JSON.stringify([getPref("paper.liveStart", 1795647600000), getPref("paper.bal7", {}), getPref("paper.transfers", []), REAL_V, (() => { try { return loadDrawings(key).length; } catch { return 0; } })()]); } catch { SK = null; }
     if (SK && !force) { const hit = await simGet(SK);
       if (hit && hit.sim) { this.osszSims[kind] = { lastLive: BK, sim: hit.sim };
         if (hit.bk !== BK) setTimeout(() => { this._prepOssz(key, kind, true).then(() => { if (typeof document !== "undefined") document.dispatchEvent(new CustomEvent("szezso:fund")); }).catch(() => {}); }, 3000);
