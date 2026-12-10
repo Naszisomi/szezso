@@ -1,0 +1,21 @@
+v4.87 (2026-12-10, Zsófi döntése): SB-rács ki (noGrid4), kör-kockázat 50 % → 100 % (sbRiskPct 1). NEWV=1 alap (v4.86).
+Nettó $ (együtt = a tőke és a legrosszabb lebegő aránya; 100 % − ez = legnagyobb lebegő mínusz)
+piac            v4.86        rács nélkül 50 %   70 %              100 % (v4.87)
+valós 18 hó     190 365      186 743 73 %       240 818 72 %      326 982 72 %
+valós 2 év      581 848 57 % 551 841 73 %       818 673 72 %      1 070 201 65 %
+mélyebb zuh.    547 187      568 953            799 152           1 077 764 65 %
+tükör           138 187 26 % 139 347 26 %       177 611 28 %      205 184 30 %
+A               71 081       69 503             86 151            92 104
+B               24 668       27 164             31 115            38 124
+B SOW után      11 640       11 338             13 734            17 669
+B UT után       5 842        6 479              6 286             8 188
+B2              17 447       18 320             25 642            40 656
+B2 UT után      7 237        7 237              11 968            16 454
+C1R             36 737 71 %  36 038             39 609 59 %       33 383 40 %
+C1D             80 482       77 046             91 547            93 851
+C2R             42 659       41 259             46 939 60 %       50 823 48 %
+C2D             86 115       82 020             99 643            112 777
+Likvidáció 0. Független ellenőrző (ellenor.py, egy számla): 70 % mind a 14 „nincs eltérés”; 100 %: 13 „nincs eltérés”, C1D-ben
+2 újra-DCA töltés a gyertyán kívüli áron (rés: a limit ára helyett a nyitóár lett volna – a szimuláció ott óvatosabb, kis mennyiség).
+Megjegyzés: a C1D-ben egy RSI-KDJ short (2027-02, 42,68) 2027-08-ig nyitva maradt, 30 újra-DCA-töltéssel – a farokkockázat létezik.
+Egyéb mérések ma: eseménykör DCA min. 2 % / 3 % (nem jobb), Mintakereskedés szűrő/stop/társjel/TP-kitolás (nem élesítve).
