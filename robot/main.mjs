@@ -65,10 +65,13 @@ const hu = (x, d = 2) => x == null || !isFinite(x) ? "–" : (+x).toLocaleString
 const tpTxt = t => { const a = t.tp1 && t.tp1.p ? t.tp1 : t.tp; return a && a.p ? `${hu(a.p, 3)}${a.why ? " (" + String(a.why).slice(0, 60) + ")" : ""}${t.tp1 && t.tp2 && t.tp2.p && t.tp2 !== t.tp1 ? ` · TP2 ${hu(t.tp2.p, 3)}` : ""}` : "–"; };
 const nextDca = t => { const f = t.filled || 0, L = t.legs && t.legs[f]; return L && L.p > 0 && !L.off ? `${hu(L.p, 3)} · ${hu((L.units || 1) * (t.unit || 0), 1)} HYPE (${String(L.why || "").replace(/\s*\(.*$/, "").slice(0, 40)})` : "nincs több DCA-láb"; };
 let NEXTIN = [], STARTMSG = false;   // a még nem töltött (várakozó) belépők a legutóbbi ciklusból – a zárásüzenet „várható új belépő” sorához
-function tradeNews(trades, price, all) { const first = !S.tn; S.tn = S.tn || {}; let ch = false;
+function tradeNews(trades, price, all) {
+  // (2026-12-10) szabályváltáskor a stratégia a múltat újraszámolja – a régi körök új kulccsal jöhetnek: ilyenkor csendben megjelöli őket
+  const first = !S.tn || S.tnV !== RULES.v; if (S.tnV !== RULES.v) { S.tnV = RULES.v; S.tn = {}; } S.tn = S.tn || {}; let ch = false; const old = Date.now() - 30 * 60000;
   try { NEXTIN = (all || []).filter(t => t.state === "aktív" && !(t.filled > 0) && t.legs && t.legs[0] && t.legs[0].p > 0).slice(-4).map(t => `${/\b(long|short)\b/i.test(t.window || "") ? t.window : (t.window || "kör") + " " + sideHu(t.dir)} @ ${hu(t.legs[0].p, 3)}`); } catch { NEXTIN = []; }
   for (const t of trades) { const k = `${t.window || ""}|${t.dir}|${t.fills[0].t}`, was = S.tn[k], closed = t.state !== "aktív" && t.state !== "vár", f = t.filled || 0;
-    if (first || (was && was.z)) { if (!was) { S.tn[k] = { f, z: closed }; ch = true; } continue; }
+    const lastT = Math.max(t.fills[t.fills.length - 1].t, ...(t.exits || []).map(e => e.t), 0);
+    if (first || (was && was.z) || (!was && lastT < old)) { if (!was) { S.tn[k] = { f, z: closed }; ch = true; } continue; }   // múltbeli (30 percnél régebbi) kör: nem üzen
     const net = (t.realized || 0) - (t.fees || 0), f0 = t.fills[0], w = /\b(long|short)\b/i.test(t.window || "") ? (t.window || "kör") : `${t.window || "kör"} ${sideHu(t.dir)}`;
     if (!was) { S.tn[k] = { f, z: closed }; ch = true;
       notify(`🟢 BELÉPÉS – ${w}`, `számla: ${t.sub}\nbelépési ár: ${hu(f0.p, 3)}\nméret: ${hu(f0.qty, 1)} HYPE (~${hu(f0.qty * f0.p, 0)} $)\nTP1: ${tpTxt(t)}\nkövetkező DCA: ${nextDca(t)}${t.why ? "\nmiért: " + String(t.why).slice(0, 160) : ""}`, "tn-open:" + k);
