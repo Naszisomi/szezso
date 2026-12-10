@@ -564,10 +564,11 @@ export class PlanManager {
     const acc = account || "Fő", T0 = asiaClose(Date.now()), items = [], bs = barSec * 1000;
     const t2 = lastT + 6 * bs, f = p => +p.toPrecision(6);
     const rsiFlag = this.rsiFlag(key), last = s.last ? s.last.c : NaN;
-    const sbT = s.sb ? s.sb.trades.filter(t => (t.sub || "SB") === acc).filter(t => t.state === "vár" || t.state === "aktív" || (t.state === "lezárva" && t.closeT >= T0)) : [];
-    const rsT = s.rsi ? s.rsi.trades.filter(t => t.acc === acc && (t.state === "aktív" || (t.state === "lezárva" && t.closeT >= T0))) : [];
+    const ALLV = acc === "Összes";   // (2026-12-10, Zsófi) egy számlaként: a két virtuális számla körei együtt
+    const sbT = s.sb ? s.sb.trades.filter(t => ALLV ? (t.sub || "SB") !== "SB" : (t.sub || "SB") === acc).filter(t => t.state === "vár" || t.state === "aktív" || (t.state === "lezárva" && t.closeT >= T0)) : [];
+    const rsT = s.rsi ? s.rsi.trades.filter(t => (ALLV || t.acc === acc) && (t.state === "aktív" || (t.state === "lezárva" && t.closeT >= T0))) : [];
     for (const t of [...s.trades, ...sbT, ...rsT]) {
-      if ((t.sub || t.acc) !== acc) continue;
+      if (!ALLV && (t.sub || t.acc) !== acc) continue;
       const open = t.state === "aktív" || t.state === "részben" || t.state === "védett", today = t.day === T0;
       // nyitott, várakozó, és a ma lezárt kereskedések (szürkén); a lejárt megbízások nem
       if (!(open || t.state === "vár" || (t.state === "lezárva" && (today || t.closeT >= T0)))) continue;

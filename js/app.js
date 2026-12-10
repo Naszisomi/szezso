@@ -31,6 +31,7 @@ const ACCOUNTS = ["Fő", "Al1", "Al2", "Al3", "Al4", "SB"];   // OKX: főszámla
 // fül -> elrendezés: [termék, számla] cellák
 const TABS = [
   // (2026-12-10, Zsófi: „kiveheted azokat a füleket, amiket már nem használunk”) – csak a két (virtuális) számla; az Al2–Al4, SB és a 6×HYPE fül kikerült
+  { id: "OSSZ", label: "Számla", layout: "single", cells: [["HYPE", "Összes"]] },   // (2026-12-10) a két virtuális számla együtt, egy számlaként
   ...ACCOUNTS.slice(0, 2).map(a => ({ id: a, label: a, layout: "single", cells: [["HYPE", a]] })),
   { id: "BTC", label: "BTC", layout: "single", cells: [["BTC", null]] },
   { id: "BNB", label: "BNB", layout: "single", cells: [["BNB", null]] },

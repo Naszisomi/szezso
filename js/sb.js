@@ -2168,6 +2168,12 @@ export function* simulateSBGen(bars, cfg) {
   //  (long −10 % / −37,4 % / −53,5 %, short +10 % / +45 % / +77 % – a 62-es árhoz mért fix szintek). Méretek (a „c” keverék): az 1. DCA
   //  akkora, hogy utána az átlag a belépő és a DCA1 közti V.dlF-pontra (0,5) kerüljön (gyors szabadulás); a mélyebb lábak az addigi
   //  pozíció 1-szerese és 2-szerese (1-1-2-4 jellegű). Az alapláb a meglévő kockázat- és krach-korlátból (a mély lábakkal számolva).
+  // V.obDca (Zsófi, 2026-12-10 – „ob-törzshatárokkal mint tp, entry (azaz kicsit fölé, alá)”): a DCA1 a legközelebbi támasz-OB törzsére
+  //  kerül (long: bikás OB / letört medvés OB törzs-teteje + 2 tick; short tükrözve), ha az V.obDcaW $-on belül (alap 3 $) van a szabály szerinti DCA1-hez
+  function obSupport(T, d) { obEdges(T, d); const out = []; for (const { o, ms, nm } of OBE) { const kn = o.known + ms; if (kn > T) continue; const fl = o.flip ? o.flip.t + ms : Infinity, dd = o.dead != null ? o.dead + ms : Infinity; if (dd <= T) continue;
+      const sup = fl <= T ? o.dir < 0 : o.dir > 0; if (d > 0 && sup) out.push({ p: o.top, nm }); if (d < 0 && !sup) out.push({ p: o.bot, nm }); } return out; }
+  function obSnap(dir, e, p) { if (!V.obDca) return null; const W = V.obDcaW ?? 3, c = obSupport(tNow, dir).filter(x => dir * (e - x.p) >= 0.03 * e && Math.abs(x.p - p) <= W).sort((x, y) => Math.abs(x.p - p) - Math.abs(y.p - p))[0];
+    return c ? { p: c.p + dir * 2 * tick, why: `OB-törzs ${c.nm} ${dir > 0 ? "teteje" : "alja"} fölött/alatt` } : null; }
   function dynLegs(dir, legs) { const e = legs[0].p, rel = dir > 0 ? (V.dlL || [0.10, 0.374, 0.535]) : (V.dlS || [0.10, 0.45, 0.77]);
     let P = rel.map(r => e * (1 - dir * r));
     if (V.dlAbs) { const fx = (dir > 0 ? (V.dlAbsL || [56.6, 38.8, 28.8]) : (V.dlAbsS || [90, 110, 150])).filter(x => dir * (e - x) >= 0.03 * e).sort((x, y) => dir * (y - x));
@@ -2175,7 +2181,8 @@ export function* simulateSBGen(bars, cfg) {
         P = [d1, ...rest, ...P.filter(x => dir * ((rest.length ? rest[rest.length - 1] : d1) - x) > 0.02 * e)].slice(0, 3); } }
     const F = V.dlF ?? 0.5, q1 = (1 - F) / F, c2 = 1 + q1, U = legs[0].units || 1;
     legs.length = 1;
-    legs.push({ p: P[0], why: "DCA1 (gyors szabadulás – az átlag a belépő és a DCA1 közé)", units: U * q1 }, { p: P[1], why: "DCA2 (mély, fix szint)", units: U * c2 }, { p: P[2], why: "DCA3 (legmélyebb, fix szint)", units: U * 2 * c2 }); }
+    const sn = obSnap(dir, e, P[0]); if (sn) P[0] = sn.p;
+    legs.push({ p: P[0], why: sn ? `DCA1 (${sn.why})` : "DCA1 (gyors szabadulás – az átlag a belépő és a DCA1 közé)", units: U * q1 }, { p: P[1], why: "DCA2 (mély, fix szint)", units: U * c2 }, { p: P[2], why: "DCA3 (legmélyebb, fix szint)", units: U * 2 * c2 }); }
   // V.patGap (Zsófi, 2026-12-07 – „dca shortot is lehet betenni, ha a minták és a jelek indokolják (a trendvonaláttörés is az, és a felt
   //  a 15m piros rés állította meg) … az nem lehetett diszkont szint, az egy kisebb timeframe prémiumja volt”): a 15m/1h minta-indikátor
   //  (Minták v2) lefelé/felfelé törő vonalas mintája (ék, háromszög, csatorna, zászló, fej-váll) belépő, ha (1) előtte 6 órán belül az
