@@ -3,7 +3,7 @@
 //   node robot/keys.mjs add Fő demo   – demó-kulcs (OKX demó-kereskedés)
 //   node robot/keys.mjs list          – a tárolt kulcsok NEVEI (a kulcsot nem mutatja)
 //   node robot/keys.mjs del Fő [demo] – törlés
-//   node robot/keys.mjs telegram      – értesítés Telegramon (új kör, DCA, zárás, baj esetén riasztás)
+//   node robot/keys.mjs telegram      – értesítés Telegramon (belépés, DCA, zárás, riasztás)
 //   node robot/keys.mjs github        – privát GitHub-tároló az állapot-tükörhöz (Claude óránkénti figyelése)
 //   node robot/keys.mjs check         – minden kulcs jogainak ellenőrzése az OKX-en (kivonási jog esetén figyelmeztet)
 import readline from "readline";
@@ -44,7 +44,7 @@ if (cmd === "add" && name) {
   console.log("Telegram-riasztás: 1) Telegramban @BotFather → /newbot → add meg a nevet → kapsz egy tokent. 2) Nyisd meg az új botot, és írj neki egy üzenetet. 3) Utána folytasd itt.");
   const token = await ask("Bot-token: ", true); const { Tg } = await import("./telegram.mjs");
   try { const probe = new Tg({ token, chat: "0" }); const chat = await probe.findChat(); if (!chat) throw new Error("nem találtam üzenetet – előbb írj a botnak a telefonról, aztán futtasd újra");
-    const t = new Tg({ token, chat }); await t.send("szezso robot: a Telegram beállítva ✓ – írok új körnél, DCA-nál, záráskor és baj esetén (a robot következő indulásától)"); keys.telegram = { token, chat }; saveKeys(pin, keys); console.log("Elmentve, titkosítva. Kaptál egy próbaüzenetet a telefonodra."); }
+    const t = new Tg({ token, chat }); await t.send("szezso robot: a Telegram beállítva ✓ – írok belépésnél, DCA-nál, záráskor és riasztáskor (a robot következő indulásától)"); keys.telegram = { token, chat }; saveKeys(pin, keys); console.log("Elmentve, titkosítva. Kaptál egy próbaüzenetet a telefonodra."); }
   catch (e) { console.log("Nem mentettem: " + e.message); process.exit(1); }
 } else if (cmd === "del" && name) { delete keys[slot(name)]; saveKeys(pin, keys); console.log("Törölve."); }
 else if (cmd === "check") { for (const [n, c] of Object.entries(keys)) { if (n === "google") { console.log("google (Drive-engedély)", c.email || ""); continue; } if (n === "github") { console.log("github (állapot-tükör)", c.repo); continue; } if (n === "telegram") { console.log("telegram (riasztás)", "chat " + c.chat); continue; } try { const r = await new Okx(c, { demo: /:demo$/.test(n), name: n }).checkPerm(); console.log(n, "OK", r.perm); } catch (e) { console.log(n, "HIBA:", e.message); } } }
