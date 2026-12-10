@@ -16,7 +16,7 @@ import { Okx, instrument, REST } from "./okx.mjs";
 import { makeEngine, RULES, REAL_V } from "./engine.mjs";
 import { desiredState } from "./desired.mjs";
 import { plan, execute, readActual, idOf } from "./reconcile.mjs";
-import { pnlSummary } from "./pnl.mjs";
+import { pnlSummary, dayStartBudapest } from "./pnl.mjs";
 import { Drive, loadClient } from "./drive.mjs";
 import { GhState } from "./ghstate.mjs";
 import { whyNot } from "./why.mjs";
@@ -64,7 +64,9 @@ const f4 = x => x == null ? "–" : (+x).toFixed(3), sideHu = d => d > 0 ? "LONG
 const hu = (x, d = 2) => x == null || !isFinite(x) ? "–" : (+x).toLocaleString("hu-HU", { minimumFractionDigits: d, maximumFractionDigits: d });
 const tpTxt = t => { const a = t.tp1 && t.tp1.p ? t.tp1 : t.tp; return a && a.p ? `${hu(a.p, 3)}${a.why ? " (" + String(a.why).slice(0, 60) + ")" : ""}${t.tp1 && t.tp2 && t.tp2.p && t.tp2 !== t.tp1 ? ` · TP2 ${hu(t.tp2.p, 3)}` : ""}` : "–"; };
 const nextDca = t => { const f = t.filled || 0, L = t.legs && t.legs[f]; return L && L.p > 0 && !L.off ? `${hu(L.p, 3)} · ${hu((L.units || 1) * (t.unit || 0), 1)} HYPE (${String(L.why || "").replace(/\s*\(.*$/, "").slice(0, 40)})` : "nincs több DCA-láb"; };
-let NEXTIN = [], STARTMSG = false;   // a még nem töltött (várakozó) belépők a legutóbbi ciklusból – a zárásüzenet „várható új belépő” sorához
+let NEXTIN = [], STARTMSG = false;
+// (2026-12-10, Zsófi: „Igen”) az induló üzenet csak valódi újraindulásnál vagy szabályverzió-váltásnál jön, sima automatikus kódfrissítés után nem
+{ const U = S.updRestart; S.updRestart = null; if (U && Date.now() - U.t < 15 * 60000 && U.v === RULES.v) STARTMSG = true; }   // a még nem töltött (várakozó) belépők a legutóbbi ciklusból – a zárásüzenet „várható új belépő” sorához
 function tradeNews(trades, price, all) {
   // (2026-12-10) szabályváltáskor a stratégia a múltat újraszámolja – a régi körök új kulccsal jöhetnek: ilyenkor csendben megjelöli őket
   const first = !S.tn || S.tnV !== RULES.v; if (S.tnV !== RULES.v) { S.tnV = RULES.v; S.tn = {}; } S.tn = S.tn || {}; let ch = false; const old = Date.now() - 30 * 60000;
@@ -271,6 +273,44 @@ function pnlOf(sub, act, d) {
   const flowsNet = S.flows.filter(f => f.t >= (p0 ? p0.t : Infinity)).reduce((s, f) => s + (f.to === sub ? f.amt : f.from === sub ? -f.amt : 0), 0);
   return { since: p0 ? p0.t : Date.now(), eq0: p0 ? p0.eq : null, flowsNet, orders };
 }
+// (2026-12-10, Zsófi: „Igen” – a valós díjak és árak) minden tőzsdei kitöltés a naplóba: ár, méret, díj (és díjszint), maker/taker, a megbízás oka,
+//  piaci megbízásnál a stratégia ára (a ciklus utolsó lezárt 5m záróára) és a csúszás. Csak olvasás (/api/v5/trade/fills).
+const MKTREF = {}, STOPREF = {};   // clOrdId → { px: a stratégia ára, why }
+async function logFills(sub, o) {
+  S.fillT = S.fillT || {}; S.fillSeen = S.fillSeen || [];
+  const since = S.fillT[sub] || Date.now() - 3600000; let rows;
+  try { rows = await o.fills(TRADE_ID, since - 1); } catch (e) { log("figyelmeztetés", `${sub}: a kitöltések nem olvashatók – ${e.message}`); return; }
+  const seen = new Set(S.fillSeen); let maxT = since, n = 0;
+  for (const f of (rows || []).sort((a, b) => +a.ts - +b.ts)) {
+    const id = f.tradeId + ":" + (f.billId || f.ordId); if (seen.has(id)) continue; seen.add(id); S.fillSeen.push(id); n++; maxT = Math.max(maxT, +f.ts);
+    const px = +f.fillPx, hype = +f.fillSz * inst.ctVal, fee = -(+f.fee || 0), rate = px > 0 && hype > 0 ? fee / (px * hype) * 100 : 0, mk = f.execType === "M" ? "maker (limit)" : "taker (piaci)";
+    const st = f.execType === "T" && !MKTREF[String(f.clOrdId || "").replace(/p\d+$/, "")] && (STOPREF[sub] || []).slice().reverse().find(x => x.posSide === f.posSide && x.side === f.side),
+      ref = MKTREF[String(f.clOrdId || "").replace(/p\d+$/, "")] || (st ? { px: st.px, why: "stop (a tőzsdei stopmegbízás szintje)" } : null), dir = f.side === "buy" ? 1 : -1, sl = ref && ref.px > 0 ? -dir * (px - ref.px) : null;
+    log("kitöltés", `${sub}: ${f.side === "buy" ? "vétel" : "eladás"} ${f.posSide || ""} ${hype.toFixed(1)} HYPE @ ${px} · ${mk} · díj ${fee.toFixed(2)} $ (${rate.toFixed(3)} %)${f.fillPnl && +f.fillPnl ? ` · eredmény ${(+f.fillPnl).toFixed(2)} $` : ""}${ref ? ` · a stratégia ára ${ref.px} → ${sl >= 0 ? "jobb" : "rosszabb"} ${Math.abs(sl).toFixed(3)} $/HYPE (${(sl * hype).toFixed(2)} $) · ${ref.why}` : ""}`,
+      { fill: { sub, ts: +f.ts, side: f.side, posSide: f.posSide, px, hype, fee, rate, exec: f.execType, clOrdId: f.clOrdId || "", ref: ref ? ref.px : null } });
+  }
+  if (S.fillSeen.length > 600) S.fillSeen.splice(0, S.fillSeen.length - 600);
+  S.fillT[sub] = maxT; if (n) saveState();
+}
+// (2026-12-10, Zsófi: „azt is építsd be”) napi összevetés: az előző nap (budapesti idő) valós realizált eredménye (tőke − lebegő változása,
+//  pénzmozgás nélkül – benne díj, csúszás, finanszírozás) a stratégia ugyanerre a napra számolt realizált eredményéhez (zárások − díjak) képest.
+//  Ha a különbség > 25 $: Telegram-üzenet a körökkel.
+function dailyCmp(sim) { try {
+  const t1 = dayStartBudapest(), t0 = dayStartBudapest(t1 - 1), day = new Date(t0 + 12 * 3600e3).toISOString().slice(0, 10);
+  if (S.cmpDay === day || Date.now() < t1 + 10 * 60000) return; S.cmpDay = day; S.cmp = S.cmp || [];
+  const trades = ((sim.sb && sim.sb.trades) || []).filter(t => t.sub && t.fills && t.fills.length && t.fills[0].t >= cfg.start);
+  for (const acc of Object.keys(status.accounts || {})) { const H = (S.eqHist || {})[acc] || [], at = T => H.find(h => h.t >= T && h.t < T + 3600e3);
+    const a = at(t0), b = at(t1); if (!a || !b) { log("összevetés", `${day} ${acc}: nincs elég óránkénti tőkeadat az összevetéshez`); continue; }
+    const subs = ONE && acc === ONE ? VIRT : [acc], inside = x => x.t + 300000 > t0 && x.t + 300000 <= t1;
+    const fl = S.flows.filter(f => f.t >= t0 && f.t < t1).reduce((x, f) => x + (subs.includes(f.to) && !subs.includes(f.from) ? f.amt : subs.includes(f.from) && !subs.includes(f.to) ? -f.amt : 0), 0);
+    const real = (b.eq - b.upl) - (a.eq - a.upl) - fl; let strat = 0; const rows = [];
+    for (const t of trades.filter(t => subs.includes(t.sub))) { let x = 0; for (const f of t.fills) if (inside(f)) x -= f.fee || 0; for (const e of t.exits || []) if (inside(e)) x += (e.pnl || 0) - (e.fee || 0);
+      if (Math.abs(x) > 1e-6) { strat += x; rows.push(`• ${t.window || "kör"} ${sideHu(t.dir)}: ${x >= 0 ? "+" : ""}${x.toFixed(2)} $`); } }
+    const diff = real - strat, rec = { day, acc, real: +real.toFixed(2), strat: +strat.toFixed(2), diff: +diff.toFixed(2) }; S.cmp.push(rec); if (S.cmp.length > 60) S.cmp.shift();
+    log("összevetés", `${day} ${acc}: valós ${rec.real} $ · stratégia ${rec.strat} $ · különbség ${rec.diff} $`, { cmp: rec });
+    if (Math.abs(diff) > 25) baj("⚠️ szezso – eltérés a stratégiától", `${day}, ${acc}: a valós realizált eredmény ${hu(real, 2)} $, a stratégia szerint ${hu(strat, 2)} $ – különbség ${diff >= 0 ? "+" : ""}${hu(diff, 2)} $\nkörök a stratégiában:\n${rows.join("\n") || "• nincs zárás/díj"}\n(a valósban benne van a díj, a csúszás és a finanszírozás is; a kitöltések a naplóban, „kitöltés”)`, "cmp:" + day + acc, "a naplóban a „kitöltés” sorok mutatják, melyik vétel/eladás tért el a stratégia árától; ha díjszint-eltérés, a szimulátor díját igazítjuk");
+  }
+  saveState(); status.cmp = S.cmp.slice(-14); } catch (e) { log("figyelmeztetés", "napi összevetés: " + e.message); } }
 let rejects = 0, running = false;
 let lastWhyT = null;
 async function cycle() {
@@ -338,6 +378,10 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
         log("teljesülés-ellenőrzés", `${sub}: piaci igazítás (${redM.map(m => `${m.posSide} ${m.sz}`).join(", ")}); a nyitott limitek: ${lim}; az elmúlt 30 perc ára – valós szerződés: ${rng(real.data || [])}${dm ? `, demó-szerződés: ${rng(Array.isArray(dm) ? dm : dm.data || [])}` : ""}`); }
         catch (e) { log("figyelmeztetés", "teljesülés-ellenőrzés: " + e.message); } }
       const res = await execute(o, TRADE_ID, acts, inst);
+      for (const r of res) if (r.mkId) MKTREF[r.mkId] = { px: price, why: r.why };
+      { const cur = act.algos.map(x => ({ px: +x.px, posSide: x.posSide, side: x.side })).concat(res.filter(r => r.ok && r.type === "stop").map(r => ({ px: +r.px, posSide: r.posSide, side: r.side })));
+        STOPREF[sub] = (STOPREF[sub] || []).slice(-10).concat(cur).slice(-20); }   // az előző ciklus stopjai is (a stop két ciklus között teljesül)
+      await logFills(sub, o);
       { const R = (S.reo || {})[sub]; if (R) for (const a of acts) if (a.type === "market" && R[a.posSide]) R[a.posSide].have += (a.reduceOnly ? -1 : 1) * a.sz; }   // a saját piaci megbízásunk utáni VÁRT méret – a következő ciklus csak az ettől való csökkenést tekinti tőzsdei zárásnak
       for (const r of res) log(r.ok ? "megbízás" : "elutasítva", `${sub}: ${r.type} ${r.side || ""} ${r.posSide || ""} ${r.px || ""} × ${r.sz || ""} – ${r.why}${r.ok ? "" : " – " + r.err}`);
       const bad = res.filter(r => !r.ok).length; rejects = bad ? rejects + bad : 0;
@@ -400,6 +444,7 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
         const A = Object.entries(status.accounts).filter(([, x]) => x && x.pnl && x.pnl.first), ch = A.reduce((y, [, x]) => y + x.pnl.first.change, 0);
         const pos = Object.entries(status.accounts).map(([sub, x]) => x && x.haveHype ? `${sub}: ${x.haveHype.long ? "L " + x.haveHype.long : ""}${x.haveHype.short ? " S " + x.haveHype.short : ""}`.trim() : "").filter(z => z && !/: $/.test(z)).join(", ") || "nincs pozíció";
         notify("szezso – napi jelentés", `él, ${cfg.mode === "demo" ? "demó" : cfg.mode}, v${RULES.v}, hibák: ${status.errors}; ár ${price}; ${A.length ? `összesen ${ch >= 0 ? "+" : ""}${ch.toFixed(0)} $ az indulás óta; ` : ""}pozíciók: ${pos}`, "daily:" + day); } }
+    dailyCmp(sim); if (!status.cmp && S.cmp) status.cmp = S.cmp.slice(-14);
     if (ONE) { status.oneBal = S.oneBal || null; status.oneSince = S.oneSince || null; }
     status.flows = S.flows.slice(-12).map((f, k, A) => ({ ...f, idx: S.flows.length - A.length + k }));
     ERRN = 0; status.last = Date.now(); status.paused = S.paused; status.halt = S.halt; status.ms = Date.now() - t0;
@@ -494,7 +539,7 @@ async function checkUpdate() {
     status.update.deferred = null; requestUpdate("automatikus"); }
 }
 function requestUpdate(why) { updWant = why; if (!running) setTimeout(doUpdate, 500); }
-function doUpdate() { if (!updWant || !WATCHED) return; log("frissítés", `újraindulás az új verzióval (${updWant})`); updWant = false; pushDrive().finally(() => process.exit(75)); }
+function doUpdate() { if (!updWant || !WATCHED) return; log("frissítés", `újraindulás az új verzióval (${updWant})`); updWant = false; S.updRestart = { t: Date.now(), v: RULES.v }; saveState(); pushDrive().finally(() => process.exit(75)); }
 const UPD_MS = +process.env.SZEZSO_UPDATE_MS || 15 * 60000;   // (a környezeti változó csak tesztekhez)
 setTimeout(checkUpdate, Math.min(60000, UPD_MS)); setInterval(checkUpdate, UPD_MS);
 

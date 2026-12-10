@@ -45,6 +45,8 @@ export class Okx {
   positions(instId) { return this.get(`/api/v5/account/positions?instId=${encodeURIComponent(instId)}`); }
   // (2026-12-05) lezárt pozíciók (eredmény-összesítőhöz, csak olvasás); after = ennél RÉGEBBI frissítésű sorok (lapozás)
   posHistory(instId, after) { return this.get(`/api/v5/account/positions-history?instId=${encodeURIComponent(instId)}&limit=100${after ? "&after=" + after : ""}`); }
+  // (2026-12-10, Zsófi) kitöltések a tényleges árral és díjjal (utolsó 3 nap; csak olvasás); begin = ennél ÚJABBAK (ms)
+  fills(instId, begin) { return this.get(`/api/v5/trade/fills?instId=${encodeURIComponent(instId)}&limit=100${begin ? "&begin=" + begin : ""}`); }
   pending(instId) { return this.get(`/api/v5/trade/orders-pending?instId=${encodeURIComponent(instId)}`); }
   algoPending(instId) { return this.get(`/api/v5/trade/orders-algo-pending?ordType=conditional&instId=${encodeURIComponent(instId)}`); }
   setPosMode(mode = "long_short_mode") { return this.post("/api/v5/account/set-position-mode", { posMode: mode }); }

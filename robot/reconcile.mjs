@@ -59,10 +59,11 @@ export async function execute(ex, instId, acts, inst) {
         //  küldjük; ha mégis 51202, a részletet felezzük, és a bevált méretet megjegyezzük (inst.mktCap). Ha csak részben megy át,
         //  a következő ciklus a kívánt és a valós pozíció különbségéből pótolja.
         const lot = +inst.lotSz || 1, min = +inst.minSz || lot, cap0 = +inst.mktCap || +inst.maxMktSz || 0;
+        a = { ...a, mkId: a.mkId || "szm" + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36) };   // (2026-12-10) a kitöltés-naplóhoz: a részletek clOrdId-je mkId + "p" + sorszám
         let left = Math.round(a.sz / lot) * lot, chunk = cap0 > 0 ? Math.min(left, cap0) : left, sent = 0, parts = 0, tries = 0;
         while (left >= min && tries++ < 60) {
           const q = Math.max(min, Math.floor(Math.min(chunk, left) / lot) * lot);
-          try { await ex.order({ instId, tdMode: "cross", side: a.side, posSide: a.posSide, ordType: "market", sz: fmt(q, lot), ...(a.reduceOnly ? { reduceOnly: true } : {}) }); left -= q; sent += q; parts++; }
+          try { await ex.order({ instId, tdMode: "cross", side: a.side, posSide: a.posSide, ordType: "market", sz: fmt(q, lot), clOrdId: a.mkId + "p" + parts, ...(a.reduceOnly ? { reduceOnly: true } : {}) }); left -= q; sent += q; parts++; }
           catch (e) {
             if (/51202/.test(e.message) && chunk > min) { chunk = Math.max(min, Math.floor(chunk / 2 / lot) * lot); inst.mktCap = chunk; continue; }
             if (sent) throw new Error(`részben teljesült: ${fmt(sent, lot)} / ${fmt(a.sz, lot)} (${parts} részlet) – a többit a következő ciklus pótolja – ${e.message}`);
