@@ -2,7 +2,7 @@
 // Zsófi kiegészítéseivel). A chart idősíkján, csak lezárt gyertyákon, előretekintés nélkül (megerősített cikcakk-pivotok,
 // k = 2 ATR). A medvés minták ugyanez a kód a tükrözött (−ár) sorozaton – minden mintának van inverze.
 //  • Dupla/tripla alj (Ádám/Éva alak), fordított fej-váll (ferde nyakvonallal is), csésze füllel, háromszögek, ékek, csatornák,
-//    téglalap, táguló formák (megafon, táguló ék), zászló/zászlócska, gyémánt, Turtle Soup, CRT TBS / TWS – és az inverzeik.
+//    téglalap, táguló formák (megafon, táguló ék), zászló/zászlócska, gyémánt, Turtle Soup, CRT TBS / TWS, Bart Simpson – és az inverzeik.
 //  • Belépő: kitörés (zárás a vonalon túl), reteszt (limit a kitört vonal ELŐTT 0,1 ATR-rel), szélről (csatorna/megafon), fül alja.
 //  • Cél: a mérési szabály (magasság / rúd / csésze-mélység), a TP mindig a vonal ELŐTT 0,1 ATR-rel (Zsófi: se a belépő, se a
 //    zárás nem a pontos vonalon).
@@ -14,7 +14,7 @@
 //  Minden jelzés mellett a 2 éves mérés eredménye (patstats.js); ahol nincs elég eset vagy nincs előny, azt is kiírja.
 import { PAT_STATS } from "./patstats.js";
 
-const MIRROR = [["fordított fej-váll", "FEJVALL"], ["dupla alj", "dupla tető"], ["tripla alj", "tripla tető"], ["csésze füllel", "fordított csésze"],
+const MIRROR = [["fordított Bart Simpson", "Bart Simpson"], ["fordított fej-váll", "FEJVALL"], ["dupla alj", "dupla tető"], ["tripla alj", "tripla tető"], ["csésze füllel", "fordított csésze"],
   ["kitörés felfelé", "kitörés lefelé"], ["alsó szélről", "felső szélről"], ["bikás zászlócska", "medvés zászlócska"], ["bikás zászló", "medvés zászló"],
   ["emelkedő háromszög", "EH"], ["eső háromszög", "emelkedő háromszög"], ["EH", "eső háromszög"], ["emelkedő ék", "EE"], ["eső ék", "emelkedő ék"], ["EE", "eső ék"],
   ["táguló ék emelkedő", "TEE"], ["táguló ék eső", "táguló ék emelkedő"], ["TEE", "táguló ék eső"],
@@ -48,6 +48,24 @@ function detect(o, h, l, c, A) {
   const n = c.length, out = [], forming = [], used = new Set(), piv = zig(h, l, A, 2);
   const add = (name, i, entry, stop, tgt, w, key, kind = "kitörés", extra = {}) => { if (used.has(key) || !(stop < entry && entry < tgt)) return; used.add(key); out.push({ minta: name, i, entry, stop, cel: tgt, w: Math.max(3, w | 0), belepo: kind, ...extra }); };
   const limitFill = (i0, i1, price) => { for (let j = i0 + 1; j < Math.min(n, i1); j++) if (l[j] <= price) return j; return null; };
+  // 7) Bart Simpson (Zsófi, 2026-12-10; teszt/bart.py, ugyanez a szabály): hirtelen zuhanás (≤ 6 gyertya, ≥ 2 ATR) → keskeny plató
+  //    (≥ 4 gyertya, ≥ 2× a zuhanás hossza, a sávja ≤ 60 % a zuhanásnak) → zárás a plató teteje fölött → cél: a zuhanás kiindulópontja.
+  //    Ez a bikás „fordított Bart”; a klasszikus (kilövés → plató → letörés) a tükörből jön.
+  for (let i = 30; i < n; i++) {
+    const a = A[i - 1]; let h4 = -Infinity; for (let q = i - 4; q < i; q++) h4 = Math.max(h4, h[q]);
+    if (!(c[i] > h4 && h4 >= c[i - 1])) continue;
+    let ph = -Infinity, pl = Infinity; const mMax = Math.min(80, i - 8);
+    const PH = [], PL = []; for (let m = 1; m <= mMax; m++) { ph = Math.max(ph, h[i - m]); pl = Math.min(pl, l[i - m]); PH[m] = ph; PL[m] = pl; }
+    for (let m = mMax; m >= 4; m--) {
+      const p0 = i - m, top = PH[m], bot = PL[m]; if (!(c[i] > top)) continue;
+      let ok = null;
+      for (let k = 1; k <= 6; k++) { const s0 = p0 - k; if (s0 < 1 || m < 2 * k) break;
+        const org = Math.max(o[s0], c[s0 - 1]), drop = org - top; let hx = -Infinity, lx = Infinity; for (let q = s0; q < p0; q++) { hx = Math.max(hx, h[q]); lx = Math.min(lx, l[q]); }
+        if (drop >= 2 * a && top - bot <= 0.6 * drop && hx <= org + 0.1 * a && lx >= bot - 0.25 * drop) { ok = [s0, k, org]; break; } }
+      if (ok) { const [s0, k, org] = ok; if (!used.has("bart|" + s0)) add("fordított Bart Simpson – kitörés felfelé", i, c[i], bot - 0.05 * a, org, m + k, "bart|" + s0, "kitörés",
+          { lines: [[s0, org, i, org], [p0, top, i, top], [p0, bot, i, bot]] }); break; }
+    }
+  }
   let pAt = 0;
   for (let i = 2; i < n; i++) {
     while (pAt < piv.length && piv[pAt][3] <= i) pAt++;
