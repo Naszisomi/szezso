@@ -328,7 +328,7 @@ async function cycle() {
   if (running) return; running = true; const t0 = Date.now();
   try {
     if (fs.existsSync(path.join(DATA_DIR, "STOP"))) { if (!S.halt) { S.halt = true; saveState(); log("vészleállító", "STOP fájl – minden függő megbízás törlése, új nem nyílik"); } }
-    eng.setFlows(engFlows());
+    eng.setFlows(engFlows()); eng.setManual(S.manualClose || []);
     const { sim, lastBar, price } = await eng.run(); 
     // 2026-12-08 (Zsófi: „Somáét úgy mutatni, ahogy az enyémet a papíron”): a stratégia nyitott körei a Robot oldalhoz (körönként, virtuális számlával)
     try { status.trades = ((sim.sb && sim.sb.trades) || []).filter(t => t.state === "aktív" && t.sub && (t.open > 0 || (t.legs && t.filled < t.legs.length))).map(t => { const L = t.legs && t.legs[t.filled || 0];
@@ -495,6 +495,12 @@ http.createServer((req, res) => {
     if (req.url === "/flowdel") { const k = +j.idx, f = S.flows[k]; if (!f) return r(404, "Nincs ilyen tétel.");
       S.flows.splice(k, 1); const sub = f.to === "Külső" ? f.from : f.to, amt = f.to === "Külső" ? f.amt : -f.amt; if (S.peak[sub] != null) S.peak[sub] = Math.max(0, S.peak[sub] + amt);
       saveState(); eng.setFlows(engFlows()); log("pénzmozgás", `törölve: ${f.from} → ${f.to} ${f.amt} $ (${f.src}; forrás: ${who})`); return r(200, "Törölve."); }
+    // (2026-12-10, Zsófi: „Építsd be.”) egy kör azonnali zárása (PIN): a stratégia is lezárja (nem nyitja újra), a robot piaci áron zár
+    if (req.url === "/closeround") { const tr = (status.trades || []).find(x => x.id === +j.id && x.open > 0 && x.t0);
+      if (!tr) return r(404, "Nincs ilyen nyitott kör (lehet, hogy közben zárt).");
+      S.manualClose = (S.manualClose || []).filter(m => Date.now() - m.T < 7 * 86400000); S.manualClose.push({ t0: tr.t0, dir: tr.dir, T: Date.now(), w: tr.w, who }); saveState();
+      log("kézi zárás", `${tr.w} ${tr.dir > 0 ? "long" : "short"} ${tr.open} HYPE @ ${tr.avg} – a Robot fülről (PIN; forrás: ${who}) – a következő lezárt 5m gyertyán, piaci áron`);
+      cycle(); return r(200, "Rendben: a kör a következő lezárt 5 perces gyertya után piaci áron zár (legfeljebb ~5 perc)."); }
     if (req.url === "/resume") { S.paused = false; S.halt = false; S.warned = {}; try { fs.unlinkSync(path.join(DATA_DIR, "STOP")); } catch {} saveState(); log("folytatás", `a Robot fülről (PIN; forrás: ${who})`); cycle(); return r(200, "Folytatás."); }
     if (req.url === "/closeall") { S.halt = true; saveState(); log("mindent lezár", `a Robot fülről (PIN, dupla megerősítés; forrás: ${who})`);
       for (const [sub, o] of Object.entries(ex)) { try { const a = await readActual(o, TRADE_ID); const acts = a.orders.filter(x => (x.clOrdId || "").startsWith("sz")).map(x => ({ type: "cancel", clOrdId: x.clOrdId, why: "mindent lezár" }))

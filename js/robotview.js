@@ -87,6 +87,8 @@ function draw(el) {
     // eredmény röviden (2026-12-05) – a részletes nézet a Papír fülön („Robot – eredmény”)
     for (const [a, x] of Object.entries(s.accounts || {})) if (x.pnl) { const p = x.pnl, c = v => `<b style="color:${v > 0.005 ? "#089981" : v < -0.005 ? "#F23645" : "#555"}">${v > 0.005 ? "+" : ""}${fmt(v)} $</b>`;
       o.push(`<p style="margin:.2em 0"><b>${esc(a)}</b>: ${p.open.length ? p.open.map(q => `${q.side.toUpperCase()} ${fmt(q.hype)} HYPE @ ${fmt(q.avgPx)}`).join(", ") : "nincs pozíció"} · lebegő ${c(p.upl)} · realizált ${c(p.realized)} · ma zárt ${c(p.today.realized)}</p>`); }
+    // (2026-12-10) nyitott körök, egyenként zárható (PIN)
+    { const TR = (s.trades || []).filter(t => t.open > 0); if (TR.length) o.push(`<h3>Nyitott körök</h3>${TR.map(t => `<p style="margin:.2em 0">${esc(t.w)} <b>${t.dir > 0 ? "LONG" : "SHORT"}</b> ${fmt(t.open)} HYPE · átlag ${fmt(t.avg)} · TP ${fmt(t.tp)}${ro ? "" : ` <button data-cr="${t.id}">Kör zárása most (PIN)</button>`}</p>`).join("")}`); }
     o.push(fullView(s));
     // be- és kifizetés (2026-12-05): a robot az OKX-kivonatból magától felismeri; ha nem, itt rögzíthető (PIN)
     { const F = s.flows || [];
@@ -105,6 +107,8 @@ function draw(el) {
   el.querySelectorAll("[data-rtab]").forEach(b => b.onclick = () => { rtab = b.dataset.rtab; draw(el); });
   el.querySelectorAll("[data-racc]").forEach(b => b.onclick = () => { racc = b.dataset.racc; draw(el); });
   el.querySelectorAll("[data-fdel]").forEach(b => b.onclick = () => { if (!confirm("Ez a pénzmozgás téves volt, törlöd?")) return; const pin = prompt("PIN:"); if (pin) post(el, "/flowdel", { pin, idx: +b.dataset.fdel }); });
+  el.querySelectorAll("[data-cr]").forEach(b => b.onclick = () => { const t = ((last && last.trades) || []).find(x => x.id === +b.dataset.cr); if (!t) return;
+    if (!confirm(`${t.w} ${t.dir > 0 ? "LONG" : "SHORT"} ${t.open} HYPE zárása piaci áron (a következő 5 perces gyertya után). Mehet?`)) return; const pin = prompt("PIN:"); if (pin) post(el, "/closeround", { pin, id: t.id }); });
   el.querySelectorAll("[data-r]").forEach(b => b.onclick = () => { const k = b.dataset.r;
     if (k === "stop") { if (confirm("Vészleállító: minden függő megbízás törlése, új nem nyílik (a pozíciók maradnak). Mehet?")) post(el, "/stop"); }
     else if (k === "pause") post(el, "/pause");

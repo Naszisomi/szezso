@@ -53,6 +53,8 @@ export async function makeEngine(cfg, f = okx) {
   return {
     pm,
     // (2026-12-05) be- és kifizetés: a stratégia a pénzmozgás pillanatától számol vele (paper.transfers, mint a Papír fülön)
+    // (2026-12-10) kézi körzárás (Robot fül, PIN) – a stratégia is lezárja a kört, így nem nyitja újra
+    setManual(list) { localStorage.setItem("szezso.paper.manualClose", JSON.stringify((list || []).map(m => ({ t0: m.t0, dir: m.dir, T: m.T })))); },
     setFlows(list) { localStorage.setItem("szezso.paper.transfers", JSON.stringify((list || []).map(f => ({ t: f.t, from: f.from, to: f.to, amt: f.amt })))); },
     // friss gyertyák és a stratégia futtatása; visszaadja a szimulációt (sim.sb.trades, events…) és az adat frissességét
     async run() {

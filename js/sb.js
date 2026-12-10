@@ -618,6 +618,10 @@ export function* simulateSBGen(bars, cfg) {
   function coOk(dir, T) { if (!V.patTrCo) return true; const fx = fltAt(T), M = String(V.patTrCo); if (!fx) return false;
     if (M !== "mtf" && isFinite(fx.rs) && dir * fx.rs < (V.patTrRs ?? 1)) return false;
     if (M !== "rs" && dir * fx.mtf < (V.patTrMtf ?? 2)) return false; return true; }
+  // kézi körzárás (Robot fül, PIN – 2026-12-10): a kérés utáni első lezárt gyertya záróárán, piaci díjjal
+  function mcStep(i, b) { const T = b.t + 300000;
+    for (const m of cfg.manualClose) { if (!(T > m.T) || T - m.T > 900000) continue;
+      for (const t of trades) if (t.state === "aktív" && t.open > 0 && t.dir === m.dir && t.fills && t.fills[0] && t.fills[0].t === m.t0) closePart(t, t.open, b.c, b, "kézi zárás (Robot fül, PIN)", TAKER_); } }
   function pxStep(i, b) { const L = PXi.get(b.t + 300000); if (!L) return;
     for (const o of L) if (coOk(o.d, b.t + 300000)) for (const t of trades) { if (!t.rk || t.state !== "aktív" || !(t.open > 0) || t.dir !== o.d || !t.tp || t.splitDone || t.tp1Hit) continue;
       if (o.d * (o.tgt - t.tp.p) > 0 && o.d * (o.tgt - b.c) > 0) { setTp(t, o.tgt, `minta célja – kitolva (${o.why})`, b); t.pxN = (t.pxN || 0) + 1; wlog(t, `${side(t.dir)} TP kitolva a minta céljáig → ${f3(o.tgt)} (${o.why})`); } } }
@@ -1373,6 +1377,7 @@ export function* simulateSBGen(bars, cfg) {
     if (IDO && S4) idoStep(i, b);
     if (IDO && S4 && V.idoUp) idoUpStep(i, b);
     if (BNC && IDO && S4) bounceStep(i, b);
+    if (cfg.manualClose && cfg.manualClose.length) mcStep(i, b);
     if ((V.patEnt || (V.patTr != null && V.patTr !== false)) && S4) peStep(i, b);
     if (V.patExt && PXi.size) pxStep(i, b);
     if (needLog && (b.t + 300000) % 3600000 === 0) for (const a of [...cfg.sbAccs, cfg.safeAcc]) { const x = statAt(a, b.c, b.t); if (x.need > 1) { const g = needLog[a] = needLog[a] || { h: 0, max: 0, crash: 0, margin: 0, both: 0 }; g.h++; g.max = Math.max(g.max, x.need); const c1 = x.crash - 0.9 * x.eq > 1, c2 = x.full / 10 - x.eq > 1; if (c1 && c2) g.both++; else if (c1) g.crash++; else g.margin++; } }
