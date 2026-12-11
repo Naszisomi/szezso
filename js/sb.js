@@ -1419,7 +1419,7 @@ export function* simulateSBGen(bars, cfg) {
           //  ellentétes rés széle (long: medvés rés alja, short: bikás rés teteje, 2 tickkel előtte), ha van ilyen a V.gapTp2 idősíkjain
           let gT = null; if (V.gapTp2) { const g = gapEdges(b.t, d, V.gapTp2 === 1 ? "15m,1h" : V.gapTp2).filter(e => d * (e.p - tpP) >= FL(0.3, tpP)).sort((x, y) => d * (x.p - y.p))[0]; if (g) gT = g.p - d * 2 * tick; }
           // V.gapTp2h (Zsófi, 2026-12-11 – „köztes megoldás”): a maradék előbb a résig (ott a fele zár), a többi a távoli célig fut pozitív stoppal
-          let g2h = null; if (V.gapTp2h) { const g = gapEdges(b.t, d, V.gapTp2h === 1 ? "15m,1h" : V.gapTp2h).filter(e => d * (e.p - tpP) >= FL(0.3, tpP)).sort((x, y) => d * (x.p - y.p))[0]; if (g) g2h = g.p - d * 2 * tick; }
+          let g2h = null; if (V.gapTp2h && (!V.gapTp2hW || new RegExp(V.gapTp2hW).test(t.window || ""))) { const g = gapEdges(b.t, d, V.gapTp2h === 1 ? "15m,1h" : V.gapTp2h).filter(e => d * (e.p - tpP) >= FL(0.3, tpP)).sort((x, y) => d * (x.p - y.p))[0]; if (g) g2h = g.p - d * 2 * tick; }
           if (t.state === "aktív") { const ext0 = gT ?? szT ?? t.tpB2 ?? tpP + (tpP - t.avg) * (V.rkSplitX ?? 1); if (g2h != null && d * (ext0 - g2h) > 0) t.g2 = { ext: ext0 }; const ext = t.g2 ? g2h : ext0; setTp(t, ext, "rész-TP után: a maradék a 2. célig, pozitív stoppal", b); t.noTp1 = true;
             // kísérlet V.ptpRe (Zsófi, 2026-12-11 – „a résztépéset kiegészítheti az első dca egészre, ahhoz mérten mehet a következő grid”): pozitív stop
             //  helyett visszatöltés – "a": az eladott rész limitje az átlagáron (a következő lábként), "b": az eredeti DCA1 nő meg az eladott résszel;
