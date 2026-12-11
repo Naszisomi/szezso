@@ -2303,7 +2303,9 @@ export function* simulateSBGen(bars, cfg) {
     return false; }
   function obSupport(T, d) { obEdges(T, d); const out = []; for (const { o, ms, nm } of OBE) { const kn = o.known + ms; if (kn > T) continue; const fl = o.flip ? o.flip.t + ms : Infinity, dd = o.dead != null ? o.dead + ms : Infinity; if (dd <= T) continue;
       const sup = fl <= T ? o.dir < 0 : o.dir > 0; if (d > 0 && sup) out.push({ p: o.top, nm }); if (d < 0 && !sup) out.push({ p: o.bot, nm }); } return out; }
-  function obSnap(dir, e, p) { if (!V.obDca) return null; const W = V.obDcaW ?? 3, c = obSupport(tNow, dir).filter(x => dir * (e - x.p) >= 0.03 * e && Math.abs(x.p - p) <= W).sort((x, y) => Math.abs(x.p - p) - Math.abs(y.p - p))[0];
+  // V.gapDca (2026-12-11, Zsófi: „breaker block / FVG a stratégiában”): a DCA1-igazításnál a nyitott, támasz-oldali rések széle is jelölt
+  //  (long: bikás rés teteje, short: medvés rés alja) a V.gapDca idősíkjain – az OB-törzs mellé
+  function obSnap(dir, e, p) { if (!V.obDca) return null; const W = V.obDcaW ?? 3, c = obSupport(tNow, dir).concat(V.gapDca ? gapEdges(tNow, -dir, V.gapDca === 1 ? "15m,1h" : V.gapDca).map(g => ({ p: g.p, nm: g.why })) : []).filter(x => dir * (e - x.p) >= 0.03 * e && Math.abs(x.p - p) <= W).sort((x, y) => Math.abs(x.p - p) - Math.abs(y.p - p))[0];
     return c ? { p: c.p + dir * 2 * tick, why: `OB-törzs ${c.nm} ${dir > 0 ? "teteje" : "alja"} fölött/alatt` } : null; }
   function dynLegs(dir, legs) { const e = legs[0].p, rel = dir > 0 ? (V.dlL || [0.10, 0.374, 0.535]) : (V.dlS || [0.10, 0.45, 0.77]);
     let P = rel.map(r => e * (1 - dir * r));
