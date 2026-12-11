@@ -48,6 +48,9 @@ if (S.eqBasis !== EQ_BASIS) { PEAK_RESET = Object.keys(S.peak).length > 0; S.pea
 S.flows = S.flows || []; S.flowSince = S.flowSince || Date.now(); S.billSeen = S.billSeen || [];
 const saveState = () => fs.writeFileSync(STATE_F, JSON.stringify(S));
 const recent = [];
+// (2026-12-11, Zsófi: „a részletező parancssorokat ír ki … nem látom át”) emberi nyelvű eseménylista a Robot fülnek: belépés / DCA / zárás
+//  (a stratégia szerint) és a tőzsdei töltések egy sorba összevonva (ár, menny., díj, eredmény, a stratégia árától való eltérés). Csak kijelzés.
+function evt(e) { S.events = S.events || []; S.events.push({ t: Date.now(), ...e }); if (S.events.length > 250) S.events.splice(0, S.events.length - 250); }
 function log(kind, msg, extra = {}) { const e = { t: Date.now(), kind, msg, ...extra }; recent.push(e); if (recent.length > 300) recent.shift(); fs.appendFileSync(LOG_F, JSON.stringify(e) + "\n"); console.log(new Date(e.t).toLocaleString("hu-HU"), kind, msg); }
 if (PEAK_RESET) log("beállítás", `tőke-alap: csak ${EQ_BASIS.split(":")[1]} (a fedezet) – a csúcsok újraindulnak`);
 // értesítés CSAK ezen az eszközön (Termux:API, ha telepítve van)
@@ -78,11 +81,14 @@ function tradeNews(trades, price, all) {
     if (first || (was && was.z) || (!was && (lastT < old || t.fills[0].t < Date.now() - 20 * 60000))) { if (!was) { S.tn[k] = { f, z: closed }; ch = true; } continue; }   // múltbeli (30 percnél régebbi) kör: nem üzen
     const net = (t.realized || 0) - (t.fees || 0), f0 = t.fills[0], w = /\b(long|short)\b/i.test(t.window || "") ? (t.window || "kör") : `${t.window || "kör"} ${sideHu(t.dir)}`;
     if (!was) { S.tn[k] = { f, z: closed }; ch = true;
+      evt({ kind: "belépés", sub: t.sub, w, dir: t.dir, px: f0.p, hype: f0.qty, why: t.why ? String(t.why).slice(0, 160) : "" });
       notify(`🟢 BELÉPÉS – ${w}`, `számla: ${t.sub}\nbelépési ár: ${hu(f0.p, 3)}\nméret: ${hu(f0.qty, 1)} HYPE (~${hu(f0.qty * f0.p, 0)} $)\nTP1: ${tpTxt(t)}\nkövetkező DCA: ${nextDca(t)}${t.why ? "\nmiért: " + String(t.why).slice(0, 160) : ""}`, "tn-open:" + k);
       if (!closed) continue; }
     else if (f > was.f && !closed) { was.f = f; ch = true; const lf = t.fills[t.fills.length - 1];
+      evt({ kind: "dca", sub: t.sub, w, dir: t.dir, n: f - 1, px: lf.p, hype: lf.qty });
       notify(`🟠 DCA${f - 1} – ${w}`, `számla: ${t.sub}\na kör belépője: ${hu(f0.p, 3)} (${new Date(f0.t).toLocaleString("hu-HU", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })})\nmost töltött: ${hu(lf.p, 3)} · ${hu(lf.qty, 1)} HYPE\na kör mérete: ${hu(t.open, 1)} HYPE · átlagár: ${hu(t.avg, 3)}\nTP1: ${tpTxt(t)}\nkövetkező DCA: ${nextDca(t)}`, "tn-dca:" + k + ":" + f); }
     if (closed && !S.tn[k].z) { S.tn[k].z = true; ch = true; const ex = t.exits && t.exits[t.exits.length - 1], q = (t.exits || []).reduce((a, e) => a + (e.qty || 0), 0);
+      evt({ kind: "zárás", sub: t.sub, w, dir: t.dir, px: ex && ex.p, hype: q, pnl: net, why: ex && ex.why ? String(ex.why).slice(0, 100) : "" });
       notify(`${net >= 0 ? "✅" : "❌"} ZÁRÁS – ${w}: ${net >= 0 ? "+" : ""}${hu(net)} $`, `számla: ${t.sub}\nzáró ár: ${hu(ex && ex.p, 3)}${ex && ex.why ? " (" + String(ex.why).slice(0, 80) + ")" : ""}\nméret: ${hu(q, 1)} HYPE · átlagár volt: ${hu(t.avg, 3)}\nprofit: ${net >= 0 ? "+" : ""}${hu(net)} $ (díjjal)\nvárható új belépő: ${NEXTIN.length ? NEXTIN.join("; ") : "most nincs kint – a következő a napi terv / jel szerint"}`, "tn-close:" + k); } }
   if (ch) saveState(); }
 
@@ -285,7 +291,7 @@ async function logFills(sub, o) {
   S.fillT = S.fillT || {}; S.fillSeen = S.fillSeen || [];
   const since = S.fillT[sub] || Date.now() - 3600000; let rows;
   try { rows = await o.fills(TRADE_ID, since - 1); } catch (e) { log("figyelmeztetés", `${sub}: a kitöltések nem olvashatók – ${e.message}`); return; }
-  const seen = new Set(S.fillSeen); let maxT = since, n = 0;
+  const seen = new Set(S.fillSeen); let maxT = since, n = 0; const grp = new Map();
   for (const f of (rows || []).sort((a, b) => +a.ts - +b.ts)) {
     const id = f.tradeId + ":" + (f.billId || f.ordId); if (seen.has(id)) continue; seen.add(id); S.fillSeen.push(id); n++; maxT = Math.max(maxT, +f.ts);
     const px = +f.fillPx, hype = +f.fillSz * inst.ctVal, fee = -(+f.fee || 0), rate = px > 0 && hype > 0 ? fee / (px * hype) * 100 : 0, mk = f.execType === "M" ? "maker (limit)" : "taker (piaci)";
@@ -293,7 +299,10 @@ async function logFills(sub, o) {
       ref = MKTREF[String(f.clOrdId || "").replace(/p\d+$/, "")] || (st ? { px: st.px, why: "stop (a tőzsdei stopmegbízás szintje)" } : null), dir = f.side === "buy" ? 1 : -1, sl = ref && ref.px > 0 ? -dir * (px - ref.px) : null;
     log("kitöltés", `${sub}: ${f.side === "buy" ? "vétel" : "eladás"} ${f.posSide || ""} ${hype.toFixed(1)} HYPE @ ${px} · ${mk} · díj ${fee.toFixed(2)} $ (${rate.toFixed(3)} %)${f.fillPnl && +f.fillPnl ? ` · eredmény ${(+f.fillPnl).toFixed(2)} $` : ""}${ref ? ` · a stratégia ára ${ref.px} → ${sl >= 0 ? "jobb" : "rosszabb"} ${Math.abs(sl).toFixed(3)} $/HYPE (${(sl * hype).toFixed(2)} $) · ${ref.why}` : ""}`,
       { fill: { sub, ts: +f.ts, side: f.side, posSide: f.posSide, px, hype, fee, rate, exec: f.execType, clOrdId: f.clOrdId || "", ref: ref ? ref.px : null } });
+    { const gk = [f.side, f.posSide, f.execType, ref ? ref.why || "" : "", String(f.clOrdId || "").replace(/p\d+$/, "")].join("|"), g = grp.get(gk) || { t: +f.ts, side: f.side, posSide: f.posSide, mk, why: ref ? ref.why || "" : "", ref: ref ? ref.px : null, hype: 0, pxh: 0, fee: 0, pnl: 0, slip: 0 };
+      g.hype += hype; g.pxh += px * hype; g.fee += fee; g.pnl += +f.fillPnl || 0; if (sl != null) g.slip += sl * hype; grp.set(gk, g); }
   }
+  for (const g of grp.values()) evt({ kind: "töltés", t: g.t, sub, side: g.side, posSide: g.posSide, exec: g.mk, hype: +g.hype.toFixed(1), px: +(g.pxh / g.hype).toFixed(4), fee: +g.fee.toFixed(2), pnl: +g.pnl.toFixed(2), ref: g.ref, slip: g.ref != null ? +g.slip.toFixed(2) : null, why: g.why });
   if (S.fillSeen.length > 600) S.fillSeen.splice(0, S.fillSeen.length - 600);
   S.fillT[sub] = maxT; if (n) saveState();
 }
@@ -467,6 +476,7 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
         notify("szezso – napi jelentés", `él, ${cfg.mode === "demo" ? "demó" : cfg.mode}, v${RULES.v}, hibák: ${status.errors}; ár ${price}; ${A.length ? `összesen ${ch >= 0 ? "+" : ""}${ch.toFixed(0)} $ az indulás óta; ` : ""}pozíciók: ${pos}`, "daily:" + day); } }
     stratAcc(sim, lastBar); dailyCmp(); if (!status.cmp && S.cmp) status.cmp = S.cmp.slice(-14);
     if (ONE) { status.oneBal = S.oneBal || null; status.oneSince = S.oneSince || null; }
+    status.events = (S.events || []).slice(-150);
     status.flows = S.flows.slice(-12).map((f, k, A) => ({ ...f, idx: S.flows.length - A.length + k }));
     ERRN = 0; status.last = Date.now(); status.paused = S.paused; status.halt = S.halt; status.ms = Date.now() - t0;
     log("ciklus", `kész ${((Date.now() - t0) / 1000).toFixed(1)} mp alatt, ár ${price}, utolsó gyertya ${new Date(lastBar).toLocaleTimeString("hu-HU")}${MS ? ` · zárás után indult: ${((t0 % 300000) / 1000).toFixed(1)} mp · letöltés ${(MS.load / 1000).toFixed(1)} mp${MS.retry ? ` (${MS.retry}× újrakérve)` : ""} · számolás ${(MS.calc / 1000).toFixed(1)} mp` : ""}`);

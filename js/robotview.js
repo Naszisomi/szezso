@@ -6,7 +6,7 @@ import { FIRST0, OPTC } from "./optc.js";
 const RK = "szezso.secret.robots";
 const robots = () => { try { const r = JSON.parse(localStorage.getItem(RK)); if (Array.isArray(r) && r.length) return r; } catch {} return [{ name: "Saját", url: "http://127.0.0.1:8787", token: "" }]; };
 const saveRobots = r => { try { localStorage.setItem(RK, JSON.stringify(r)); } catch {} };
-let cur = 0, timer = null, last = null, err = null, rtab = "poz", racc = null, ro = false, fb = null;
+let cur = 0, timer = null, last = null, err = null, rtab = "esem", racc = null, ro = false, fb = null;
 // 2026-12-08 (Zsófi: az appomban a Robot fül „nem érhető el”): ha a választott robot nem elérhető, és az app megadott tartalékot
 //  (a Drive-ra feltöltött állapot), azt mutatja – csak olvasva, gombok nélkül. A robot saját oldala ezt nem használja.
 export const setFallback = f => { fb = f; };
@@ -41,9 +41,22 @@ function fullView(s) {
   if (f) { const ch = p.first ? p.first.change : x.eq - f.eq0, re = p.first ? p.first.realized : ch - (p.upl || 0), oc = OPTC.filter(c => s.oneAccount || c.acc === an), ocS = oc.reduce((y, c) => y + c.amt, 0);
     o.push(`<div style="border:2px solid #089981;border-radius:6px;padding:6px 8px;margin:6px 0"><b>Teljes eredmény a robot indulása óta</b> <span class="muted">(${tm(f.t)})</span><div style="font-size:16px">${usd(ch)} <span class="muted">· ${fmt(f.eq0)} $ → ${fmt(x.eq)} $</span></div><div>ebből realizált ${usd(re)} · lebegő ${usd(p.upl)}</div>`
       + (oc.length ? `<div style="margin-top:3px"><b>ebből optimalizációs költség (új rendszer bevezetése): ${usd(ocS)}</b></div><div class="muted" style="font-size:12px">${oc.map(c => `· ${esc(c.acc)}: ${esc(c.text)}: ${usd(c.amt)}`).join("<br>")}</div><div><b>A stratégia eredménye a költség nélkül: ${usd(ch - ocS)}</b></div>` : "") + `</div>`); }
-  const T = [["poz", "Pozíciók"], ["megb", "Megbízások"], ["ker", "Kereskedések"], ["egy", "Egyenlegtörténet"], ["okx", "OKX-kapcsolat"]];
+  const T = [["esem", "Események"], ["poz", "Pozíciók"], ["megb", "Megbízások"], ["ker", "Kereskedések"], ["egy", "Egyenlegtörténet"], ["okx", "OKX-kapcsolat"]];
   o.push(`<p>${T.map(([k, l]) => `<button data-rtab="${k}" ${k === rtab ? 'style="background:#111;color:#fff"' : ""}>${l}</button>`).join(" ")}</p>`);
-  if (rtab === "poz") {
+  if (rtab === "esem") {
+    // (2026-12-11, Zsófi: „parancssorokat írnak ki … nem látom át”) emberi nyelvű lista: a stratégia körei (belépés, DCA, zárás) és a tőzsdei
+    //  töltések egy-egy sorba összevonva – a legfrissebb felül
+    const E = (s.events || []).filter(e => !s.oneAccount || an === s.oneAccount || e.sub === an).slice().sort((a, b) => b.t - a.t);
+    const sd = (d, ps) => side(ps ? ps : d), hu = v => v == null || !isFinite(v) ? "–" : fmt(v), p3 = v => v == null || !isFinite(v) ? "–" : Number(v).toFixed(3).replace(".", ",");
+    const rows = E.map(e => {
+      if (e.kind === "belépés") return [tm(e.t), esc(e.sub || ""), `🟢 <b>Belépés</b> – ${esc(e.w)} ${sd(e.dir)}`, p3(e.px), hu(e.hype), "", `<span class="muted">${esc(e.why || "")}</span>`];
+      if (e.kind === "dca") return [tm(e.t), esc(e.sub || ""), `🟠 <b>DCA${e.n || ""}</b> – ${esc(e.w)} ${sd(e.dir)}`, p3(e.px), hu(e.hype), "", ""];
+      if (e.kind === "zárás") return [tm(e.t), esc(e.sub || ""), `${e.pnl >= 0 ? "✅" : "❌"} <b>Zárás</b> – ${esc(e.w)} ${sd(e.dir)}`, p3(e.px), hu(e.hype), usd(e.pnl), `<span class="muted">${esc(e.why || "")} · a stratégia szerint, díjjal</span>`];
+      if (e.kind === "töltés") return [tm(e.t), esc(e.sub || ""), `<span class="muted">tőzsdei töltés:</span> ${e.side === "buy" ? "vétel" : "eladás"} ${sd(null, e.posSide)} <span class="muted">(${esc(e.exec || "")})</span>`, p3(e.px), hu(e.hype),
+        (e.pnl ? usd(e.pnl - e.fee) : usd(-e.fee)), `<span class="muted">díj ${fmt(e.fee)} $${e.pnl ? ` · eredmény díj nélkül ${fmt(e.pnl)} $` : ""}${e.ref != null ? ` · a stratégia ára ${p3(e.ref)}, eltérés ${e.slip >= 0 ? "+" : ""}${fmt(e.slip)} $` : ""}${e.why ? " · " + esc(e.why) : ""}</span>`];
+      return null; }).filter(Boolean);
+    o.push(`<p class="muted" style="margin:.2em 0">A robot eseményei: a stratégia körei (belépés, DCA, zárás) és a tőzsdei töltések, egy-egy sorban összevonva. A „tőzsdei töltés” sor eredménye díjjal együtt értendő.</p>` + (rows.length ? tbl(["Idő", "Számla", "Esemény", "Ár", "Menny. (HYPE)", "Eredmény", "Részletek"], rows) : '<p class="muted">Még nincs esemény – a lista a frissítés után az első belépéstől/töltéstől gyűlik.</p>'));
+  } else if (rtab === "poz") {
     o.push(`<p style="margin:.2em 0"><b>Az OKX-en (összevont pozíció):</b> ${p.open.length ? p.open.map(q => `${side(q.side)} ${fmt(q.hype)} HYPE @ ${fmt(q.avgPx)} · lebegő ${usd(q.upl)}`).join(" · ") : "nincs pozíció"}</p>`);
     const TR = (s.trades || []).filter(t => !s.oneAccount || an === s.oneAccount || t.sub === an);
     o.push(`<p class="muted" style="margin:.2em 0">A stratégia körei (a robot ezeket vezeti; az átlagár a stratégiáé, a tőzsdei átlag fent):</p>` + tbl(["Számla · kör", "Irány", "Menny. (HYPE)", "Átlagár", "TP", "Következő láb", "Nyitva"], TR.map(t => [`${esc(t.sub)} · ${esc(t.w)}`, side(t.dir), fmt(t.open), fmt(t.avg), t.tp ? `${fmt(t.tp)}<br><span class="muted" style="font-size:11px">${esc(t.tpWhy)}</span>` : "–", t.next ? `${fmt(t.next.p)} × ${fmt(t.next.q)}<br><span class="muted" style="font-size:11px">${esc(t.next.why)}</span>` : "–", tm(t.t0)])));
@@ -96,7 +109,7 @@ function draw(el) {
         + (F.length ? `<div style="overflow-x:auto"><table><tr><th>Mikor</th><th>Számla</th><th>Mozgás</th><th>Forrás</th><th></th></tr>${F.slice().reverse().map(f => `<tr><td>${tm(f.t)}</td><td>${esc(f.to === "Külső" ? f.from : f.to)}</td><td>${f.to === "Külső" ? "kivét −" : "befizetés +"}${fmt(f.amt)} $</td><td>${esc(f.src || "")}</td><td><button data-fdel="${f.idx}">törlés (PIN)</button></td></tr>`).join("")}</table></div>` : `<p class="muted">Még nincs rögzített pénzmozgás.</p>`)
         + (ro ? "" : `<p><button data-r="flow">Kézi rögzítés (PIN)</button> <span class="muted">csak ha 10 percen belül nem jelent meg magától</span></p>`)); }
     if (s.mode === "dry") for (const a of s.actions || []) o.push(`<p class="muted"><b>${esc(a.sub)}</b> – kitenné: ${a.plan.length ? a.plan.map(esc).join("<br>") : "semmit"}</p>`);
-    o.push(`<h3>Napló</h3><div style="font:12px monospace;max-height:50vh;overflow:auto">${(s.log || []).slice().reverse().map(e => `<div style="color:${/hiba|elutasítva|vész/.test(e.kind) ? "#b71c1c" : /figyelm|szünet/.test(e.kind) ? "#e65100" : "#333"}">${tm(e.t)} · ${esc(e.kind)} · ${esc(e.msg)}</div>`).join("")}</div>`);
+    o.push(`<details><summary><b>Technikai napló</b> <span class="muted">(a robot nyers sorai – hibakereséshez)</span></summary><div style="font:12px monospace;max-height:50vh;overflow:auto">${(s.log || []).slice().reverse().map(e => `<div style="color:${/hiba|elutasítva|vész/.test(e.kind) ? "#b71c1c" : /figyelm|szünet/.test(e.kind) ? "#e65100" : "#333"}">${tm(e.t)} · ${esc(e.kind)} · ${esc(e.msg)}</div></details>`).join("")}</div>`);
   }
   el.innerHTML = o.join("");
   el.querySelectorAll("[data-sel]").forEach(b => b.onclick = () => { cur = +b.dataset.sel; last = null; err = null; draw(el); poll(el); });
