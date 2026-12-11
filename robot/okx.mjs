@@ -42,6 +42,8 @@ export class Okx {
   balance() { return this.get("/api/v5/account/balance"); }
   // (2026-12-05) pénzmozgás: a kereskedési számla átvezetései (type=1: be a fundingból/alszámláról, ki oda) – csak olvasás
   bills(begin) { return this.get(`/api/v5/account/bills?type=1&limit=100${begin ? "&begin=" + begin : ""}`); }
+  // (2026-12-11, Zsófi: „naplózhatná, csak számomra is érthetően”) a teljes számlakivonat (minden tétel: kereskedés, díj, funding, átvezetés…) – csak olvasás
+  billsAll(begin, after) { return this.get(`/api/v5/account/bills?limit=100${begin ? "&begin=" + begin : ""}${after ? "&after=" + after : ""}`); }
   positions(instId) { return this.get(`/api/v5/account/positions?instId=${encodeURIComponent(instId)}`); }
   // (2026-12-05) lezárt pozíciók (eredmény-összesítőhöz, csak olvasás); after = ennél RÉGEBBI frissítésű sorok (lapozás)
   posHistory(instId, after) { return this.get(`/api/v5/account/positions-history?instId=${encodeURIComponent(instId)}&limit=100${after ? "&after=" + after : ""}`); }

@@ -267,6 +267,23 @@ const PNL_KEY = cfg.mode + ":" + TRADE_ID; S.pnl0 = S.pnl0 || {}; S.pnl0[PNL_KEY
 if (S.pnlRulesV !== RULES.v) { if (Object.keys(S.pnl0[PNL_KEY]).length) { S.pnlArch = S.pnlArch || []; S.pnlArch.push({ v: S.pnlRulesV ?? null, until: Date.now(), key: PNL_KEY, p0: S.pnl0[PNL_KEY] }); }
   S.pnl0[PNL_KEY] = {}; S.pnlRulesV = RULES.v; saveState(); }
 const histCache = {}, histErr = {};
+// (2026-12-11) számlakivonat emberi nyelven: minden OKX könyvelési tétel (S.bills, a legutóbbi 400), és a mai nap összesítése tételtípusonként.
+//  Ebből látszik, mi mozgatja az egyenleget (kereskedés eredménye, díj, funding, átvezetés, egyéb). Csak olvasás és kijelzés.
+const BT = { 1: "átvezetés", 2: "kereskedés", 3: "lejárati elszámolás", 4: "automatikus átváltás", 5: "likvidáció", 6: "margin-átvezetés", 7: "kamat", 8: "funding", 9: "ADL (automatikus csökkentés)", 10: "clawback", 11: "rendszer-átváltás", 12: "stratégia-átvezetés", 13: "ddh", 14: "blokk-kereskedés", 15: "gyors kölcsön", 22: "visszafizetés" };
+const BST = { 1: "vétel", 2: "eladás", 3: "nyitás long", 4: "nyitás short", 5: "zárás long", 6: "zárás short", 9: "kamat-levonás", 11: "be (átvezetés)", 12: "ki (átvezetés)", 160: "be (alszámla)", 161: "ki (alszámla)", 173: "funding – fizetve", 174: "funding – kapva", 100: "részleges likvidáció zárás long", 101: "részleges likvidáció zárás short" };
+async function logBills(sub, o) {
+  S.bills = S.bills || []; S.billT = S.billT || Date.now() - 2 * 86400000;
+  let rows = [], after = null;
+  try { for (let k = 0; k < 5; k++) { const r = await o.billsAll(S.billT - 1, after); if (!r || !r.length) break; rows = rows.concat(r); if (r.length < 100) break; after = r[r.length - 1].billId; } }
+  catch (e) { log("figyelmeztetés", `${sub}: a számlakivonat nem olvasható – ${e.message}`); return; }
+  const seen = new Set(S.bills.map(b => b.id)); let n = 0;
+  for (const b of rows.sort((x, y) => +x.ts - +y.ts)) { if (seen.has(b.billId)) continue; seen.add(b.billId); n++;
+    S.bills.push({ id: b.billId, t: +b.ts, sub, type: +b.type, st: +b.subType, tn: BT[+b.type] || `egyéb (${b.type})`, sn: BST[+b.subType] || (b.subType ? `altípus ${b.subType}` : ""),
+      ccy: b.ccy, inst: b.instId || "", sz: +b.sz || 0, px: +b.px || 0, pnl: +b.pnl || 0, fee: +b.fee || 0, chg: +b.balChg || 0, bal: +b.bal || 0 });
+    S.billT = Math.max(S.billT, +b.ts); }
+  if (S.bills.length > 400) S.bills.splice(0, S.bills.length - 400);
+  if (n) saveState();
+}
 async function closedSince(sub, o, since) {
   try { let rows = [], after = null;
     for (let k = 0; k < 10; k++) { const r = await o.posHistory(TRADE_ID, after); rows = rows.concat(r); if (r.length < 100) break;
@@ -407,6 +424,7 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
       { const cur = act.algos.map(x => ({ px: +x.px, posSide: x.posSide, side: x.side })).concat(res.filter(r => r.ok && r.type === "stop").map(r => ({ px: +r.px, posSide: r.posSide, side: r.side })));
         STOPREF[sub] = (STOPREF[sub] || []).slice(-10).concat(cur).slice(-20); }   // az előző ciklus stopjai is (a stop két ciklus között teljesül)
       await logFills(sub, o);
+      await logBills(sub, o);
       { const R = (S.reo || {})[sub]; if (R) for (const a of acts) if (a.type === "market" && R[a.posSide]) R[a.posSide].have += (a.reduceOnly ? -1 : 1) * a.sz; }   // a saját piaci megbízásunk utáni VÁRT méret – a következő ciklus csak az ettől való csökkenést tekinti tőzsdei zárásnak
       for (const r of res) log(r.ok ? "megbízás" : "elutasítva", `${sub}: ${r.type} ${r.side || ""} ${r.posSide || ""} ${r.px || ""} × ${r.sz || ""} – ${r.why}${r.ok ? "" : " – " + r.err}`);
       const bad = res.filter(r => !r.ok).length; rejects = bad ? rejects + bad : 0;
@@ -477,6 +495,9 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
     stratAcc(sim, lastBar); dailyCmp(); if (!status.cmp && S.cmp) status.cmp = S.cmp.slice(-14);
     if (ONE) { status.oneBal = S.oneBal || null; status.oneSince = S.oneSince || null; }
     status.events = (S.events || []).slice(-150);
+    { const d0 = dayStartBudapest(), B = S.bills || [], T = B.filter(b => b.t >= d0), sum = {};
+      for (const b of T) { const k = b.type === 2 ? "kereskedés" : b.type === 8 ? "funding" : b.type === 1 || b.type === 6 ? "átvezetés" : b.tn; const z = sum[k] = sum[k] || { pnl: 0, fee: 0, chg: 0, n: 0 }; z.pnl += b.pnl; z.fee += b.fee; z.chg += b.chg; z.n++; }
+      status.bills = B.slice(-150); status.billDay = { t: d0, sum }; }
     status.flows = S.flows.slice(-12).map((f, k, A) => ({ ...f, idx: S.flows.length - A.length + k }));
     ERRN = 0; status.last = Date.now(); status.paused = S.paused; status.halt = S.halt; status.ms = Date.now() - t0;
     log("ciklus", `kész ${((Date.now() - t0) / 1000).toFixed(1)} mp alatt, ár ${price}, utolsó gyertya ${new Date(lastBar).toLocaleTimeString("hu-HU")}${MS ? ` · zárás után indult: ${((t0 % 300000) / 1000).toFixed(1)} mp · letöltés ${(MS.load / 1000).toFixed(1)} mp${MS.retry ? ` (${MS.retry}× újrakérve)` : ""} · számolás ${(MS.calc / 1000).toFixed(1)} mp` : ""}`);

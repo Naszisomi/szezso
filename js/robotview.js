@@ -41,7 +41,7 @@ function fullView(s) {
   if (f) { const ch = p.first ? p.first.change : x.eq - f.eq0, re = p.first ? p.first.realized : ch - (p.upl || 0), oc = OPTC.filter(c => s.oneAccount || c.acc === an), ocS = oc.reduce((y, c) => y + c.amt, 0);
     o.push(`<div style="border:2px solid #089981;border-radius:6px;padding:6px 8px;margin:6px 0"><b>Teljes eredmény a robot indulása óta</b> <span class="muted">(${tm(f.t)})</span><div style="font-size:16px">${usd(ch)} <span class="muted">· ${fmt(f.eq0)} $ → ${fmt(x.eq)} $</span></div><div>ebből realizált ${usd(re)} · lebegő ${usd(p.upl)}</div>`
       + (oc.length ? `<div style="margin-top:3px"><b>ebből optimalizációs költség (új rendszer bevezetése): ${usd(ocS)}</b></div><div class="muted" style="font-size:12px">${oc.map(c => `· ${esc(c.acc)}: ${esc(c.text)}: ${usd(c.amt)}`).join("<br>")}</div><div><b>A stratégia eredménye a költség nélkül: ${usd(ch - ocS)}</b></div>` : "") + `</div>`); }
-  const T = [["esem", "Események"], ["poz", "Pozíciók"], ["megb", "Megbízások"], ["ker", "Kereskedések"], ["egy", "Egyenlegtörténet"], ["okx", "OKX-kapcsolat"]];
+  const T = [["esem", "Események"], ["kiv", "Számlakivonat"], ["poz", "Pozíciók"], ["megb", "Megbízások"], ["ker", "Kereskedések"], ["egy", "Egyenlegtörténet"], ["okx", "OKX-kapcsolat"]];
   o.push(`<p>${T.map(([k, l]) => `<button data-rtab="${k}" ${k === rtab ? 'style="background:#111;color:#fff"' : ""}>${l}</button>`).join(" ")}</p>`);
   if (rtab === "esem") {
     // (2026-12-11, Zsófi: „parancssorokat írnak ki … nem látom át”) emberi nyelvű lista: a stratégia körei (belépés, DCA, zárás) és a tőzsdei
@@ -56,6 +56,14 @@ function fullView(s) {
         (e.pnl ? usd(e.pnl - e.fee) : usd(-e.fee)), `<span class="muted">díj ${fmt(e.fee)} $${e.pnl ? ` · eredmény díj nélkül ${fmt(e.pnl)} $` : ""}${e.ref != null ? ` · a stratégia ára ${p3(e.ref)}, eltérés ${e.slip >= 0 ? "+" : ""}${fmt(e.slip)} $` : ""}${e.why ? " · " + esc(e.why) : ""}</span>`];
       return null; }).filter(Boolean);
     o.push(`<p class="muted" style="margin:.2em 0">A robot eseményei: a stratégia körei (belépés, DCA, zárás) és a tőzsdei töltések, egy-egy sorban összevonva. A „tőzsdei töltés” sor eredménye díjjal együtt értendő.</p>` + (rows.length ? tbl(["Idő", "Számla", "Esemény", "Ár", "Menny. (HYPE)", "Eredmény", "Részletek"], rows) : '<p class="muted">Még nincs esemény – a lista a frissítés után az első belépéstől/töltéstől gyűlik.</p>'));
+  } else if (rtab === "kiv") {
+    // (2026-12-11, Zsófi: „naplózhatná, csak számomra is érthetően”) az OKX számlakivonata tételesen + a mai nap összesítése
+    const B = (s.bills || []).slice().sort((a, b) => b.t - a.t), D = s.billDay, p4 = v => v ? Number(v).toFixed(3).replace(".", ",") : "";
+    if (D && D.sum) { const S0 = Object.entries(D.sum), tot = S0.reduce((x, [, z]) => x + z.chg, 0);
+      o.push(`<p style="margin:.3em 0"><b>Ma (0:00 óta) az egyenleg így változott:</b> ${usd(tot)}</p>` + tbl(["Tétel", "Darab", "Eredmény (díj nélkül)", "Díj", "Egyenleg-változás"],
+        S0.map(([k, z]) => [esc(k), String(z.n), z.pnl ? usd(z.pnl) : "", z.fee ? usd(z.fee) : "", usd(z.chg)]))); }
+    o.push(`<p class="muted" style="margin:.4em 0 .2em">Az OKX könyvelési tételei egyenként (a legfrissebb felül). „Egyenleg-változás” = eredmény + díj (+ funding / átvezetés).</p>` + (B.length ? tbl(["Idő", "Tétel", "Menny. (szerz.)", "Ár", "Eredmény", "Díj", "Egyenleg-változás", "Egyenleg utána"],
+      B.map(b => [tm(b.t), `${esc(b.tn)}${b.sn ? " – " + esc(b.sn) : ""}`, b.sz ? fmt(b.sz) : "", p4(b.px), b.pnl ? usd(b.pnl) : "", b.fee ? usd(b.fee) : "", usd(b.chg), fmt(b.bal) + " $"])) : '<p class="muted">Még nincs tétel – a robot a frissítés után tölti be (az elmúlt 2 nap tételeivel).</p>'));
   } else if (rtab === "poz") {
     o.push(`<p style="margin:.2em 0"><b>Az OKX-en (összevont pozíció):</b> ${p.open.length ? p.open.map(q => `${side(q.side)} ${fmt(q.hype)} HYPE @ ${fmt(q.avgPx)} · lebegő ${usd(q.upl)}`).join(" · ") : "nincs pozíció"}</p>`);
     const TR = (s.trades || []).filter(t => !s.oneAccount || an === s.oneAccount || t.sub === an);
