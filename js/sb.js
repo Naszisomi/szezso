@@ -760,6 +760,15 @@ export function* simulateSBGen(bars, cfg) {
       if (d > 0 && res) out.push({ p: o.bot, why: `OB-törzs alja ${nm}${fl <= T ? " (" + o.flip.kind + ")" : ""}` });
       if (d < 0 && !res) out.push({ p: o.top, why: `OB-törzs teteje ${nm}${fl <= T ? " (" + o.flip.kind + ")" : ""}` }); }
     return out; }
+  // V.gapTp segédje: a T-ben nyitott rések széle a TP útjában (short: bikás rés teteje, long: medvés rés alja)
+  var GPE;
+  function gapEdges(T, d) { if (!GPE) { GPE = []; const tfs = String(V.gapTp === 1 ? "15m,1h" : V.gapTp).split(","), MS = { "15m": 900000, "1h": 3600000, "4h": 14400000 };
+      for (const nm of tfs) { const ms = MS[nm]; if (!ms) continue; const B = agg(ms), AA = atrG(B), ev = [], end = new Map();
+        // a computeGaps csak a még nyitottakat adja vissza – a már lezártak a „close” eseményekből jönnek
+        const open = computeGaps(B, ms / 1000, AA, { ...GAP_DEFAULTS, max: 1e9 }, ev), all = new Set(open);
+        for (const e of ev) if (e.k === "close") { end.set(e.g, B[e.i].t + ms); all.add(e.g); }
+        for (const g of all) GPE.push({ bull: g.bull, top: g.top, bot: g.bot, from: B[g.i].t + ms, to: end.get(g) ?? Infinity, nm }); } }
+    return GPE.filter(g => g.from <= T && g.to > T && g.bull === (d < 0)).map(g => ({ p: d < 0 ? g.top : g.bot, why: `${g.nm} ${d < 0 ? "pozitív" : "negatív"} rés ${d < 0 ? "fölött" : "alatt"}` })); }
   const rkTp = (d, avg, lines, t) => {
     const c = lines.filter(g => g.n >= 5).map(g => ({ p: g.p, why: `EGYEZÉS ${g.n}` }));
     for (const src of [lv, lvPrev]) for (const [k, v] of Object.entries(src)) { if (!v) continue; c.push({ p: v.open, why: k }); if (v.fvg) for (const p of v.fvg) c.push({ p, why: k + " FVG" }); }
@@ -767,7 +776,12 @@ export function* simulateSBGen(bars, cfg) {
     if (cfg.userLines) for (const x of cfg.userLines(t)) c.push({ p: x.p, why: "rajzolt vonal" });
     if (cfg.arrowTips) for (const x of cfg.arrowTips(t)) c.push(x);
     if (V.obTp) for (const q of obEdges(t, d)) c.push(q);   // (Zsófi, 2026-12-10) OB-törzs határ mint TP (kicsit elé – a −2 tick lent)
-    const x = c.filter(q => d * (q.p - avg) >= FL(0.3, avg)).sort((p, q) => d * (p.p - q.p))[0];
+    let x = c.filter(q => d * (q.p - avg) >= FL(0.3, avg)).sort((p, q) => d * (p.p - q.p))[0];
+    // kísérlet V.gapTp (Zsófi, 2026-12-11 – „a pozitív rés visszalökdösi az árat … TP szempontjából ilyenkor a pozitív feletti az okos”): ha az átlagár és a
+    //  választott TP között nyitott, ellentétes rés van (shortnál bikás rés = támasz, longnál medvés = ellenállás) a V.gapTp idősíkjain, a TP a rés
+    //  közelebbi széle ELÉ kerül (short: a rés teteje fölé, long: az alja alá, 2 tickkel) – feltéve, hogy az is legalább 0,3 $-ra van az átlagártól
+    if (V.gapTp && x) { const g = gapEdges(t, d).filter(e => d * (e.p - avg) >= FL(0.3, avg) && d * (x.p - e.p) > 0).sort((p, q) => d * (p.p - q.p))[0];
+      if (g) x = g; }
     return x ? { p: x.p - d * 2 * tick, why: `${x.why} (a legközelebbi ≥ 0,3 $-ra)` } : { p: avg + d * FL(1.5, avg), why: "átlagár ± 1,5 $" };
   };
   // V.patTrSep (2026-12-10, Zsófi: „mérd meg”): a Mintakereskedés körei nem foglalnak helyet a többi kör elől (külön darabszám-keret;
@@ -848,6 +862,29 @@ export function* simulateSBGen(bars, cfg) {
     trades.push(r); hstat.rec++; rec.id = r.id; fill(r, 0, b, TAKER_); recTp(r, b);
   };
   // a végső cél (TP2 – az ablak saját FVG-je, DCA után átlagár + ½ ATR); a TP1 ezt nem írja felül
+  // kísérlet V.pair (Zsófi, 2026-12-11 – „kisebb a short, kiléphetne a long bizonyos százalékával együtt úgy, hogy maradjon haszon is, a long pedig
+  //  részben futhat tovább pozitív stoppal … így jobb entryvel vissza lehet tenni”): ha egy kör (W) eléri a TP-jét, és közben ellenirányú, veszteséges
+  //  kör (L) is nyitva van, L teljesen zár, W-ből annyi, hogy a kettő együtt (díjjal) ≥ +0,1 % W-értékben legyen; W maradéka pozitív stoppal fut a 2. célig.
+  //  V.pair = 1: mindig; "kis": csak ha L értéke kisebb W-nél. V.pairRe: L visszatétele limittel a zárási ár túloldalán (a legközelebbi vastag
+  //  egyezésvonal ≥ 0,3 $-ra, különben 1 %), 24 óráig él.
+  const pairRe = [];
+  function pairStep(i, b) { const tk = tick;
+    for (let j = pairRe.length - 1; j >= 0; j--) { const r = pairRe[j]; if (b.t > r.until || r.t.state !== "vár") { if (r.t.state === "vár" && b.t > r.until) { r.t.state = "lejárt"; r.t.closeT = b.t; } pairRe.splice(j, 1); } }
+    const act = trades.filter(t => t.rk && !t.ext && !t.hg && !t.evt && !t.ido && t.state === "aktív" && t.open > 0 && t.tp && t.tp.p > 0);   // az eseménykereskedés saját szabályokkal fut – kimarad
+    for (const W of act) { const d = W.dir, P = W.tp.p; if (W.paired || !(d > 0 ? b.h >= P + tk : b.l <= P - tk) || d * (P - W.avg) <= 0) continue;
+      const Ls = act.filter(L => L.dir === -d && L.open > 0 && L.state === "aktív" && -d * (P - L.avg) < 0 && (V.pair !== "kis" || L.open * L.avg < W.open * W.avg));
+      if (!Ls.length) continue;
+      const cost = Ls.reduce((x, L) => x + d * (P - L.avg) * L.open + L.open * P * TAKER_, 0), per = d * (P - W.avg) - P * MAKER, want = cost + 0.001 * W.open * W.avg;
+      if (per <= 0) continue; const q = want / per; if (q > 0.9 * W.open) continue;
+      for (const L of Ls) { const sub = L.sub, win = L.window, dl = L.dir; closePart(L, L.open, P, b, `párosított zárás: a(z) ${W.window || "kör"} TP-jével együtt`, TAKER_);
+        if (V.pairRe) { const lines = curLines || [], st = FL(0.3, P);
+          const cand = lines.filter(g => g.n >= 5 && dl * (g.p - P) >= st).sort((x, y) => dl * (x.p - y.p))[0];
+          const px = cand ? cand.p : P * (1 + dl * 0.01);
+          const nt = openRk(dl, b, px, sub, 1, `${String(win || "kör").replace(/ \(visszatéve\)$/, "")} (visszatéve)`, `párosított zárás után jobb belépővel (${f3(px)})`, atr[i], MAKER, curLines);
+          if (nt) pairRe.push({ t: nt, until: b.t + 86400000 }); } }
+      closePart(W, q, P, b, `párosított zárás: a(z) ${Ls.map(L => L.window).join(", ")} veszteségével együtt (+0,1 %)`, MAKER);
+      if (W.state === "aktív") { W.paired = true; const ext = P + (P - W.avg); setTp(W, ext, "párosított zárás után: a maradék a 2. célig, pozitív stoppal", b); W.noTp1 = true;
+        W.be2 = trueBe(W, b.t, b.c) ?? posStop(W.avg, d); W.be2T = b.t; W.be2F = W.lastFill; } } }
   const setTp = (t, p, why, b) => { if (t.tp2 && t.tp2.p === p && t.tp === t.tp2) return; t.tp2 = t.tp = { p, why }; t.tp1 = null; t.tps = [t.tp]; t.shares = [1]; t.tpLog.push({ t: b.t, p, why }); };
   // v2.7: TP1 = a legközelebbi MÁSIK ablak-FVG (TLO/TNY/NYAM/TPM) az átlagár és az eredeti cél között → 60 % zár, a maradék
   // pozitív stoppal fut tovább az eredeti célig (TP2). DCA (ha az ár nem ér el a TP1-ig) után a régi szabály: egyben zár.
@@ -1096,6 +1133,7 @@ export function* simulateSBGen(bars, cfg) {
           for (const t of trades) if (!t.ext && t.state === "vár") { t.state = "lejárt"; t.closeT = b.t; } G.armed = false; G.n++; } }
       else G.armed = false; }
     if (V.evt) evtStep(i, b);
+    if (V.pair) pairStep(i, b);
     // élő kereskedések: belépő/DCA-k, TP, lejárat
     for (const t of live()) {
       const d = t.dir;
