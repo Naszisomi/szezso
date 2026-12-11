@@ -244,10 +244,13 @@ function safeWithdraw(eq, act, price, ctVal) {
   if (!(price > 0)) return null;
   const avgOf = ps => { const x = (act.raw.pos || []).find(p => p.posSide === ps); return x && +x.avgPx > 0 ? +x.avgPx : price; };
   const aL = avgOf("long"), aS = avgOf("short");
-  let loss = act.pos.long * ctVal * Math.max(0, aL - stressPx("long", aL)) + act.pos.short * ctVal * Math.max(0, stressPx("short", aS) - aS);
-  for (const o of act.orders) { if (o.posSide === "long" && o.side === "buy" && o.px < price) { const cp = stressPx("long", act.pos.long > 0 ? aL : o.px); if (o.px > cp) loss += o.sz * ctVal * (o.px - cp); }
-    if (o.posSide === "short" && o.side === "sell" && o.px > price) { const cp = stressPx("short", act.pos.short > 0 ? aS : o.px); if (o.px < cp) loss += o.sz * ctVal * (cp - o.px); } }
-  return { safe: Math.max(0, eq - loss / EQF), crashLoss: loss, eqF: EQF };
+  // JAVÍTVA 2026-12-11 (Zsófi: „utolsó üzenet miért?”): irányonként külön (összeomlás VAGY kilövés – a kettő egyszerre nem lehet), és a rosszabb számít,
+  //  ugyanúgy, mint a stratégia kerete (sb.js: Math.max a két irányra); eddig a kettő összeadódott, és fölöslegesen riasztott
+  let lossL = act.pos.long * ctVal * Math.max(0, aL - stressPx("long", aL)), lossS = act.pos.short * ctVal * Math.max(0, stressPx("short", aS) - aS);
+  for (const o of act.orders) { if (o.posSide === "long" && o.side === "buy" && o.px < price) { const cp = stressPx("long", act.pos.long > 0 ? aL : o.px); if (o.px > cp) lossL += o.sz * ctVal * (o.px - cp); }
+    if (o.posSide === "short" && o.side === "sell" && o.px > price) { const cp = stressPx("short", act.pos.short > 0 ? aS : o.px); if (o.px < cp) lossS += o.sz * ctVal * (cp - o.px); } }
+  const loss = Math.max(lossL, lossS);
+  return { safe: Math.max(0, eq - loss / EQF), crashLoss: loss, lossL, lossS, eqF: EQF };
 }
 // eredmény-összesítő (2026-12-05): nyitott pozíció, lebegő, realizált plusz/mínusz, díj, finanszírozás – az OKX saját adataiból
 //  (pnl.mjs). Az „indulás” üzemmódonként és szerződésenként egyszer rögzül (S.pnl0): a tőke akkor, a már nyitott pozíció
@@ -402,7 +405,7 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
       const sw = safeWithdraw(eq, act, price, inst.ctVal);
       // ha (pl. egy kivét után) a mostani pozíciók egy összeomlást már nem vészelnének át a tőke 90 %-án belül: egyszer jelez
       const over = sw && sw.crashLoss > EQF * eq; if (over && !S.wdWarn?.[sub]) { S.wdWarn = { ...(S.wdWarn || {}), [sub]: true }; saveState();
-        baj("⚠️ szezso – túl kevés tőke a pozíciókhoz", `${sub}: a nyitott pozíciók egy összeomlásnál ~${Math.round(sw.crashLoss)} $-t veszítenének, a tőke ${Math.round(eq)} $`, null, "ne vegyél ki többet, vagy tegyél vissza tőkét; a robot közben új kört nem nyit"); }
+        baj("⚠️ szezso – túl kevés tőke a pozíciókhoz", `${sub}: a nyitott pozíciók és DCA-k a stresszáron ~${Math.round(sw.crashLoss)} $-t veszítenének (összeomlás: ${Math.round(sw.lossL)} $, kilövés: ${Math.round(sw.lossS)} $ – a rosszabb számít), a határ ${Math.round(EQF * eq)} $ (a tőke ${Math.round(EQF * 100)} %-a, tőke ${Math.round(eq)} $)`, null, "ne vegyél ki többet, vagy tegyél vissza tőkét – ez csak figyelmeztetés, a kereskedést nem állítja le"); }
       else if (!over && S.wdWarn?.[sub]) { S.wdWarn[sub] = false; saveState(); }
       let pnl = null;
       try { const after = await readActual(o, TRADE_ID), base = pnlOf(sub, after, d);   // a megbízások UTÁNI állapot
