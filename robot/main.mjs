@@ -562,6 +562,12 @@ function doUpdate() { if (!updWant || !WATCHED) return; log("frissítés", `újr
 const UPD_MS = +process.env.SZEZSO_UPDATE_MS || 15 * 60000;   // (a környezeti változó csak tesztekhez)
 setTimeout(checkUpdate, Math.min(60000, UPD_MS)); setInterval(checkUpdate, UPD_MS);
 
-// ütemezés: minden 5 perces gyertyazárás után 20 mp-cel
-const next = () => { const now = Date.now(), t = Math.ceil((now - 20000) / 300000) * 300000 + 20000; setTimeout(async () => { await cycle(); next(); }, Math.max(1000, t - now)); };
+// ütemezés (2026-12-11, Zsófi: „a tőzsde fix időben zárja a gyertyát”): a 20 mp-es várakozás helyett 1,5 mp-cel a forduló után indul,
+//  és megvárja, hogy az OKX a most zárult 5m gyertyát lezártnak (confirm = 1) adja – ha még nem, 1 mp-enként újrapróbálja (legfeljebb 20 mp)
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function waitClosed() { const want = Math.floor(Date.now() / 300000) * 300000 - 300000;
+  for (let k = 0; k < 20; k++) { try { const r = await (await fetch(`${REST}/api/v5/market/candles?instId=${encodeURIComponent(cfg.instId)}&bar=5m&limit=3`)).json();
+      const row = (r.data || []).find(x => +x[0] === want); if (row && row[8] === "1") return k; } catch { /* hálózati hiba: újra */ } await sleep(1000); }
+  log("figyelmeztetés", "a lezárt 5m gyertya 20 mp alatt sem jött meg lezártként – a ciklus így is fut"); return -1; }
+const next = () => { const now = Date.now(), t = Math.ceil((now - 1500) / 300000) * 300000 + 1500; setTimeout(async () => { await waitClosed(); await cycle(); next(); }, Math.max(1000, t - now)); };
 await cycle(); next();
