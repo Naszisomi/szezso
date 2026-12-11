@@ -775,6 +775,22 @@ export function* simulateSBGen(bars, cfg) {
         for (const e of ev) if (e.k === "close") { end.set(e.g, B[e.i].t + ms); all.add(e.g); }
         for (const g of all) GPE.push({ bull: g.bull, top: g.top, bot: g.bot, from: B[g.i].t + ms, to: end.get(g) ?? Infinity, nm }); } }
     return GPE.filter(g => g.from <= T && g.to > T && g.bull === (d < 0)).map(g => ({ p: d < 0 ? g.top : g.bot, why: `${g.nm} ${d < 0 ? "pozitív" : "negatív"} rés ${d < 0 ? "fölött" : "alatt"}` })); }
+  // kísérlet (Zsófi, 2026-12-11 – „a dupla rés tudott hatni … plusz ahol gyakorlatilag inverz a rés”): erős szintek = egybeeső rések.
+  //  Források: nyitott rések (15m/1h/4h – ellenállás: medvés, támasz: bikás) és V.gapInv esetén az inverz rések (a testtel áttört rés a lezárás
+  //  után 7 napig fordított szerepben). Egy szint akkor „dupla”, ha ±0,15 %-on belül legalább V.gapClN (alap 2) különböző forrás esik rá.
+  var LVC;
+  function lvlEdges(T, d) { if (!LVC) { LVC = []; const MS = { "15m": 900000, "1h": 3600000, "4h": 14400000 };
+      for (const nm of ["15m", "1h", "4h"]) { const ms = MS[nm], B = agg(ms), AA = atrG(B), ev = [], end = new Map();
+        const open = computeGaps(B, ms / 1000, AA, { ...GAP_DEFAULTS, max: 1e9 }, ev), all = new Set(open);
+        for (const e of ev) if (e.k === "close") { end.set(e.g, B[e.i].t + ms); all.add(e.g); }
+        for (const g of all) { const from = B[g.i].t + ms, to = end.get(g) ?? Infinity;
+          LVC.push({ res: !g.bull, lo: g.bot, hi: g.top, from, to, src: nm + "-rés" });
+          if (to < Infinity) LVC.push({ res: g.bull, lo: g.bot, hi: g.top, from: to, to: to + 7 * 86400000, src: nm + "-inv", inv: 1 }); } } }
+    // d > 0 (long TP): ellenállás az ár fölött – a zóna alja; d < 0 (short TP): támasz – a zóna teteje
+    return LVC.filter(z => z.from <= T && z.to > T && z.res === (d > 0) && (V.gapInv || !z.inv)).map(z => ({ p: d > 0 ? z.lo : z.hi, src: z.src })); }
+  function strongLvls(T, d) { const L = lvlEdges(T, d), N = V.gapClN ?? 2, out = [];
+    for (const a of L) { const near = L.filter(b => Math.abs(b.p - a.p) <= 0.0015 * a.p), srcs = new Set(near.map(b => b.src)); if (srcs.size >= N) out.push({ p: d > 0 ? Math.min(...near.map(b => b.p)) : Math.max(...near.map(b => b.p)), why: `dupla rés (${[...srcs].join(" + ")})` }); }
+    return out; }
   const rkTp = (d, avg, lines, t) => {
     const c = lines.filter(g => g.n >= 5).map(g => ({ p: g.p, why: `EGYEZÉS ${g.n}` }));
     for (const src of [lv, lvPrev]) for (const [k, v] of Object.entries(src)) { if (!v) continue; c.push({ p: v.open, why: k }); if (v.fvg) for (const p of v.fvg) c.push({ p, why: k + " FVG" }); }
@@ -786,6 +802,7 @@ export function* simulateSBGen(bars, cfg) {
     // kísérlet V.gapTp (Zsófi, 2026-12-11 – „a pozitív rés visszalökdösi az árat … TP szempontjából ilyenkor a pozitív feletti az okos”): ha az átlagár és a
     //  választott TP között nyitott, ellentétes rés van (shortnál bikás rés = támasz, longnál medvés = ellenállás) a V.gapTp idősíkjain, a TP a rés
     //  közelebbi széle ELÉ kerül (short: a rés teteje fölé, long: az alja alá, 2 tickkel) – feltéve, hogy az is legalább 0,3 $-ra van az átlagártól
+    if (V.gapClTp && x) { const g = strongLvls(t, d).filter(e => d * (e.p - avg) >= FL(0.3, avg) && d * (x.p - e.p) > 0).sort((p, q) => d * (p.p - q.p))[0]; if (g) x = g; }
     if (V.gapTp && x) { const g = gapEdges(t, d).filter(e => d * (e.p - avg) >= FL(0.3, avg) && d * (x.p - e.p) > 0).sort((p, q) => d * (p.p - q.p))[0];
       if (g) x = g; }
     return x ? { p: x.p - d * 2 * tick, why: `${x.why} (a legközelebbi ≥ 0,3 $-ra)` } : { p: avg + d * FL(1.5, avg), why: "átlagár ± 1,5 $" };
@@ -1419,7 +1436,8 @@ export function* simulateSBGen(bars, cfg) {
           //  ellentétes rés széle (long: medvés rés alja, short: bikás rés teteje, 2 tickkel előtte), ha van ilyen a V.gapTp2 idősíkjain
           let gT = null; if (V.gapTp2) { const g = gapEdges(b.t, d, V.gapTp2 === 1 ? "15m,1h" : V.gapTp2).filter(e => d * (e.p - tpP) >= FL(0.3, tpP)).sort((x, y) => d * (x.p - y.p))[0]; if (g) gT = g.p - d * 2 * tick; }
           // V.gapTp2h (Zsófi, 2026-12-11 – „köztes megoldás”): a maradék előbb a résig (ott a fele zár), a többi a távoli célig fut pozitív stoppal
-          let g2h = null; if (V.gapTp2h && (!V.gapTp2hW || new RegExp(V.gapTp2hW).test(t.window || ""))) { const g = gapEdges(b.t, d, V.gapTp2h === 1 ? "15m,1h" : V.gapTp2h).filter(e => d * (e.p - tpP) >= FL(0.3, tpP)).sort((x, y) => d * (x.p - y.p))[0]; if (g) g2h = g.p - d * 2 * tick; }
+          let g2h = null; if (V.gapClTp2) { const g = strongLvls(b.t, d).filter(e => d * (e.p - tpP) >= FL(0.3, tpP)).sort((x, y) => d * (x.p - y.p))[0]; if (g) g2h = g.p - d * 2 * tick; }
+          if (V.gapTp2h && (!V.gapTp2hW || new RegExp(V.gapTp2hW).test(t.window || ""))) { const g = gapEdges(b.t, d, V.gapTp2h === 1 ? "15m,1h" : V.gapTp2h).filter(e => d * (e.p - tpP) >= FL(0.3, tpP)).sort((x, y) => d * (x.p - y.p))[0]; if (g) g2h = g.p - d * 2 * tick; }
           if (t.state === "aktív") { const ext0 = gT ?? szT ?? t.tpB2 ?? tpP + (tpP - t.avg) * (V.rkSplitX ?? 1); if (g2h != null && d * (ext0 - g2h) > 0) t.g2 = { ext: ext0 }; const ext = t.g2 ? g2h : ext0; setTp(t, ext, "rész-TP után: a maradék a 2. célig, pozitív stoppal", b); t.noTp1 = true;
             // kísérlet V.ptpRe (Zsófi, 2026-12-11 – „a résztépéset kiegészítheti az első dca egészre, ahhoz mérten mehet a következő grid”): pozitív stop
             //  helyett visszatöltés – "a": az eladott rész limitje az átlagáron (a következő lábként), "b": az eredeti DCA1 nő meg az eladott résszel;
