@@ -51,6 +51,7 @@ function fullView(s) {
     const rows = E.map(e => {
       if (e.kind === "belépés") return [tm(e.t), esc(e.sub || ""), `🟢 <b>Belépés</b> – ${esc(e.w)} ${sd(e.dir)}`, p3(e.px), hu(e.hype), "", `<span class="muted">${esc(e.why || "")}</span>`];
       if (e.kind === "dca") return [tm(e.t), esc(e.sub || ""), `🟠 <b>DCA${e.n || ""}</b> – ${esc(e.w)} ${sd(e.dir)}`, p3(e.px), hu(e.hype), "", ""];
+      if (e.kind === "of") return [tm(e.t), "", `🟣 <b>Jelecske</b> – ${esc(e.w)}`, p3(e.px), "", "", `<span class="muted">${esc(e.why || "")}</span>`];
       if (e.kind === "részzárás") return [tm(e.t), esc(e.sub || ""), `🔵 <b>Részzárás</b> – ${esc(e.w)} ${sd(e.dir)}`, p3(e.px), hu(e.hype), usd(e.pnl), `<span class="muted">${esc(e.why || "")} · a stratégia szerint, díjjal; a maradék fut</span>`];
       if (e.kind === "zárás") return [tm(e.t), esc(e.sub || ""), `${e.pnl >= 0 ? "✅" : "❌"} <b>Zárás</b> – ${esc(e.w)} ${sd(e.dir)}`, p3(e.px), hu(e.hype), usd(e.pnl), `<span class="muted">${esc(e.why || "")} · a stratégia szerint, díjjal</span>`];
       if (e.kind === "töltés") return [tm(e.t), esc(e.sub || ""), `<span class="muted">tőzsdei töltés:</span> ${e.side === "buy" ? "vétel" : "eladás"} ${sd(null, e.posSide)} <span class="muted">(${esc(e.exec || "")})</span>`, p3(e.px), hu(e.hype),

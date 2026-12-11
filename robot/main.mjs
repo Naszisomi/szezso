@@ -50,6 +50,11 @@ const saveState = () => fs.writeFileSync(STATE_F, JSON.stringify(S));
 const recent = [];
 // (2026-12-11, Zsófi: „a részletező parancssorokat ír ki … nem látom át”) emberi nyelvű eseménylista a Robot fülnek: belépés / DCA / zárás
 //  (a stratégia szerint) és a tőzsdei töltések egy sorba összevonva (ár, menny., díj, eredmény, a stratégia árától való eltérés). Csak kijelzés.
+// friss (≤ 60 perces) medvés delta-divergencia a belépő üzenetébe – csak szöveg
+function ofNote(dir) { try { const L = (OFL && OFL.summary().bdd) || [], TF = { "5m": 300000, "15m": 900000, "1h": 3600000 }, now = Date.now();
+    const x = L.map(e => ({ ...e, end: e.t + (TF[e.tf] || 300000) })).filter(e => now - e.end <= 3600000).sort((a, b) => (TF[b.tf] || 0) - (TF[a.tf] || 0) || b.end - a.end)[0];
+    if (!x) return ""; const m = Math.max(0, Math.round((now - x.end) / 60000));
+    return dir < 0 ? `order flow: medvés delta-div ${x.tf} (${m} perce) – megerősíti a shortot (csak jelzés)` : `⚠ order flow: medvés delta-div ${x.tf} (${m} perce) – ellentmond a longnak (csak jelzés)`; } catch { return ""; } }
 function evt(e) { S.events = S.events || []; S.events.push({ t: Date.now(), ...e }); if (S.events.length > 250) S.events.splice(0, S.events.length - 250); }
 function log(kind, msg, extra = {}) { const e = { t: Date.now(), kind, msg, ...extra }; recent.push(e); if (recent.length > 300) recent.shift(); fs.appendFileSync(LOG_F, JSON.stringify(e) + "\n"); console.log(new Date(e.t).toLocaleString("hu-HU"), kind, msg); }
 if (PEAK_RESET) log("beállítás", `tőke-alap: csak ${EQ_BASIS.split(":")[1]} (a fedezet) – a csúcsok újraindulnak`);
@@ -82,7 +87,8 @@ function tradeNews(trades, price, all) {
     const net = (t.realized || 0) - (t.fees || 0), f0 = t.fills[0], w = /\b(long|short)\b/i.test(t.window || "") ? (t.window || "kör") : `${t.window || "kör"} ${sideHu(t.dir)}`;
     if (!was) { S.tn[k] = { f, z: closed }; ch = true;
       evt({ kind: "belépés", sub: t.sub, w, dir: t.dir, px: f0.p, hype: f0.qty, why: t.why ? String(t.why).slice(0, 160) : "" });
-      notify(`🟢 BELÉPÉS – ${w}`, `számla: ${t.sub}\nbelépési ár: ${hu(f0.p, 3)}\nméret: ${hu(f0.qty, 1)} HYPE (~${hu(f0.qty * f0.p, 0)} $)\nTP1: ${tpTxt(t)}\nkövetkező DCA: ${nextDca(t)}${t.why ? "\nmiért: " + String(t.why).slice(0, 160) : ""}`, "tn-open:" + k);
+      const ofl = ofNote(t.dir);
+      notify(`🟢 BELÉPÉS – ${w}`, `számla: ${t.sub}\nbelépési ár: ${hu(f0.p, 3)}\nméret: ${hu(f0.qty, 1)} HYPE (~${hu(f0.qty * f0.p, 0)} $)\nTP1: ${tpTxt(t)}\nkövetkező DCA: ${nextDca(t)}${t.why ? "\nmiért: " + String(t.why).slice(0, 160) : ""}${ofl ? "\n" + ofl : ""}`, "tn-open:" + k);
       if (!closed) continue; }
     else if (f > was.f && !closed) { was.f = f; ch = true; const lf = t.fills[t.fills.length - 1];
       evt({ kind: "dca", sub: t.sub, w, dir: t.dir, n: f - 1, px: lf.p, hype: lf.qty });
@@ -167,7 +173,9 @@ log("indulás", `szezso robot, mód: ${cfg.mode}, OKX: ${REST}, szabályok v${RU
 
 const eng = await makeEngine({ instId: cfg.instId, start: cfg.start, bal: ONE && S.oneBal ? S.oneBal : cfg.accounts });
 // order flow napló (2026-12-10, Zsófi: „Naplózd”): a jelek 0–24-ben a robot gépén, nyers 5 perces adattal – csak napló, nem kereskedik belőle
-let OFL = null; try { const { startOfLog } = await import("./oflog.mjs"); OFL = await startOfLog({ dataDir: DATA_DIR, root: path.join(path.dirname(fileURLToPath(import.meta.url)), ".."), log,
+let OFL = null; try { const { startOfLog } = await import("./oflog.mjs"); OFL = await startOfLog({ dataDir: DATA_DIR, root: path.join(path.dirname(fileURLToPath(import.meta.url)), ".."), log, onBdd: e => { const TF = { "5m": 300000, "15m": 900000, "1h": 3600000 }[e.tf] || 300000;
+    evt({ kind: "of", t: e.t + TF, sub: "", w: `medvés delta-divergencia (${e.tf})`, px: e.px, why: `order flow jelecske – csak jelzés, a kereskedést nem változtatja (delta ${e.delta}, volumen ${e.v})` });
+    if (e.tf === "1h") notify("🟣 jelecske – medvés delta-divergencia (1h)", `ár: ${hu(e.px, 3)}\naz órás gyertya felfelé zárt, de az eladók voltak többen (delta ${e.delta} / volumen ${e.v})\ncsak jelzés – a robot kereskedését nem változtatja`); },
   insts: [...new Set([cfg.instId, "HYPE-USDT-SWAP"])].map(instId => ({ instId, step: 0.01 })) }); } catch (e) { log("figyelmeztetés", "order flow napló: " + e.message); }
 if (ONE) log("indulás", `EGY CROSS SZÁMLA: ${ONE} – virtuális számlák: ${VIRT.map(v => `${v} ${Math.round((S.oneBal || cfg.accounts)[v])} $`).join(", ")}`);
 const status = { mode: cfg.mode, rules: RULES.v, instId: TRADE_ID, started: Date.now(), last: null, lastBar: null, price: null, accounts: {}, actions: [], paused: S.paused, halt: S.halt, errors: 0 };

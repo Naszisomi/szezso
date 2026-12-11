@@ -14,10 +14,10 @@ import { pathToFileURL } from "url";
 const BUCKET = 300000, WS_PUBLIC = "wss://ws.okx.com:8443/ws/v5/public";
 const TFS = [["5m", 300], ["15m", 900], ["1h", 3600]];
 
-export async function startOfLog({ dataDir, root, insts, log }) {
+export async function startOfLog({ dataDir, root, insts, log, onBdd }) {
   if (typeof WebSocket === "undefined") { log("figyelmeztetés", "order flow napló: ebben a Node-ban nincs WebSocket (Node 22+ kell) – kikapcsolva"); return null; }
   const { ofAggregate, ofSignals } = await import(pathToFileURL(path.join(root, "js/ofsignals.js")).href);
-  const S = { insts, cur: new Map(), hist: new Map(), seen: new Set(), last: [], n: 0, lastTs: null, err: null, retry: 0 };
+  const S = { insts, cur: new Map(), hist: new Map(), seen: new Set(), last: [], bdd: [], n: 0, lastTs: null, err: null, retry: 0 };
   const fileOf = id => path.join(dataDir, `of-${id}-5m.jsonl`), SIG_F = path.join(dataDir, "of-jelek.jsonl");
   // az előzmény (utolsó ~2 nap) visszaolvasása, hogy újraindulás után is legyen mihez mérni a jeleket
   for (const x of insts) { let h = [];
@@ -51,7 +51,9 @@ export async function startOfLog({ dataDir, root, insts, log }) {
         const key = `${id}|${tf}|${b.t}|${r.k}|${r.dir}`; if (S.seen.has(key)) continue; S.seen.add(key);
         const e = { key, t: b.t, tf, inst: id, k: r.k, dir: r.dir, p: +(+r.p).toFixed(4), lo: r.lo, hi: r.hi, px, delta: +(b.delta || 0).toFixed(1), v: +(b.v || 0).toFixed(1), cvd: +(b.cvd || 0).toFixed(1), ofi: +(b.ofi || 0).toFixed(1), logT: Date.now() };
         try { fs.appendFileSync(SIG_F, JSON.stringify(e) + "\n"); } catch (er) { S.err = "írás: " + er.message; }
-        S.last.push(e); if (S.last.length > 30) S.last.shift(); } } }
+        S.last.push(e); if (S.last.length > 30) S.last.shift();
+        // (2026-12-11, Zsófi: „a medvés delta divergenciát most is veheti jelecskének … írjuk még csak”) – külön lista, csak kijelzéshez
+        if (e.k === "delta-div ▼" && /XPERP/.test(id)) { S.bdd.push(e); if (S.bdd.length > 20) S.bdd.shift(); if (onBdd) try { onBdd(e); } catch { } } } } }
   function connect() {
     let ws; try { ws = new WebSocket(WS_PUBLIC); } catch (e) { S.err = e.message; return; }
     ws.onopen = () => { S.retry = 0; S.err = null; ws.send(JSON.stringify({ op: "subscribe", args: insts.flatMap(x => [{ channel: "trades", instId: x.instId }, { channel: "books5", instId: x.instId }]) }));
@@ -76,5 +78,5 @@ export async function startOfLog({ dataDir, root, insts, log }) {
   setInterval(() => { for (const [id, b] of S.cur) if (b && Date.now() >= b.t + BUCKET + 15000) { S.cur.delete(id); close(id, b); } }, 60000);
   connect();
   log("indulás", `order flow napló: ${insts.map(x => x.instId).join(", ")} → robot/data/of-jelek.jsonl (jelek 5m/15m/1h), nyers 5 perces adat is`);
-  return { summary: () => ({ live: !!S.lastTs && Date.now() - S.lastTs < 120000, n: S.n, err: S.err, last: S.last.slice(-12).map(({ key, ...e }) => e) }) };
+  return { summary: () => ({ live: !!S.lastTs && Date.now() - S.lastTs < 120000, n: S.n, err: S.err, last: S.last.slice(-12).map(({ key, ...e }) => e), bdd: S.bdd.slice(-10).map(({ key, ...e }) => e) }) };
 }
