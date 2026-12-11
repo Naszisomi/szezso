@@ -918,7 +918,10 @@ export function* simulateSBGen(bars, cfg) {
   // a cél: a nyitás FVG-jének belépő felőli széle, vagy – ha van – az FVG-n belüli, még ki nem töltött rés túlsó széle
   const tpFor = (dir, k, L) => {
     const [gb, gt] = L.fvg, edge = dir > 0 ? gb : gt, inner = [];
-    const all = c15 ? [...m15, c15] : m15;
+    // (2026-12-11 – gyorsítás, az eredmény változatlan): a teljes sor lemásolása és a beágyazott „azóta elérte-e” keresés helyett
+    //  egyszer kiszámolt hátulról-minimum / -maximum (a j utáni legalacsonyabb alj és legmagasabb csúcs, a futó 15m gyertyával együtt)
+    const N = m15.length + (c15 ? 1 : 0), at = q => q < m15.length ? m15[q] : c15, sufL = new Float64Array(N + 1), sufH = new Float64Array(N + 1);
+    sufL[N] = Infinity; sufH[N] = -Infinity; for (let q = N - 1; q > L.j; q--) { const y = at(q); sufL[q] = Math.min(sufL[q + 1], y.l); sufH[q] = Math.max(sufH[q + 1], y.h); }
     for (let j = L.j + 1; j < m15.length; j++) {
       const x = m15[j], x1 = m15[j - 1], x2 = m15[j - 2], gs = [];
       if (x.l > x2.h) gs.push([x2.h, x.l, "iFVG"]); else if (x.h < x2.l) gs.push([x.h, x2.l, "iFVG"]);
@@ -927,8 +930,7 @@ export function* simulateSBGen(bars, cfg) {
         if (lo0 < gb - tick || hi0 > gt + tick || hi0 - lo0 < 2 * tick) continue;   // teljesen az FVG-n belül legyen
         const lo = lo0, hi = hi0;
         // még ki nem töltött: a belépő felőli irányból a túlsó szélét azóta nem érte el az ár
-        let open = true;
-        for (let q = j + 1; q < all.length; q++) if (dir < 0 ? all[q].l <= lo : all[q].h >= hi) { open = false; break; }
+        const open = dir < 0 ? !(sufL[j + 1] <= lo) : !(sufH[j + 1] >= hi);
         if (open) inner.push({ lo, hi, nm });
       }
     }

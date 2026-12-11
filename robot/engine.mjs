@@ -58,10 +58,17 @@ export async function makeEngine(cfg, f = okx) {
     setFlows(list) { localStorage.setItem("szezso.paper.transfers", JSON.stringify((list || []).map(f => ({ t: f.t, from: f.from, to: f.to, amt: f.amt })))); },
     // friss gyertyák és a stratégia futtatása; visszaadja a szimulációt (sim.sb.trades, events…) és az adat frissességét
     async run() {
-      const d = pm.data.get("HYPE"), id = cfg.instId;
-      d.bars5 = await series(f, id, "5m", baseEnd - 86400000); d.bars15 = await series(f, id, "15m", baseEnd - 86400000);
-      d.bars = await series(f, id, "1h", baseEnd - 7 * 86400000); d.bars4 = await series(f, id, "4h", baseEnd - 30 * 86400000);
-      d.daily = await f.fetchLatest(id, "1D");
+      const d = pm.data.get("HYPE"), id = cfg.instId, tA = Date.now();
+      // (2026-12-11, Zsófi: „mindent csinálj meg”) a négy idősík + a napi gyertya PÁRHUZAMOSAN jön (eddig egymás után) – a tartalom ugyanaz
+      const load = async () => { [d.bars5, d.bars15, d.bars, d.bars4, d.daily] = await Promise.all([series(f, id, "5m", baseEnd - 86400000), series(f, id, "15m", baseEnd - 86400000),
+        series(f, id, "1h", baseEnd - 7 * 86400000), series(f, id, "4h", baseEnd - 30 * 86400000), f.fetchLatest(id, "1D")]); };
+      await load();
+      // (2026-12-11 – a 11:05-ös „egy gyertyával lemaradt”): ha a most zárult 5m gyertya még nem jött meg lezártként, 1 mp-enként újrakéri
+      //  (legfeljebb 3-szor, és csak a zárás utáni első 30 mp-ben) – a számolás csak utána indul
+      const want = Math.floor(Date.now() / 300000) * 300000 - 300000; let retry = 0;
+      const lastDone = () => { const x = d.bars5.filter(b => b.done !== false); return x.length ? x[x.length - 1].t : 0; };
+      while (lastDone() < want && retry < 3 && Date.now() - (want + 300000) < 30000) { retry++; await new Promise(r => setTimeout(r, 1000)); await load(); }
+      const tB = Date.now();
       // (2026-12-05) a stratégia CSAK lezárt gyertyákat lát – a backtest is gyertyazáráskor dönt. Korábban a futó (pár másodperces)
       //  5m gyertya is bekerült, így pl. 13:55:29-kor a 13:55-ös, 29 mp-es gyertyát a rendszer lezártnak vette, és az „1h záráskor”
       //  feltételt 4,5 perccel korábban, félkész adaton értékelte (a jel aztán eltűnhetett). Az aktuális ár a futó gyertyából marad.
@@ -69,7 +76,7 @@ export async function makeEngine(cfg, f = okx) {
       for (const k of ["bars5", "bars15", "bars", "bars4", "daily"]) d[k] = (d[k] || []).filter(b => b.done !== false);
       const last = d.bars5[d.bars5.length - 1];
       const sim = await pm._prepOssz("HYPE", "elo", true);
-      return { sim, lastBar: last ? last.t : 0, price: live ? live.c : last ? last.c : null };
+      return { sim, lastBar: last ? last.t : 0, price: live ? live.c : last ? last.c : null, ms: { load: tB - tA, retry, calc: Date.now() - tB } };
     },
   };
 }
