@@ -917,23 +917,20 @@ export function* simulateSBGen(bars, cfg) {
   };
   // a cél: a nyitás FVG-jének belépő felőli széle, vagy – ha van – az FVG-n belüli, még ki nem töltött rés túlsó széle
   const tpFor = (dir, k, L) => {
-    const [gb, gt] = L.fvg, edge = dir > 0 ? gb : gt, inner = [];
-    // (2026-12-11 – gyorsítás, az eredmény változatlan): a teljes sor lemásolása és a beágyazott „azóta elérte-e” keresés helyett
-    //  egyszer kiszámolt hátulról-minimum / -maximum (a j utáni legalacsonyabb alj és legmagasabb csúcs, a futó 15m gyertyával együtt)
-    const N = m15.length + (c15 ? 1 : 0), at = q => q < m15.length ? m15[q] : c15, sufL = new Float64Array(N + 1), sufH = new Float64Array(N + 1);
-    sufL[N] = Infinity; sufH[N] = -Infinity; for (let q = N - 1; q > L.j; q--) { const y = at(q); sufL[q] = Math.min(sufL[q + 1], y.l); sufH[q] = Math.max(sufH[q + 1], y.h); }
-    for (let j = L.j + 1; j < m15.length; j++) {
-      const x = m15[j], x1 = m15[j - 1], x2 = m15[j - 2], gs = [];
+    const [gb, gt] = L.fvg, edge = dir > 0 ? gb : gt;
+    // (2026-12-11 – gyorsítás, az eredmény változatlan): a jelölt rések és a „lezárult-e” állapotuk körönként (L, irány) gyorsítótárban:
+    //  a m15 csak bővül, egy rés lezárulása végleges – így minden hívás csak az új 15m gyertyákat dolgozza fel; a futó (c15) gyertya csak szűr
+    const key = `${dir}|${L.j}|${gb}|${gt}`, C = L._tpc || (L._tpc = {}), tc = C[key] || (C[key] = { n: L.j + 1, g: [] });
+    for (let j = tc.n; j < m15.length; j++) {
+      const x = m15[j], x1 = m15[j - 1], x2 = m15[j - 2];
+      for (const g of tc.g) if (g.open && (dir < 0 ? x.l <= g.lo : x.h >= g.hi)) g.open = false;
+      const gs = [];
       if (x.l > x2.h) gs.push([x2.h, x.l, "iFVG"]); else if (x.h < x2.l) gs.push([x.h, x2.l, "iFVG"]);
       if (x.l > x1.h) gs.push([x1.h, x.l, "rés"]); else if (x.h < x1.l) gs.push([x.h, x1.l, "rés"]);
-      for (const [lo0, hi0, nm] of gs) {
-        if (lo0 < gb - tick || hi0 > gt + tick || hi0 - lo0 < 2 * tick) continue;   // teljesen az FVG-n belül legyen
-        const lo = lo0, hi = hi0;
-        // még ki nem töltött: a belépő felőli irányból a túlsó szélét azóta nem érte el az ár
-        const open = dir < 0 ? !(sufL[j + 1] <= lo) : !(sufH[j + 1] >= hi);
-        if (open) inner.push({ lo, hi, nm });
-      }
+      for (const [lo, hi, nm] of gs) { if (lo < gb - tick || hi > gt + tick || hi - lo < 2 * tick) continue; tc.g.push({ lo, hi, nm, open: true }); }
     }
+    tc.n = Math.max(tc.n, m15.length);
+    const inner = tc.g.filter(g => g.open && !(c15 && (dir < 0 ? c15.l <= g.lo : c15.h >= g.hi))).map(g => ({ lo: g.lo, hi: g.hi, nm: g.nm }));
     if (!inner.length) return { p: edge - dir * 2 * tick, why: `${k} FVG ${f3(edge)} (2 tickkel előtte)` };
     const g = inner.sort((a, z) => dir < 0 ? z.hi - a.hi : a.lo - z.lo)[0], far = dir < 0 ? g.lo : g.hi;
     return { p: far - dir * 2 * tick, why: `${k} FVG-n belüli ${g.nm} ${f3(g.lo)} – ${f3(g.hi)} kitöltése (${f3(far)}, 2 tickkel előtte)` };

@@ -60,8 +60,13 @@ export async function makeEngine(cfg, f = okx) {
     async run() {
       const d = pm.data.get("HYPE"), id = cfg.instId, tA = Date.now();
       // (2026-12-11, Zsófi: „mindent csinálj meg”) a négy idősík + a napi gyertya PÁRHUZAMOSAN jön (eddig egymás után) – a tartalom ugyanaz
-      const load = async () => { [d.bars5, d.bars15, d.bars, d.bars4, d.daily] = await Promise.all([series(f, id, "5m", baseEnd - 86400000), series(f, id, "15m", baseEnd - 86400000),
+      let load = async () => { [d.bars5, d.bars15, d.bars, d.bars4, d.daily] = await Promise.all([series(f, id, "5m", baseEnd - 86400000), series(f, id, "15m", baseEnd - 86400000),
         series(f, id, "1h", baseEnd - 7 * 86400000), series(f, id, "4h", baseEnd - 30 * 86400000), f.fetchLatest(id, "1D")]); };
+      // (2026-12-11, Zsófi: „a tőzsde fix időben zárja a gyertyát”) – egy gyertya lezárt, ha az ideje letelt, akár jelölte már az OKX „confirm”-mal, akár nem
+      //  (a jelölés 7–10 mp-et késett); a forduló után érkező kereskedések már a következő gyertyába kerülnek
+      const markDone = () => { const now = Date.now(), M = { bars5: 300000, bars15: 900000, bars: 3600000, bars4: 14400000, daily: 86400000 };
+        for (const k in M) for (const b of d[k] || []) if (b.done === false && b.t + M[k] <= now) b.done = true; };
+      const load0 = load; load = async () => { await load0(); markDone(); };
       await load();
       // (2026-12-11 – a 11:05-ös „egy gyertyával lemaradt”): ha a most zárult 5m gyertya még nem jött meg lezártként, 1 mp-enként újrakéri
       //  (legfeljebb 3-szor, és csak a zárás utáni első 30 mp-ben) – a számolás csak utána indul

@@ -572,5 +572,6 @@ async function waitClosed() { const want = Math.floor(Date.now() / 300000) * 300
   for (let k = 0; k < 20; k++) { try { const r = await (await fetch(`${REST}/api/v5/market/candles?instId=${encodeURIComponent(cfg.instId)}&bar=5m&limit=3`)).json();
       const row = (r.data || []).find(x => +x[0] === want); if (row && row[8] === "1") return k; } catch { /* hálózati hiba: újra */ } await sleep(1000); }
   log("figyelmeztetés", "a lezárt 5m gyertya 20 mp alatt sem jött meg lezártként – a ciklus így is fut"); return -1; }
-const next = () => { const now = Date.now(), t = Math.ceil((now - 1500) / 300000) * 300000 + 1500; setTimeout(async () => { await waitClosed(); await cycle(); next(); }, Math.max(1000, t - now)); };
+const next = () => { const now = Date.now(), t = Math.ceil((now - 1500) / 300000) * 300000 + 1500; setTimeout(async () => { await cycle(); next(); }   // (2026-12-11) a „lezárt” jelölést már nem várjuk meg – a motor az idő alapján zárja le a gyertyát
+  , Math.max(1000, t - now)); };
 await cycle(); next();
