@@ -2181,6 +2181,8 @@ export function* simulateSBGen(bars, cfg) {
   function openRk(dir, b, e, sub, frac, window, why, atrv, fee, lines) {
     if (halted || V.noSB || sbDead || (cfg.startT && b.t < cfg.startT)) return null;
     // kísérlet V.friL (Zsófi, 2026-12-11 – „péntek van, fognak valahonnan lepakolni”): pénteken (NY idő) a long mérete × V.friL (0 = nincs pénteki long)
+    // kísérlet V.wkS (Zsófi, 2026-12-11 – „a hétvégén csak retail lesz, péntek után általában feljebb viszik”): szombaton–vasárnap (UTC) nyíló short mérete × V.wkS (0 = nincs)
+    if (V.wkS != null && dir < 0 && new Date(b.t).getUTCDay() % 6 === 0) { if (!V.wkS) return null; frac *= V.wkS; }
     if (V.friL != null && dir > 0 && new Date(b.t + nyOffset(b.t)).getUTCDay() === 5) { if (!V.friL) return null; frac *= V.friL; }
     { const v = fltVeto(dir, b.t + 300000); if (v) { (globalThis.__veto = globalThis.__veto || []).length < 5000 && globalThis.__veto.push({ t: b.t, dir, window, v }); return null; } frac *= fltSize(dir, b.t + 300000); }
     if (!sub) { for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < SLN) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } } }
