@@ -560,6 +560,15 @@ export function* simulateSBGen(bars, cfg) {
   //  nyilvántartjuk (szTg); ha az ár elérte a célt (a rúd / az ék szélessége lefutott), az a zóna 3 napig „kimerülési zóna” a
   //  mozgással SZEMBENI köröknek – ott a méret nagyobb lehet (openRk / SB-rács, V.szSizeA/B)
   const szTg = [];
+  const szRtQ = [];
+  function szRtStep(i, b) { if (!szRtQ.length) return; const T = b.t + 300000;
+    for (let q = szRtQ.length - 1; q >= 0; q--) { const z = szRtQ[q], d = z.h.dir, L = z.h.trigger;
+      if (T - z.T > 86400000 || halted || V.noSB || sbDead) { szRtQ.splice(q, 1); continue; }
+      if (d < 0 ? b.c > L * 1.003 : b.c < L * 0.997) { if (T % 3600000 === 0) { szRtQ.splice(q, 1); continue; } }   // 1h zárás a szint túloldalán: a letörés kudarc
+      if (!z.touch && (d < 0 ? b.h >= L * 0.9985 : b.l <= L * 1.0015)) z.touch = true;
+      if (z.touch && (d < 0 ? b.c < b.o && b.c < L : b.c > b.o && b.c > L)) { szRtQ.splice(q, 1); const h = z.h;
+        if (d * (h.target - b.c) <= 0) continue;
+        openRk(d, b, b.c, null, z.fr, `Szerkezet ${d > 0 ? "long" : "short"}`, `${h.tf} ${h.name} kitört ${f3(h.trigger)} → sikertelen reteszt → cél ${f3(h.target)}${h.target2 != null ? " / " + f3(h.target2) : ""}${z.conf.length ? " · egybeesik: " + z.conf.join(", ") : ""}`, atr[i], TAKER_, curLines); } } }
   function szStep(i, b) { const T = b.t + 300000; if (T % 14400000 !== 0) return; if (!SZS) SZS = makeSz(fltPrep().H, { wy: V.szWy || V.szSpring }); szNow = SZS.at(T);
     if (V.szSize) { const H4 = cfg.bars4h || [], x = H4.find(q => q.t + 14400000 === T) || null;
       for (const h of szNow.hyps) if (h.state === "kitört" && h.tf !== "1h" && !szTg.some(g => g.dir === h.dir && Math.abs(g.p / h.target - 1) < 0.01)) szTg.push({ dir: h.dir, p: h.target, t: T, hit: null, name: h.tf + " " + h.name });
@@ -573,6 +582,10 @@ export function* simulateSBGen(bars, cfg) {
       //  V.szSpringX mérettel; a cél az AR (a sáv teteje), a maradék a kitörési távig (AR + sávmagasság)
       const spr = V.szSpring && h.spring;
       if (Math.abs(b.c / h.trigger - 1) > 0.015 || (!spr && sm && sm.dir === -h.dir) || h.dir * (h.target - b.c) <= 0) continue;
+      // kísérlet V.szHold (Zsófi, 2026-12-11 – „pont a fekete támaszon shortolt”): ha a belépő és a cél között, a belépőhöz közel (V.szHoldW, alap 0,8 %)
+      //  megtartó szint van, most nem nyit – a kulcsot visszaadja, így a kör a visszatesztnél (ahol már messzebb van a szinttől) még nyílhat, a szokásos 1,5 %-os sávon belül.
+      //  1 = élő OB-törzsél (1h/4h), 2 = tartó ferde vonal (két 1h pivot-alj/-csúcs, azóta nem zárt át rajta test), 3 = mindkettő
+      if (!spr && V.szHold && szHeld(h.dir, b.c, T)) { szSeen.delete(key); continue; }
       if (spr) { const r = openRk(h.dir, b, b.c, null, V.szSpringX ?? 1, `Wyckoff ${h.dir > 0 ? "spring long" : "UTAD short"}`, `${h.tf} ${h.name} – ${h.note} → cél ${f3(h.target)} / ${f3(h.target2)}`, atr[i], TAKER_, curLines);
         if (r) { setTp(r, h.target, "Wyckoff: az AR (a sáv teteje)", b); r.tpB2 = h.target2; } break; }
       // V.szOnly: "trend" = csak a nagy (heti/napi folyosó) irányába, "agree" = csak ha az összesítés is erre mutat, 1 = csak long
@@ -587,6 +600,10 @@ export function* simulateSBGen(bars, cfg) {
         const lo = Math.min(h.trigger, h.stop) * 0.99, hi = Math.max(h.trigger, h.stop) * 1.01;
         if (VOBS.some(o => o.bull === (h.dir > 0) && o.known <= T && (o.dead == null || o.dead > T) && o.poc >= lo && o.poc <= hi)) conf.push("VOB");
         if (V.szConf === "req" && !conf.length) continue; if (V.szConf === 1) fr *= 1 + 0.5 * conf.length; }
+      // kísérlet V.szRt (Zsófi, 2026-12-11 – SB-szabály: „Ázsia alját csak sikertelen reteszt után shortoljuk”): a letörésnél nem nyit,
+      //  hanem várakozik: az ár visszajön a letört szintig (h.trigger, 0,15 %-on belül), és egy 5m test visszazár a letörés oldalára → ekkor nyit
+      //  (a szokásos mérettel és indoklással). Elvetés: 1h testzárás a szint túloldalán (0,3 %-kal), vagy 24 óra reteszt nélkül.
+      if (V.szRt && !edge) { szRtQ.push({ h, fr, conf, T, touch: false, atrv: atr[i] }); break; }
       openRk(h.dir, b, b.c, null, fr, `Szerkezet ${h.dir > 0 ? "long" : "short"}`, `${h.tf} ${h.name} ${edge ? "a vonalon" : "kitört"} ${f3(h.trigger)} → cél ${f3(h.target)}${h.target2 != null ? " / " + f3(h.target2) : ""}${conf.length ? " · egybeesik: " + conf.join(", ") : ""}`, atr[i], TAKER_, curLines);
       break; } }
   // kísérlet (V.lsw, Zsófi 2026-12-04 – likviditási térkép erősséggel): az 1h gyertya kisöpör egy erős likviditási zsebet (egyenlő aljak /
@@ -1410,6 +1427,7 @@ export function* simulateSBGen(bars, cfg) {
     }
     if ((V.circ || V.stink || V.mom || V.reserve || V.tailL || V.tailS || V.tailOwn) && S4) v5Step(i, b);
     if ((V.sz || V.szTp || V.etap) && S4) szStep(i, b);
+    if (V.szRt) szRtStep(i, b);
     if (V.cupGap && S4 && (V.cupAE || V.cupBO)) cgScenStep(i, b);
     if (V.d1Tgt && IDO && S4) d1Step(i, b);
     if (V.patRev && S4) ptStep(i, b, lines);
@@ -2162,6 +2180,8 @@ export function* simulateSBGen(bars, cfg) {
     const T2c = T2o ?? T2k ?? T2; if (hit(T2c) && d * (T2c - t.avg) > 0) closePart(t, t.open, T2c, b, `eseménykereskedés: TP ${T2o != null ? "a trendvonal előtt (kézi, Zsófi)" : st === 0 ? "a sáv túloldala" : st === 1 ? "a sáv közepe" : "az eredeti belépő"}`, MAKER); }
   function openRk(dir, b, e, sub, frac, window, why, atrv, fee, lines) {
     if (halted || V.noSB || sbDead || (cfg.startT && b.t < cfg.startT)) return null;
+    // kísérlet V.friL (Zsófi, 2026-12-11 – „péntek van, fognak valahonnan lepakolni”): pénteken (NY idő) a long mérete × V.friL (0 = nincs pénteki long)
+    if (V.friL != null && dir > 0 && new Date(b.t + nyOffset(b.t)).getUTCDay() === 5) { if (!V.friL) return null; frac *= V.friL; }
     { const v = fltVeto(dir, b.t + 300000); if (v) { (globalThis.__veto = globalThis.__veto || []).length < 5000 && globalThis.__veto.push({ t: b.t, dir, window, v }); return null; } frac *= fltSize(dir, b.t + 300000); }
     if (!sub) { for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < SLN) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } } }
     else if (liveSub(sub, dir) >= SLN) return null;
@@ -2198,6 +2218,27 @@ export function* simulateSBGen(bars, cfg) {
   //  pozíció 1-szerese és 2-szerese (1-1-2-4 jellegű). Az alapláb a meglévő kockázat- és krach-korlátból (a mély lábakkal számolva).
   // V.obDca (Zsófi, 2026-12-10 – „ob-törzshatárokkal mint tp, entry (azaz kicsit fölé, alá)”): a DCA1 a legközelebbi támasz-OB törzsére
   //  kerül (long: bikás OB / letört medvés OB törzs-teteje + 2 tick; short tükrözve), ha az V.obDcaW $-on belül (alap 3 $) van a szabály szerinti DCA1-hez
+  // V.szHold segédje: a belépő „irányában” (short: alatta, long: fölötte) V.szHoldW-n belül van-e megtartó szint
+  var SZP;   // var: a fő ciklus a deklaráció előtt is hívhatja
+  function szHeld(dir, px, T) { const W = (V.szHoldW ?? 0.008) * px, m = V.szHold;
+    if (m & 1) { if (obSupport(T, -dir).some(x => dir * (px - x.p) > 0 && Math.abs(px - x.p) <= W)) return true; }
+    if (m & 4) { // az utolsó (vagy a mostani) Ázsia-sáv (20:00–00:00 NY) alja/teteje
+      let lo = Infinity, hi = -Infinity, seen = false; for (let q = bars.length - 1; q >= 0 && bars[q].t > T - 2 * 86400000; q--) { const x = bars[q]; if (x.t + 300000 > T) continue;
+        const mm = ((x.t + nyOffset(x.t)) % 86400000) / 60000; if (mm >= ASIA) { seen = true; lo = Math.min(lo, x.l); hi = Math.max(hi, x.h); } else if (seen) break; }
+      const y = dir < 0 ? lo : hi; if (isFinite(y) && dir * (px - y) > 0 && Math.abs(px - y) <= W) return true; }
+    if (m & 2) { if (!SZP) { const H = agg(3600000), lo = [], hi = [];
+        for (let k = 2; k < H.length - 2; k++) { const x = H[k], kn = H[k + 2].t + 3600000;
+          if (x.l < H[k - 1].l && x.l < H[k - 2].l && x.l <= H[k + 1].l && x.l <= H[k + 2].l) lo.push({ t: x.t, p: x.l, kn, k });
+          if (x.h > H[k - 1].h && x.h > H[k - 2].h && x.h >= H[k + 1].h && x.h >= H[k + 2].h) hi.push({ t: x.t, p: x.h, kn, k }); }
+        SZP = { H, lo, hi }; }
+      const P = (dir < 0 ? SZP.lo : SZP.hi).filter(q => q.kn <= T && q.t >= T - 7 * 86400000).slice(-12), H = SZP.H;
+      for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) { const a = P[i], c = P[j];
+        if (dir < 0 ? c.p <= a.p : c.p >= a.p) continue;   // short: emelkedő támasz, long: ereszkedő ellenállás
+        const sl = (c.p - a.p) / (c.t - a.t), at = t => a.p + sl * (t - a.t), y = at(T);
+        if (!(dir * (px - y) > 0 && Math.abs(px - y) <= W)) continue;
+        let ok = true; for (let k = a.k + 1; k < H.length && H[k].t + 3600000 <= T; k++) { const x = H[k]; if (dir < 0 ? Math.min(x.o, x.c) < at(x.t) - 1e-9 : Math.max(x.o, x.c) > at(x.t) + 1e-9) { ok = false; break; } }
+        if (ok) return true; } }
+    return false; }
   function obSupport(T, d) { obEdges(T, d); const out = []; for (const { o, ms, nm } of OBE) { const kn = o.known + ms; if (kn > T) continue; const fl = o.flip ? o.flip.t + ms : Infinity, dd = o.dead != null ? o.dead + ms : Infinity; if (dd <= T) continue;
       const sup = fl <= T ? o.dir < 0 : o.dir > 0; if (d > 0 && sup) out.push({ p: o.top, nm }); if (d < 0 && !sup) out.push({ p: o.bot, nm }); } return out; }
   function obSnap(dir, e, p) { if (!V.obDca) return null; const W = V.obDcaW ?? 3, c = obSupport(tNow, dir).filter(x => dir * (e - x.p) >= 0.03 * e && Math.abs(x.p - p) <= W).sort((x, y) => Math.abs(x.p - p) - Math.abs(y.p - p))[0];
