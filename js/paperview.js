@@ -555,7 +555,8 @@ function robotPnl() {
     b += row("Lebegő", p.open.length ? p.open.map(o => `${usd(o.upl)}${o.movePct != null ? ` <span class="muted">(ár ${o.movePct >= 0 ? "+" : ""}${n(o.movePct)} %)</span>` : ""}`).join("<br>") : usd(0));
     b += row("Realizált (nettó)", `${usd(p.realized)} <span class="muted">· plusz ${n(p.realizedPlus)} $ · mínusz ${n(p.realizedMinus)} $</span>`);
     b += row("&nbsp;&nbsp;ebből", `<span class="muted">díj ${n(p.fee)} $ · finanszírozás ${n(p.funding)} $</span>`);
-    b += row("Ma zárt", p.today.n ? `${usd(p.today.realized)} <span class="muted">(${p.today.n} pozíció)</span>` : '<span class="muted">még semmi</span>');
+    b += p.dayReal != null ? row("Ma realizált", `${usd(p.dayReal)} <span class="muted">(az egyenleg változása 0:00 óta – díjjal, fundinggal, részzárásokkal; ma lezárt pozíció: ${p.today.n})</span>`)
+      : row("Ma zárt", p.today.n ? `${usd(p.today.realized)} <span class="muted">(${p.today.n} pozíció)</span>` : '<span class="muted">még semmi</span>');
     b += row("Lezárt pozíciók", p.closedN ? `${p.closedN} db · ${p.wins} nyerő, ${p.losses} vesztes` : '<span class="muted">még nincs</span>');
     b += row("Tőke", `${n(p.eq0)} $ → <b>${n(p.eq)} $</b>${p.change != null ? ` (${usd(p.change)})` : ""}${p.flowsNet ? ` <span class="muted">· be/ki: ${n(p.flowsNet)} $ külön</span>` : ""}`);
     b += `</table>`;

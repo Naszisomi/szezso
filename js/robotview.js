@@ -86,7 +86,7 @@ function draw(el) {
     o.push(`</table></div>`);
     // eredmény röviden (2026-12-05) – a részletes nézet a Papír fülön („Robot – eredmény”)
     for (const [a, x] of Object.entries(s.accounts || {})) if (x.pnl) { const p = x.pnl, c = v => `<b style="color:${v > 0.005 ? "#089981" : v < -0.005 ? "#F23645" : "#555"}">${v > 0.005 ? "+" : ""}${fmt(v)} $</b>`;
-      o.push(`<p style="margin:.2em 0"><b>${esc(a)}</b>: ${p.open.length ? p.open.map(q => `${q.side.toUpperCase()} ${fmt(q.hype)} HYPE @ ${fmt(q.avgPx)}`).join(", ") : "nincs pozíció"} · lebegő ${c(p.upl)} · realizált ${c(p.realized)} · ma zárt ${c(p.today.realized)}</p>`); }
+      o.push(`<p style="margin:.2em 0"><b>${esc(a)}</b>: ${p.open.length ? p.open.map(q => `${q.side.toUpperCase()} ${fmt(q.hype)} HYPE @ ${fmt(q.avgPx)}`).join(", ") : "nincs pozíció"} · lebegő ${c(p.upl)} · realizált ${c(p.realized)} · ${p.dayReal != null ? `ma realizált ${c(p.dayReal)}` : `ma zárt ${c(p.today.realized)}`}</p>`); }
     // (2026-12-10) nyitott körök, egyenként zárható (PIN)
     { const TR = (s.trades || []).filter(t => t.open > 0); if (TR.length) o.push(`<h3>Nyitott körök</h3>${TR.map(t => `<p style="margin:.2em 0">${esc(t.w)} <b>${t.dir > 0 ? "LONG" : "SHORT"}</b> ${fmt(t.open)} HYPE · átlag ${fmt(t.avg)} · TP ${fmt(t.tp)}${ro ? "" : ` <button data-cr="${t.id}">Kör zárása most (PIN)</button>`}</p>`).join("")}`); }
     o.push(fullView(s));

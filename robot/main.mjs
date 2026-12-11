@@ -413,6 +413,11 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
         pnl = pnlSummary({ pos: after.raw.pos, hist, ctVal: inst.ctVal, price, since: base.since, eq, eq0: base.eq0, flowsNet: base.flowsNet, orders: base.orders });
         if (!S.pnl0[PNL_KEY][sub]) { S.pnl0[PNL_KEY][sub] = { t: Date.now(), eq: eq - pnl.upl - pnl.realized }; saveState();   // a már nyitott pozíció eredménye nélkül
           log("eredmény", `${sub}: eredmény-követés indul – kezdő tőke ${(eq - pnl.upl - pnl.realized).toFixed(2)} $`); pnl.eq0 = S.pnl0[PNL_KEY][sub].eq; pnl.change = eq - pnl.eq0; }
+        // (2026-12-11, Zsófi: „huszonvalamennyit ír ma realizáltra”) a mai realizált az egyenleg (tőke − lebegő) változása magyar éjfél óta,
+        //  a be- és kifizetés nélkül – díjjal, fundinggal, a részzárásokkal és a nyitott kör belépési díjával együtt (mint a Papír fül egyenlege)
+        try { const H = (S.eqHist && S.eqHist[sub]) || [], d0 = dayStartBudapest(), h0 = H.find(x => x.t === d0);
+          if (h0) { const fl = (S.flows || []).filter(f => f.t >= d0).reduce((x, f) => x + (f.to === sub ? f.amt : 0) - (f.from === sub ? f.amt : 0), 0);
+            pnl.dayReal = +(eq - pnl.upl - (h0.eq - (h0.upl || 0)) - fl).toFixed(2); pnl.dayFrom = d0; } } catch { /* nincs éjféli pont: marad a régi */ }
         pnl.histErr = histErr[sub] || null;
         // 2026-12-07 (Zsófi: „kiírnád ezt a papíron követhetőre?”): a TELJES eredmény a robot első mérési szakaszának kezdete óta – szabályváltáskor
         //  új szakasz indul, de ez a szám nem ugrik: tőke most − az első szakasz kezdőtőkéje − a közben be/kivett pénz; realizált = ez − a mostani lebegő

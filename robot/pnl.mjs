@@ -29,7 +29,7 @@ export function pnlSummary({ pos = [], hist = [], ctVal, price = null, since = 0
   }
   // lezárt pozíciók: pozíciónként (posId) a legutolsó sor; ami még nyitva van, azt a nyitott pozíció realizált része már tartalmazza
   const openIds = new Set(open.map(o => o.posId)), last = new Map();
-  for (const h of hist) { const t = num(h.uTime); if (t < since || openIds.has(h.posId)) continue; const k = h.posId || `${h.cTime}-${h.posSide}`;
+  for (const h of hist) { const t = num(h.uTime); if (t < since || openIds.has(h.posId)) continue; const k = `${h.posId || h.posSide}|${h.cTime}`;   // JAVÍTVA 2026-12-11: az OKX az oldalankénti posId-t újrahasználja – egy posId több lezárt kört is jelent, a nyitás ideje (cTime) választja szét őket
     if (!last.has(k) || num(last.get(k).uTime) < t) last.set(k, h); }
   const today = dayStartBudapest(now);
   const closed = [...last.values()].sort((a, b) => num(b.uTime) - num(a.uTime)).map(h => ({ t: num(h.uTime), side: h.posSide === "short" || h.direction === "short" ? "short" : "long",
