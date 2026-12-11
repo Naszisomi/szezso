@@ -487,7 +487,8 @@ export class PlanManager {
     this.cmeLoading = (async () => {
       try { const j = this.btcBase || (this.btcBase = await (await fetch("data/h24-btc.json")).json());
         let bars = j.b1h.map(x => ({ t: x[0], o: x[1], h: x[2], l: x[3], c: x[4], v: x[5], done: true }));
-        try { const live = await this.fetchLatest("BTC-USDT-SWAP", "1h"); if (live && live.length) bars = this.merge(bars, live); }   // JAVÍTVA 2026-12-11: a még nyitott órás gyertya is kell – a CME-rés a nyitóárából már az óra elején ismert (eddig a robot csak 1 órával később látta, és visszamenőleg „nyitott” kört) catch { /* élő adat nélkül is megy */ }
+        try { const live = await this.fetchLatest("BTC-USDT-SWAP", "1h"); if (live && live.length) bars = this.merge(bars, live); } catch { /* élő adat nélkül is megy */ }
+        // JAVÍTVA 2026-12-11: a még nyitott órás gyertya is kell – a CME-rés a nyitóárából már az óra elején ismert (eddig a robot csak 1 órával később látta, és visszamenőleg „nyitott” kört)
         this.cmeBars = bars.map(b => ({ t: b.t, c: b.c }));
         const ny = nyClock(bars), r = cmeGaps(bars, ny), idx = new Map(bars.map((b, i) => [b.t, i]));
         const had = this.cmeList ? this.cmeList.length : -1;
