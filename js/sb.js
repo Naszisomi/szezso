@@ -1418,7 +1418,9 @@ export function* simulateSBGen(bars, cfg) {
           // kísérlet V.gapTp2 (Zsófi, 2026-12-11 – „látszik, hogy mi volt a cél (ismét rés)”): a maradék célja a TP1-en túli legközelebbi nyitott,
           //  ellentétes rés széle (long: medvés rés alja, short: bikás rés teteje, 2 tickkel előtte), ha van ilyen a V.gapTp2 idősíkjain
           let gT = null; if (V.gapTp2) { const g = gapEdges(b.t, d, V.gapTp2 === 1 ? "15m,1h" : V.gapTp2).filter(e => d * (e.p - tpP) >= FL(0.3, tpP)).sort((x, y) => d * (x.p - y.p))[0]; if (g) gT = g.p - d * 2 * tick; }
-          if (t.state === "aktív") { const ext = gT ?? szT ?? t.tpB2 ?? tpP + (tpP - t.avg) * (V.rkSplitX ?? 1); setTp(t, ext, "rész-TP után: a maradék a 2. célig, pozitív stoppal", b); t.noTp1 = true;
+          // V.gapTp2h (Zsófi, 2026-12-11 – „köztes megoldás”): a maradék előbb a résig (ott a fele zár), a többi a távoli célig fut pozitív stoppal
+          let g2h = null; if (V.gapTp2h) { const g = gapEdges(b.t, d, V.gapTp2h === 1 ? "15m,1h" : V.gapTp2h).filter(e => d * (e.p - tpP) >= FL(0.3, tpP)).sort((x, y) => d * (x.p - y.p))[0]; if (g) g2h = g.p - d * 2 * tick; }
+          if (t.state === "aktív") { const ext0 = gT ?? szT ?? t.tpB2 ?? tpP + (tpP - t.avg) * (V.rkSplitX ?? 1); if (g2h != null && d * (ext0 - g2h) > 0) t.g2 = { ext: ext0 }; const ext = t.g2 ? g2h : ext0; setTp(t, ext, "rész-TP után: a maradék a 2. célig, pozitív stoppal", b); t.noTp1 = true;
             // kísérlet V.ptpRe (Zsófi, 2026-12-11 – „a résztépéset kiegészítheti az első dca egészre, ahhoz mérten mehet a következő grid”): pozitív stop
             //  helyett visszatöltés – "a": az eladott rész limitje az átlagáron (a következő lábként), "b": az eredeti DCA1 nő meg az eladott résszel;
             //  a töltés után a kör újra a TP1-et célozza (és újra rész-TP-zhet). V.ptpReS: a töltés után a még nem töltött lábak az átlagár
@@ -1429,6 +1431,8 @@ export function* simulateSBGen(bars, cfg) {
               t.reTp = tpP; t.reAvg0 = t.avg; t.ptpRes = (t.ptpRes || 0) + 1; wlog(t, `${side(d)} rész-TP után visszatöltés-limit: ${f3(t.legs[t.reK].p)} (${f3(qRe)} db)`); }
             else { t.be2 = trueBe(t, b.t, b.c) ?? posStop(t.avg, d); t.be2T = b.t; t.be2F = t.lastFill; } }
           continue; }
+        if (t.g2 && !t.g2done) { closePart(t, t.open * 0.5, tpP, b, "rés-TP: a maradék fele a résnél", MAKER); t.g2done = true;
+          if (t.state === "aktív") setTp(t, t.g2.ext, "a rés után: a negyed a távoli célig, pozitív stoppal", b); continue; }
         closePart(t, t.open, t.tp2.p, b, t.tp1Hit ? "TP2" : "TP", MAKER);
         t.tpHit = t.tp1 ? [0, 1] : [0];
         if (V.rkRev && V.rkRevTp && rkScope(t) && kdjOpp(d, b.t + 300000)) revOpen(t, b, V.rkRev, "Reverse (KDJ-forduló)", "TP-nél, KDJ ellenjelre");
@@ -2303,9 +2307,9 @@ export function* simulateSBGen(bars, cfg) {
     return false; }
   function obSupport(T, d) { obEdges(T, d); const out = []; for (const { o, ms, nm } of OBE) { const kn = o.known + ms; if (kn > T) continue; const fl = o.flip ? o.flip.t + ms : Infinity, dd = o.dead != null ? o.dead + ms : Infinity; if (dd <= T) continue;
       const sup = fl <= T ? o.dir < 0 : o.dir > 0; if (d > 0 && sup) out.push({ p: o.top, nm }); if (d < 0 && !sup) out.push({ p: o.bot, nm }); } return out; }
-  // V.gapDca (2026-12-11, Zsófi: „breaker block / FVG a stratégiában”): a DCA1-igazításnál a nyitott, támasz-oldali rések széle is jelölt
+  // V.gapSnap (2026-12-11, Zsófi: „breaker block / FVG a stratégiában”; JAVÍTVA: eredetileg V.gapDca néven – az a név a „Gapzárás DCA” élő kapcsolója, ütközött): a DCA1-igazításnál a nyitott, támasz-oldali rések széle is jelölt
   //  (long: bikás rés teteje, short: medvés rés alja) a V.gapDca idősíkjain – az OB-törzs mellé
-  function obSnap(dir, e, p) { if (!V.obDca) return null; const W = V.obDcaW ?? 3, c = obSupport(tNow, dir).concat(V.gapDca ? gapEdges(tNow, -dir, V.gapDca === 1 ? "15m,1h" : V.gapDca).map(g => ({ p: g.p, nm: g.why })) : []).filter(x => dir * (e - x.p) >= 0.03 * e && Math.abs(x.p - p) <= W).sort((x, y) => Math.abs(x.p - p) - Math.abs(y.p - p))[0];
+  function obSnap(dir, e, p) { if (!V.obDca) return null; const W = V.obDcaW ?? 3, c = obSupport(tNow, dir).concat(V.gapSnap ? gapEdges(tNow, -dir, V.gapSnap === 1 ? "15m,1h" : V.gapSnap).map(g => ({ p: g.p, nm: g.why })) : []).filter(x => dir * (e - x.p) >= 0.03 * e && Math.abs(x.p - p) <= W).sort((x, y) => Math.abs(x.p - p) - Math.abs(y.p - p))[0];
     return c ? { p: c.p + dir * 2 * tick, why: `OB-törzs ${c.nm} ${dir > 0 ? "teteje" : "alja"} fölött/alatt` } : null; }
   function dynLegs(dir, legs) { const e = legs[0].p, rel = dir > 0 ? (V.dlL || [0.10, 0.374, 0.535]) : (V.dlS || [0.10, 0.45, 0.77]);
     let P = rel.map(r => e * (1 - dir * r));
