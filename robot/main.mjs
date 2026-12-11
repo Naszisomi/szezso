@@ -506,6 +506,7 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
     stratAcc(sim, lastBar); dailyCmp(); if (!status.cmp && S.cmp) status.cmp = S.cmp.slice(-14);
     if (ONE) { status.oneBal = S.oneBal || null; status.oneSince = S.oneSince || null; }
     status.events = (S.events || []).slice(-150);
+    status.manualClose = (S.manualClose || []).slice(-30);   // (2026-12-11) a papír is átveszi a robot kézi zárásait
     { const d0 = dayStartBudapest(), B = S.bills || [], T = B.filter(b => b.t >= d0), sum = {};
       for (const b of T) { const k = b.type === 2 ? "kereskedés" : b.type === 8 ? "funding" : b.type === 1 || b.type === 6 ? "átvezetés" : b.tn; const z = sum[k] = sum[k] || { pnl: 0, fee: 0, chg: 0, n: 0 }; z.pnl += b.pnl; z.fee += b.fee; z.chg += b.chg; z.n++; }
       status.bills = B.slice(-150); status.billDay = { t: d0, sum };

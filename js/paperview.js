@@ -41,6 +41,12 @@ export function renderPaper(el, plans, key, rerender) {
   { const R0 = cloudState().robot, rd0 = R0 && R0.data, ob = rd0 && rd0.oneBal;
     if (ob && getPref("paper.robotAlign", 1)) { const cur = plans.balances(), want = Object.fromEntries(ALL_ACC.map(a => [a, ob[a] != null ? Math.round(ob[a] * 100) / 100 : 0]));
       if (ALL_ACC.some(a => Math.abs((cur[a] || 0) - want[a]) > 0.5)) { setPref("paper.bal7", want); plans.sims && plans.sims.clear && plans.sims.clear(); plans.osszSims = {}; setTimeout(() => { try { plans.runSim(key); } catch {} rerender(); }, 0); } } }
+  // (2026-12-11, Zsófi: „kézi zárások szinkronja”) a robot „Kör zárása most” zárásait a papír is átveszi (ugyanaz a kör, ugyanakkor zár) – a robottal
+  //  igazított papírnál; ha új tétel jön, a papír újraszámol
+  { const R0 = cloudState().robot, mc = R0 && R0.data && R0.data.manualClose;
+    if (Array.isArray(mc) && mc.length && getPref("paper.robotAlign", 1)) { const loc = getPref("paper.manualClose", []), L = Array.isArray(loc) ? loc : [];
+      const add = mc.filter(m => !L.some(x => x.t0 === m.t0 && x.dir === m.dir));
+      if (add.length) { setPref("paper.manualClose", L.concat(add.map(m => ({ ...m, from: "robot" })))); plans.sims && plans.sims.clear && plans.sims.clear(); plans.osszSims = {}; setTimeout(() => { try { plans.runSim(key); } catch {} rerender(); }, 0); } } }
   const live = plans.sim(key), bal = plans.balances(), f = x => (+x).toFixed(3);
   if (!live) { el.innerHTML = `<p class="muted">Adatok betöltése…</p>`; return; }
   // összimuláció: az 55 napos visszamérés + az élő adat (külön számolva, a mostani szabályokkal)
