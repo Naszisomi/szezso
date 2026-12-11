@@ -283,7 +283,7 @@ const histCache = {}, histErr = {};
 const BT = { 1: "átvezetés", 2: "kereskedés", 3: "lejárati elszámolás", 4: "automatikus átváltás", 5: "likvidáció", 6: "margin-átvezetés", 7: "kamat", 8: "funding", 9: "ADL (automatikus csökkentés)", 10: "clawback", 11: "rendszer-átváltás", 12: "stratégia-átvezetés", 13: "ddh", 14: "blokk-kereskedés", 15: "gyors kölcsön", 22: "visszafizetés" };
 const BST = { 1: "vétel", 2: "eladás", 3: "nyitás long", 4: "nyitás short", 5: "zárás long", 6: "zárás short", 9: "kamat-levonás", 11: "be (átvezetés)", 12: "ki (átvezetés)", 160: "be (alszámla)", 161: "ki (alszámla)", 173: "funding – fizetve", 174: "funding – kapva", 100: "részleges likvidáció zárás long", 101: "részleges likvidáció zárás short" };
 async function logBills(sub, o) {
-  S.bills = S.bills || []; S.billT = S.billT || Date.now() - 2 * 86400000;
+  S.bills = S.bills || []; if (!S.billT) { S.billT = Date.now() - 2 * 86400000; S.billFrom = S.billT; }
   let rows = [], after = null;
   try { for (let k = 0; k < 5; k++) { const r = await o.billsAll(S.billT - 1, after); if (!r || !r.length) break; rows = rows.concat(r); if (r.length < 100) break; after = r[r.length - 1].billId; } }
   catch (e) { log("figyelmeztetés", `${sub}: a számlakivonat nem olvasható – ${e.message}`); return; }
@@ -508,7 +508,10 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
     status.events = (S.events || []).slice(-150);
     { const d0 = dayStartBudapest(), B = S.bills || [], T = B.filter(b => b.t >= d0), sum = {};
       for (const b of T) { const k = b.type === 2 ? "kereskedés" : b.type === 8 ? "funding" : b.type === 1 || b.type === 6 ? "átvezetés" : b.tn; const z = sum[k] = sum[k] || { pnl: 0, fee: 0, chg: 0, n: 0 }; z.pnl += b.pnl; z.fee += b.fee; z.chg += b.chg; z.n++; }
-      status.bills = B.slice(-150); status.billDay = { t: d0, sum }; }
+      status.bills = B.slice(-150); status.billDay = { t: d0, sum };
+      // (2026-12-11) a „Ma realizált” a számlakivonatból: az egyenleg-pillanatkép (eqHist) a demón néha ±10,31 $-ral ugrik (a kivonatban nincs ilyen tétel)
+      if (B.length && (S.billFrom ?? B[0].t) <= d0) { const tot = Object.values(sum).reduce((x, z) => x + z.chg, 0);
+        for (const a of Object.values(status.accounts || {})) if (a && a.pnl) { a.pnl.dayReal = +tot.toFixed(2); a.pnl.dayFrom = d0; a.pnl.daySrc = "kivonat"; } } }
     status.flows = S.flows.slice(-12).map((f, k, A) => ({ ...f, idx: S.flows.length - A.length + k }));
     ERRN = 0; status.last = Date.now(); status.paused = S.paused; status.halt = S.halt; status.ms = Date.now() - t0;
     log("ciklus", `kész ${((Date.now() - t0) / 1000).toFixed(1)} mp alatt, ár ${price}, utolsó gyertya ${new Date(lastBar).toLocaleTimeString("hu-HU")}${MS ? ` · zárás után indult: ${((t0 % 300000) / 1000).toFixed(1)} mp · letöltés ${(MS.load / 1000).toFixed(1)} mp${MS.retry ? ` (${MS.retry}× újrakérve)` : ""} · számolás ${(MS.calc / 1000).toFixed(1)} mp` : ""}`);
