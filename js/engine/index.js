@@ -94,7 +94,8 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
   ctx.poi = pois(bars, barSec, ny);
   ctx.ams = angleStructure(bars);
   ctx.pat = allPatterns(bars);
-  try { ctx.pat2 = patterns2(bars, barSec); } catch (e) { ctx.pat2 = null; }
+  try { ctx.pat2 = patterns2(bars, barSec, 150, { flag2: true }); }   // (2026-12-11) a testalapú zászló / zászlócska is látszik (alakulóban is)
+  catch (e) { ctx.pat2 = null; }
   ctx.wy = wyckoff(bars);
   ctx.week = weeklyProfile(bars, barSec, ny);
   ctx.dwm = dwmLevels(daily, now);

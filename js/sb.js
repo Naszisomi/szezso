@@ -293,7 +293,7 @@ export function* simulateSBGen(bars, cfg) {
     for (const [tf, ms] of [["15m", 900000], ["1h", 3600000], ["4h", 14400000], ["1D", 86400000]]) {
       const B = ag(ms); if (B.length < 60) continue; B.pop();                 // az utolsó (futó) gyertya nem lezárt
       let A = null; const AT = B.map((x, k) => { const p = B[k - 1] || x, tr = Math.max(x.h - x.l, Math.abs(x.h - p.c), Math.abs(x.l - p.c)); return A = A == null ? tr : A + (tr - A) / 14; });
-      const r = patterns2(B, ms / 1000, Infinity);
+      const r = patterns2(B, ms / 1000, Infinity, { flag2: V.flag2 });
       for (const x of r.sig) { if (/CRT|Turtle/.test(x.name)) continue; const k = B.findIndex(y => y.t === x.t), T = x.t + ms, f = fam(x.name);
         const o = { tf, fam: f, d: x.dir, T, tgt: x.target, stop: x.stop, A: AT[k], cont: contOk(tf, f, x.dir), rev: (V.patOOS ? revOk1 : revOk)(tf, f, x.dir), hitT: Infinity, endT: Infinity, why: `${tf} ${x.name}` };
         for (let j = idx(T); j < bars.length; j++) { const y = bars[j]; if (x.dir > 0 ? y.l <= o.stop : y.h >= o.stop) { o.endT = y.t; break; } if (x.dir > 0 ? y.h >= o.tgt + tick : y.l <= o.tgt - tick) { o.hitT = o.endT = y.t; break; } }
@@ -317,7 +317,7 @@ export function* simulateSBGen(bars, cfg) {
   if (V.patEnt) { const H = []; for (const x of bars) { const k = x.t - x.t % 3600000, g = H[H.length - 1]; if (!g || g.t !== k) H.push({ t: k, o: x.o, h: x.h, l: x.l, c: x.c, v: x.v || 0, done: true }); else { g.h = Math.max(g.h, x.h); g.l = Math.min(g.l, x.l); g.c = x.c; g.v += x.v || 0; } }
     H.pop(); let a = null; const A = H.map((x, k) => { const p = H[k - 1] || x, tr = Math.max(x.h - x.l, Math.abs(x.h - p.c), Math.abs(x.l - p.c)); return a = a == null ? tr : a + (tr - a) / 14; });
     const NEW = [/^gyémánt – kitörés felfelé/, /^csésze füllel – kitörés/, /^táguló forma \(megafon\) – felső szélről/, /^emelkedő ék – kitörés felfelé/], OLD = ["Fordított fej-váll", "Emelkedő háromszög"];
-    if (V.patEnt !== "regi") { const idx = new Map(H.map((b, k) => [b.t, k])); for (const x of patterns2(H, 3600, Infinity).sig) if (NEW.some(r => r.test(x.name))) { const k = idx.get(x.t); PE.push({ T: x.t + 3600000, d: x.dir, tgt: x.target, a: A[k], c: H[k].c, why: "1h " + x.name }); } }
+    if (V.patEnt !== "regi") { const idx = new Map(H.map((b, k) => [b.t, k])); for (const x of patterns2(H, 3600, Infinity, { flag2: V.flag2 }).sig) if (NEW.some(r => r.test(x.name))) { const k = idx.get(x.t); PE.push({ T: x.t + 3600000, d: x.dir, tgt: x.target, a: A[k], c: H[k].c, why: "1h " + x.name }); } }
     if (V.patEnt !== "uj") { const seen = new Set(); for (let i = 300; i < H.length; i++) { const r = allPatterns(H.slice(i - 299, i + 1)); for (const p of r.chart || []) { if (!OLD.includes(p.name) || p.dir !== 1 || p.target == null) continue;
       const key = p.name + "|" + Math.round((p.neck ?? p.target) / (0.5 * A[i])); if (seen.has(key)) continue; seen.add(key); PE.push({ T: H[i].t + 3600000, d: 1, tgt: p.target - 0.1 * A[i], a: A[i], c: H[i].c, why: "1h (régi) " + p.name }); } } }
     for (const o of PE) { const L = PEi.get(o.T) || []; L.push(o); PEi.set(o.T, L); } }
@@ -354,7 +354,7 @@ export function* simulateSBGen(bars, cfg) {
       let sc = null; try { sc = wyComboScan(B, ms / 1000); } catch (e) { sc = null; }
       const conf = (i, d) => { if (!sc) return []; const k = d > 0 ? 0 : 1, got = new Set(); for (let j = Math.max(0, i - 4); j <= i; j++) for (const x of sc.S[k][j] || []) got.add(x.k);
         const c = []; if (got.has("CRT")) c.push("CRT"); if (got.has("volumen")) c.push("volumengyertya"); if (got.has("voldiv")) c.push("volumendiv"); if (got.has("fib") || got.has("likviditás")) c.push("kulcsár"); return c; };
-      for (const x of patterns2(B, ms / 1000, Infinity).sig) { if (/CRT|Turtle/.test(x.name) || !/kitörés|reteszt/.test(x.belepo || "")) continue;
+      for (const x of patterns2(B, ms / 1000, Infinity, { flag2: V.flag2 }).sig) { if (/CRT|Turtle/.test(x.name) || !/kitörés|reteszt/.test(x.belepo || "")) continue;
         const c = conf(x.i, x.dir); if (c.length < +V.patTr) continue;
         if (V.patTrF && !htfOk(tf, x.t + ms, x.dir)) continue;
         if (V.patTrW4 && tf === "15m" && !(HT["4h"] && HT["4h"].sp.some(q => q.from <= x.t + ms && x.t + ms < q.to && q.dir === x.dir))) continue;   // V.patTrW4: a 15m-es jel csak megerősített, egyirányú 4h Wyckoff-tartományban
@@ -364,6 +364,12 @@ export function* simulateSBGen(bars, cfg) {
         // V.patExt (2026-12-10): a minta NEM nyit külön kört – a már nyitott, egyirányú RSI-KDJ-típusú kör TP-jét kitolja a minta céljáig
         if (V.patExt) { const L = PXi.get(x.t + ms) || []; L.push({ d: x.dir, tgt: x.target, why: `${tf} ${x.name} (${x.belepo}) · ${c.length}/4` }); PXi.set(x.t + ms, L); continue; }
         PE.push({ T: x.t + ms, d: x.dir, tgt: x.target, a: AA[x.i] || 0, c: B[x.i].c, why: `${tf} ${x.name} (${x.belepo}) · megerősítés ${c.length}/4${c.length ? ": " + c.join(", ") : ""}`, win: "Mintakereskedés", conf: c.length, tf, stop: V.patTrS ? x.stop : null }); } }
+    // kísérlet V.flagTr (Zsófi, 2026-12-11 – „bull flag / pennant … törzzsel átlépés”): a testalapú zászló / zászlócska kitörése (testzárás a felső
+    //  szél fölött, rúd ≥ 2 ATR) önálló belépő 1h/4h-n (V.flagTrTf), megerősítés nélkül; V.flagTrF: csak a nagyobb idősík (EMA50 / Wyckoff) irányában
+    if (V.flagTr) for (const tf of String(V.flagTrTf || "1h,4h").split(",")) { const ms = MS[tf]; if (!ms) continue; const B = agg(ms); if (B.length < 80) continue; const AA = atrG(B);
+      for (const x of patterns2(B, ms / 1000, Infinity, { flag2: 1 }).sig) { if (!/zászló.*\(test\)/.test(x.name)) continue;
+        if (V.flagTrF && !htfOk(tf, x.t + ms, x.dir)) continue;
+        PE.push({ T: x.t + ms, d: x.dir, tgt: x.target, a: AA[x.i] || 0, c: B[x.i].c, why: `${tf} ${x.name} – testzárás a felső szél fölött, cél a rúd hossza`, win: "Zászló-kereskedés", conf: 4, tf, stop: null }); } }
     PEi.clear(); for (const o of PE) { const L = PEi.get(o.T) || []; L.push(o); PEi.set(o.T, L); } }
   // V.wyTr (Zsófi, 2026-12-10 – „a wyckoffot a volumennel (divergencia) együtt szokás értelmezni … színezett volumengyertya”): Wyckoff-kereskedés –
   //  a szabály szerinti Wyckoff-belépők (js/engine/wyrules.js: Spring, Test, SOS, LPS és tükörképeik) 1h/4h-n, ha a jel gyertyáján és az előtte lévő
@@ -376,7 +382,7 @@ export function* simulateSBGen(bars, cfg) {
     PEi.clear(); for (const o of PE) { const L = PEi.get(o.T) || []; L.push(o); PEi.set(o.T, L); } }
   if (V.cup || V.gapR) for (const [tf, ms] of [["1h", 3600000], ["4h", 14400000]]) {
     const B = agg(ms); if (B.length < 60) continue; const AA = atrG(B);
-    if (V.cup) for (const x of patterns2(B, ms / 1000, Infinity, { rim: V.cup !== "handle" }).sig) {
+    if (V.cup) for (const x of patterns2(B, ms / 1000, Infinity, { rim: V.cup !== "handle", flag2: V.flag2 }).sig) {
       const rim = /perem/.test(x.name), hnd = /fül (alja|teteje)/.test(x.name); if (!/csésze/.test(x.name) || !(rim && V.cup !== "handle" || hnd && V.cup !== "rim")) continue;
       xev(x.t + ms, { k: "cup", d: x.dir, tgt: x.target, a: AA[x.i] || 0, why: `${tf} ${x.name}` }); }
     if (V.gapR) { const ev = []; computeGaps(B, ms / 1000, AA, { ...GAP_DEFAULTS, max: 1e9 }, ev);
@@ -746,7 +752,7 @@ export function* simulateSBGen(bars, cfg) {
   //  ha egy short RSI-KDJ-típusú kör egy 1h/4h W (dupla alj) kitörése után (legfeljebb 120 gyertyán belül) a W közepe FÖLÖTT nyílik, a TP-k lépcsőzetesek:
   //  1/3 a W közepén, 1/2 a maradékból a jobb oldali bikás OB törzs-tetején, a többi a jobb oldal legalján (mind 2 tickkel elé); TP1 után pozitív stop, DCA nincs
   let WL = null;
-  function wLadder(T, e) { if (!WL) { WL = []; for (const [ms, nm] of [[3600000, "1h"], [14400000, "4h"]]) { const B = agg(ms); if (B.length < 60) continue; let sg = []; try { sg = patterns2(B, ms / 1000, Infinity).sig; } catch (er) { sg = []; } const ob = obbbScan(B).ob;
+  function wLadder(T, e) { if (!WL) { WL = []; for (const [ms, nm] of [[3600000, "1h"], [14400000, "4h"]]) { const B = agg(ms); if (B.length < 60) continue; let sg = []; try { sg = patterns2(B, ms / 1000, Infinity, { flag2: V.flag2 }).sig; } catch (er) { sg = []; } const ob = obbbScan(B).ob;
         for (const x of sg) { if (x.dir !== 1 || !/^dupla alj/.test(x.name) || x.belepo !== "kitörés" || !x.lines || x.lines.length < 2) continue; const M = x.lines[0][3], L2 = x.lines[1][3], tH = x.lines[0][2];
           const o = ob.filter(q => q.dir > 0 && q.t >= tH && q.t <= x.t && q.top < M && q.top > L2).sort((p, q) => q.top - p.top)[0];
           WL.push({ t: x.t + ms, end: x.t + 120 * ms, M, L2, ob: o ? o.top : null, nm }); } } }

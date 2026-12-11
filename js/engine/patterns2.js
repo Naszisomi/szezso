@@ -170,6 +170,36 @@ function detect(o, h, l, c, A) {
         }
       }
     }
+    // 4b) (2026-12-11, Zsófi: „bull flag / pennant nem ismerte fel … törzzsel átlépés”) testalapú zászló / zászlócska – kapcsoló: opts.flag2
+    //     rúd ≥ 2 ATR (legfeljebb 12 gyertya alatt), a konszolidáció a rúd ≤ 50 %-át adja vissza (testtel), legalább 3 gyertya;
+    //     a felső és az alsó szél a gyertyatestekre illesztett egyenes; zászló: mindkét szél vízszintes/lejt (a rúd ellen),
+    //     zászlócska (pennant): a felső lejt, az alsó emelkedik (összetart); belépő: TESTZÁRÁS a felső szél és a konszolidáció legmagasabb teste fölött
+    if (FLAG2 && last[0] === "L" && N >= 2) {
+      const Hp = P[N - 2], j0 = Math.max(0, Hp[1] - 12); let poleLo = Infinity, argLo = j0;
+      for (let q = j0; q <= Hp[1]; q++) if (l[q] < poleLo) { poleLo = l[q]; argLo = q; }
+      const pole = Hp[2] - poleLo, key = "flag2|" + Hp[1], k0 = Hp[1] + 1, k1 = i - 1;
+      if (!used.has(key) && pole >= 2 * a && k1 - k0 >= 2 && k1 - k0 <= 3 * (Hp[1] - argLo + 1) + 6) {
+        const xs = [], th = [], tl = []; let mxB = -Infinity, mnB = Infinity;
+        for (let q = k0; q <= k1; q++) { const bh = Math.max(o[q], c[q]), bl = Math.min(o[q], c[q]); xs.push(q); th.push(bh); tl.push(bl); mxB = Math.max(mxB, bh); mnB = Math.min(mnB, bl); }
+        const [sH, bH] = polyfit(xs, th), [sL, bL] = polyfit(xs, tl), up = q => sH * q + bH, dn = q => sL * q + bL;
+        const flag = sH <= 0.05 * a && sL <= 0.05 * a, pen = sH < 0 && sL > 0;
+        if ((flag || pen) && Hp[2] - mnB <= 0.5 * pole && up(i) > dn(i) && c[i] > Math.max(up(i), mxB) && c[i - 1] <= Math.max(up(i - 1), mxB) && c[i] > o[i]) {
+          used.add(key); out.push({ minta: pen ? "bikás zászlócska (pennant, test)" : "bikás zászló (test)", i, entry: c[i], stop: Math.min(dn(i), mnB), cel: c[i] + pole, w: i - j0, belepo: "kitörés", lines: [[argLo, poleLo, Hp[1], Hp[2]], [k0, up(k0), i, up(i)], [k0, dn(k0), i, dn(i)]] });
+        }
+      }
+    }
+    // 4c) alakuló testalapú zászló / zászlócska (csak az utolsó gyertyán): rúd megvan, a konszolidáció még a széleken belül, nincs kitörés
+    if (FLAG2 && i === n - 1 && N >= 2) { const lastH = last[0] === "H" ? last : P[N - 2];
+      if (lastH && lastH[0] === "H") { const Hp = lastH, j0 = Math.max(0, Hp[1] - 12); let poleLo = Infinity, argLo = j0;
+        for (let q = j0; q <= Hp[1]; q++) if (l[q] < poleLo) { poleLo = l[q]; argLo = q; }
+        const pole = Hp[2] - poleLo, k0 = Hp[1] + 1;
+        if (pole >= 2 * A[Hp[1]] && i - k0 >= 2 && i - k0 <= 3 * (Hp[1] - argLo + 1) + 6) {
+          const xs = [], th = [], tl = []; let mxB = -Infinity, mnB = Infinity;
+          for (let q = k0; q <= i; q++) { const bh = Math.max(o[q], c[q]), bl = Math.min(o[q], c[q]); xs.push(q); th.push(bh); tl.push(bl); mxB = Math.max(mxB, bh); mnB = Math.min(mnB, bl); }
+          const [sH, bH] = polyfit(xs, th), [sL, bL] = polyfit(xs, tl), ai = A[i], flag = sH <= 0.05 * ai && sL <= 0.05 * ai, pen = sH < 0 && sL > 0;
+          if ((flag || pen) && Hp[2] - mnB <= 0.5 * pole && sH * i + bH > sL * i + bL)
+            forming.push({ kind: "zászló", pen, i0: argLo, ip: Hp[1], k0, poleLo, top: Hp[2], pole, sH, bH, sL, bL, mxB, mnB });
+        } } }
     // 4) zászló / zászlócska
     if (last[0] === "L" && N >= 2) {
       const Lf = P[N - 1], Hp = P[N - 2], j0 = Math.max(0, Hp[1] - 12); let poleLo = Infinity, argLo = j0;
@@ -229,7 +259,8 @@ function leanText(name, tf) {
 }
 
 let RIM = false;   // kísérlet (Zsófi, 2026-12-03): a csésze jobb pereme – a fül visszahúzása ellenirányú jel (alapból ki)
-export function patterns2(bars, barSec, keepBars = 150, opts = {}) { RIM = !!opts.rim;
+let FLAG2 = false;
+export function patterns2(bars, barSec, keepBars = 150, opts = {}) { RIM = !!opts.rim; FLAG2 = !!opts.flag2;
   const B = bars.filter(b => b.done !== false); const n = B.length; if (n < 60) return { sig: [], forming: [], hb: null, tf: tfOf(barSec) };
   const tf = tfOf(barSec), O = B.map(b => b.o), H = B.map(b => b.h), L = B.map(b => b.l), C = B.map(b => b.c), A = wilder(H, L, C);
   const sig = [], forming = [];
@@ -250,6 +281,11 @@ export function patterns2(bars, barSec, keepBars = 150, opts = {}) { RIM = !!opt
         // a tükrözött futás ugyanazt a vonalpárt adja – csak egyszer rajzoljuk (az eredeti futásból)
         if (sgn < 0) continue;
         forming.push({ kind: "vonal", name, lean: leanText(name, tf), lines: [[B[f.i0].t, f.su * f.i0 + f.bu, B[j].t, f.su * j + f.bu], [B[f.i0].t, f.sl * f.i0 + f.bl, B[j].t, f.sl * j + f.bl]], hmax: f.hmax }); }
+      else if (f.kind === "zászló") { const nm = (sgn > 0 ? "bikás " : "medvés ") + (f.pen ? "zászlócska (pennant)" : "zászló") + " – alakul", j = n - 1, P_ = x => sgn * x;
+        const brk = P_(Math.max(f.sH * j + f.bH, f.mxB)), inv = P_(Math.min(f.sL * j + f.bL, f.mnB)), tgt = brk + sgn * f.pole;
+        forming.push({ kind: "vonal", name: nm, flag: { dir: sgn, brk, inv, tgt, pole: f.pole },
+          lean: `${sgn > 0 ? "long" : "short"} testzárásra ${brk.toFixed(2)} ${sgn > 0 ? "fölött" : "alatt"} → cél ${tgt.toFixed(2)}; érvénytelen: testzárás ${inv.toFixed(2)} ${sgn > 0 ? "alatt" : "fölött"}`,
+          lines: [[B[f.i0].t, P_(f.poleLo), B[f.ip].t, P_(f.top)], [B[f.k0].t, P_(f.sH * f.k0 + f.bH), B[j].t, P_(f.sH * j + f.bH)], [B[f.k0].t, P_(f.sL * f.k0 + f.bL), B[j].t, P_(f.sL * j + f.bL)]] }); }
       else if (f.kind === "csésze") { const name = sgn > 0 ? "csésze füllel (a fül alakul)" : "fordított csésze (a fül alakul)";
         const zones = f.zones.filter(z => sgn > 0 || z.f === 0.382).map(z => ({ f: z.f, p: sgn * z.p, tp: sgn * z.tp - sgn * 0.1 * A[n - 1], tp2: sgn * z.tp2 - sgn * 0.1 * A[n - 1] }));
         const alt = f.alt ? { ae: sgn * f.alt.ae, aeTp: sgn * f.alt.aeTp, bo: sgn * f.alt.bo, boTp: sgn * f.alt.boTp } : null;
