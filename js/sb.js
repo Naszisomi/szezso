@@ -867,6 +867,7 @@ export function* simulateSBGen(bars, cfg) {
   //  kör (L) is nyitva van, L teljesen zár, W-ből annyi, hogy a kettő együtt (díjjal) ≥ +0,1 % W-értékben legyen; W maradéka pozitív stoppal fut a 2. célig.
   //  V.pair = 1: mindig; "kis": csak ha L értéke kisebb W-nél. V.pairRe: L visszatétele limittel a zárási ár túloldalán (a legközelebbi vastag
   //  egyezésvonal ≥ 0,3 $-ra, különben 1 %), 24 óráig él.
+  const d0ok = (t, p) => p > 0 && t.dir * (p - t.avg) > 0;
   const pairRe = [];
   function pairStep(i, b) { const tk = tick;
     for (let j = pairRe.length - 1; j >= 0; j--) { const r = pairRe[j]; if (b.t > r.until || r.t.state !== "vár") { if (r.t.state === "vár" && b.t > r.until) { r.t.state = "lejárt"; r.t.closeT = b.t; } pairRe.splice(j, 1); } }
@@ -1133,6 +1134,10 @@ export function* simulateSBGen(bars, cfg) {
       else G.armed = false; }
     if (V.evt) evtStep(i, b);
     if (V.pair) pairStep(i, b);
+    if (V.ptpRe) for (const t of trades) if (t.reK != null && t.state === "aktív" && (t.filled || 0) > t.reK) {
+      const sh = t.avg - t.reAvg0; t.reK = null; t.splitDone = false; t.noTp1 = false;
+      if (d0ok(t, t.reTp)) setTp(t, t.reTp, "visszatöltés után: újra a TP1", b);
+      if (V.ptpReS && t.dir * sh < 0) for (let j = t.filled; j < t.legs.length; j++) if (!t.legs[j].off) { t.legs[j].p += sh; t.legs[j].why = (t.legs[j].why || "") + ` (az átlaggal ${f3(sh)}-mal tolva)`; } }
     // élő kereskedések: belépő/DCA-k, TP, lejárat
     for (const t of live()) {
       const d = t.dir;
@@ -1399,7 +1404,7 @@ export function* simulateSBGen(bars, cfg) {
         const tpP = t.tp2.p; if (t.cupS && !t.hOpened) { t.hOpened = true; cupHandle(t, b, tpP); }
         // kísérlet (V.rkSplit = arány, pl. 0.5): a KDJ-csoport köre a TP-n csak részben zár, a maradék pozitív stoppal fut a 2. célig
         // (a t.tpB2, ha van – pl. a csésze TP2-je –, különben a TP + (TP − átlagár) × V.rkSplitX)
-        if (V.rkSplit && rkScope(t) && !t.splitDone && !t.ptp) { closePart(t, t.open * V.rkSplit, tpP, b, `rész-TP (${Math.round(V.rkSplit * 100)} %)`, MAKER); t.splitDone = true;
+        if (V.rkSplit && rkScope(t) && !t.splitDone && !t.ptp) { const qRe = t.open * V.rkSplit; closePart(t, qRe, tpP, b, `rész-TP (${Math.round(V.rkSplit * 100)} %)`, MAKER); t.splitDone = true;
           // V.szExt (Zsófi, 2026-12-04 – „mindig kell a legextrémebb táv”): a maradék célja a szerkezetolvasó céljai közül (az ár irányába,
           //  a TP-n túl): "ext" = a legextrémebb, "near" = a legközelebbi, "cl" = ahol a legtöbb cél egybeesik; csak a 4h+ idősíkok céljai
           let szT = null; if (V.szExt && szNow) { const xs = szNow.hyps.filter(h => h.dir === d && h.tf !== "1h").flatMap(h => [h.target, h.target2]).filter(x => x != null && d * (x - tpP) > 0);
@@ -1407,7 +1412,16 @@ export function* simulateSBGen(bars, cfg) {
           // kísérlet V.gapTp2 (Zsófi, 2026-12-11 – „látszik, hogy mi volt a cél (ismét rés)”): a maradék célja a TP1-en túli legközelebbi nyitott,
           //  ellentétes rés széle (long: medvés rés alja, short: bikás rés teteje, 2 tickkel előtte), ha van ilyen a V.gapTp2 idősíkjain
           let gT = null; if (V.gapTp2) { const g = gapEdges(b.t, d, V.gapTp2 === 1 ? "15m,1h" : V.gapTp2).filter(e => d * (e.p - tpP) >= FL(0.3, tpP)).sort((x, y) => d * (x.p - y.p))[0]; if (g) gT = g.p - d * 2 * tick; }
-          if (t.state === "aktív") { const ext = gT ?? szT ?? t.tpB2 ?? tpP + (tpP - t.avg) * (V.rkSplitX ?? 1); setTp(t, ext, "rész-TP után: a maradék a 2. célig, pozitív stoppal", b); t.noTp1 = true; t.be2 = trueBe(t, b.t, b.c) ?? posStop(t.avg, d); t.be2T = b.t; t.be2F = t.lastFill; }
+          if (t.state === "aktív") { const ext = gT ?? szT ?? t.tpB2 ?? tpP + (tpP - t.avg) * (V.rkSplitX ?? 1); setTp(t, ext, "rész-TP után: a maradék a 2. célig, pozitív stoppal", b); t.noTp1 = true;
+            // kísérlet V.ptpRe (Zsófi, 2026-12-11 – „a résztépéset kiegészítheti az első dca egészre, ahhoz mérten mehet a következő grid”): pozitív stop
+            //  helyett visszatöltés – "a": az eladott rész limitje az átlagáron (a következő lábként), "b": az eredeti DCA1 nő meg az eladott résszel;
+            //  a töltés után a kör újra a TP1-et célozza (és újra rész-TP-zhet). V.ptpReS: a töltés után a még nem töltött lábak az átlagár
+            //  elmozdulásával tolódnak (longnál lejjebb – „kedvezőbb irányba tolódhat a gridentry”)
+            if (V.ptpRe && t.unit > 0) { const u = qRe / t.unit, k0 = t.filled || 0;
+              if (V.ptpRe === "b" && t.legs[k0]) { t.legs[k0].units += u; t.legs[k0].why = (t.legs[k0].why || "") + " + visszatöltés (rész-TP után)"; t.reK = k0; }
+              else { t.legs.splice(k0, 0, { p: t.avg, units: u, why: "visszatöltés az átlagáron (rész-TP után)" }); t.reK = k0; }
+              t.reTp = tpP; t.reAvg0 = t.avg; t.ptpRes = (t.ptpRes || 0) + 1; wlog(t, `${side(d)} rész-TP után visszatöltés-limit: ${f3(t.legs[t.reK].p)} (${f3(qRe)} db)`); }
+            else { t.be2 = trueBe(t, b.t, b.c) ?? posStop(t.avg, d); t.be2T = b.t; t.be2F = t.lastFill; } }
           continue; }
         closePart(t, t.open, t.tp2.p, b, t.tp1Hit ? "TP2" : "TP", MAKER);
         t.tpHit = t.tp1 ? [0, 1] : [0];
