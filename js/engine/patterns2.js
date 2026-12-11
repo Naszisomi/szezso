@@ -213,6 +213,13 @@ function detect(o, h, l, c, A) {
         }
       }
     }
+    // 5b) (2026-12-11) alakuló gyémánt (csak az utolsó gyertyán, opts.flag2): 3 csúcs + 3 alj, a középső csúcs a legmagasabb, a középső alj a legalacsonyabb,
+    //     még nincs kitörés – a két jobb oldali szél (a csúcsok és az aljak összetartó vonala) a kitörési / érvénytelenítési szint
+    if (FLAG2 && i === n - 1 && N >= 6) { const Q = P.slice(N - 6), hs = Q.filter(p => p[0] === "H"), ls = Q.filter(p => p[0] === "L");
+      if (hs.length === 3 && ls.length === 3) { const [h1, h2, h3] = hs.map(p => p[2]), [l1, l2, l3] = ls.map(p => p[2]);
+        if (h2 > h1 && h2 > h3 && l2 < l1 && l2 < l3 && h2 - l2 >= 3 * A[i]) {
+          const sr = (hs[2][2] - hs[1][2]) / Math.max(hs[2][1] - hs[1][1], 1), up = hs[2][2] + sr * (i - hs[2][1]), ss = (ls[2][2] - ls[1][2]) / Math.max(ls[2][1] - ls[1][1], 1), dn = ls[2][2] + ss * (i - ls[2][1]);
+          if (c[i] <= up && c[i] >= dn) forming.push({ kind: "gyémánt", Q: Q.map(p => [p[1], p[2]]), up, dn, ht: h2 - l2, i0: Q[0][1] }); } } }
     // 5) gyémánt
     if (N >= 6 && last[0] === "L") {
       const Q = P.slice(N - 6), hs = Q.filter(p => p[0] === "H"), ls = Q.filter(p => p[0] === "L"), key = "dia|" + Q[0][1];
@@ -281,6 +288,9 @@ export function patterns2(bars, barSec, keepBars = 150, opts = {}) { RIM = !!opt
         // a tükrözött futás ugyanazt a vonalpárt adja – csak egyszer rajzoljuk (az eredeti futásból)
         if (sgn < 0) continue;
         forming.push({ kind: "vonal", name, lean: leanText(name, tf), lines: [[B[f.i0].t, f.su * f.i0 + f.bu, B[j].t, f.su * j + f.bu], [B[f.i0].t, f.sl * f.i0 + f.bl, B[j].t, f.sl * j + f.bl]], hmax: f.hmax }); }
+      else if (f.kind === "gyémánt") { if (sgn < 0) continue; const j = n - 1;
+        forming.push({ kind: "vonal", name: "gyémánt – alakul", lean: `testzárás ${f.up.toFixed(2)} fölött → long, cél ${(f.up + f.ht).toFixed(2)}; testzárás ${f.dn.toFixed(2)} alatt → short, cél ${(f.dn - f.ht).toFixed(2)}`,
+          lines: f.Q.slice(1).map((p, k) => [B[f.Q[k][0]].t, f.Q[k][1], B[p[0]].t, p[1]]).concat([[B[f.Q[5][0]].t, f.Q[5][1], B[j].t, f.Q[5][0] === j ? f.Q[5][1] : (f.Q[5][1])]]) }); }
       else if (f.kind === "zászló") { const nm = (sgn > 0 ? "bikás " : "medvés ") + (f.pen ? "zászlócska (pennant)" : "zászló") + " – alakul", j = n - 1, P_ = x => sgn * x;
         const brk = P_(Math.max(f.sH * j + f.bH, f.mxB)), inv = P_(Math.min(f.sL * j + f.bL, f.mnB)), tgt = brk + sgn * f.pole;
         forming.push({ kind: "vonal", name: nm, flag: { dir: sgn, brk, inv, tgt, pole: f.pole },
