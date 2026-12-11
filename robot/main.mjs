@@ -87,6 +87,17 @@ function tradeNews(trades, price, all) {
     else if (f > was.f && !closed) { was.f = f; ch = true; const lf = t.fills[t.fills.length - 1];
       evt({ kind: "dca", sub: t.sub, w, dir: t.dir, n: f - 1, px: lf.p, hype: lf.qty });
       notify(`🟠 DCA${f - 1} – ${w}`, `számla: ${t.sub}\na kör belépője: ${hu(f0.p, 3)} (${new Date(f0.t).toLocaleString("hu-HU", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })})\nmost töltött: ${hu(lf.p, 3)} · ${hu(lf.qty, 1)} HYPE\na kör mérete: ${hu(t.open, 1)} HYPE · átlagár: ${hu(t.avg, 3)}\nTP1: ${tpTxt(t)}\nkövetkező DCA: ${nextDca(t)}`, "tn-dca:" + k + ":" + f); }
+    // (2026-12-11, Zsófi: „a tp is megvolt elvileg, … most jött meg”) rész-zárás (rész-TP, tehercsökkentés…) – a kör még fut: külön üzenet
+    if (!closed && S.tn[k]) { const X = t.exits || [], nx = X.length; if (S.tn[k].x == null) S.tn[k].x = nx;
+      else if (nx > S.tn[k].x) { const news = X.slice(S.tn[k].x); S.tn[k].x = nx; ch = true;
+        for (const e of news) { const pn = (e.pnl || 0) - (e.fee || 0);
+          evt({ kind: "részzárás", sub: t.sub, w, dir: t.dir, px: e.p, hype: e.qty, pnl: pn, why: e.why ? String(e.why).slice(0, 100) : "" });
+          notify(`🔵 RÉSZZÁRÁS – ${w}: ${pn >= 0 ? "+" : ""}${hu(pn)} $`, `számla: ${t.sub}
+ár: ${hu(e.p, 3)}${e.why ? " (" + String(e.why).slice(0, 80) + ")" : ""}
+lezárva: ${hu(e.qty, 1)} HYPE · átlagár: ${hu(t.avg, 3)}
+profit: ${pn >= 0 ? "+" : ""}${hu(pn)} $ (díjjal)
+a maradék fut: ${hu(t.open, 1)} HYPE · TP: ${tpTxt(t)}${t.be2 != null || t.stop != null ? `
+stop: ${hu(t.be2 ?? t.stop, 3)}` : ""}`); } } }
     if (closed && !S.tn[k].z) { S.tn[k].z = true; ch = true; const ex = t.exits && t.exits[t.exits.length - 1], q = (t.exits || []).reduce((a, e) => a + (e.qty || 0), 0);
       evt({ kind: "zárás", sub: t.sub, w, dir: t.dir, px: ex && ex.p, hype: q, pnl: net, why: ex && ex.why ? String(ex.why).slice(0, 100) : "" });
       notify(`${net >= 0 ? "✅" : "❌"} ZÁRÁS – ${w}: ${net >= 0 ? "+" : ""}${hu(net)} $`, `számla: ${t.sub}\nzáró ár: ${hu(ex && ex.p, 3)}${ex && ex.why ? " (" + String(ex.why).slice(0, 80) + ")" : ""}\nméret: ${hu(q, 1)} HYPE · átlagár volt: ${hu(t.avg, 3)}\nprofit: ${net >= 0 ? "+" : ""}${hu(net)} $ (díjjal)\nvárható új belépő: ${NEXTIN.length ? NEXTIN.join("; ") : "most nincs kint – a következő a napi terv / jel szerint"}`, "tn-close:" + k); } }

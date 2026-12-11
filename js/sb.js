@@ -761,8 +761,8 @@ export function* simulateSBGen(bars, cfg) {
       if (d < 0 && !res) out.push({ p: o.top, why: `OB-törzs teteje ${nm}${fl <= T ? " (" + o.flip.kind + ")" : ""}` }); }
     return out; }
   // V.gapTp segédje: a T-ben nyitott rések széle a TP útjában (short: bikás rés teteje, long: medvés rés alja)
-  var GPE;
-  function gapEdges(T, d) { if (!GPE) { GPE = []; const tfs = String(V.gapTp === 1 ? "15m,1h" : V.gapTp).split(","), MS = { "15m": 900000, "1h": 3600000, "4h": 14400000 };
+  var GPEC;
+  function gapEdges(T, d, spec) { const SP = String(spec ?? (V.gapTp === 1 ? "15m,1h" : V.gapTp)); GPEC = GPEC || {}; let GPE = GPEC[SP]; if (!GPE) { GPE = GPEC[SP] = []; const tfs = SP.split(","), MS = { "15m": 900000, "1h": 3600000, "4h": 14400000 };
       for (const nm of tfs) { const ms = MS[nm]; if (!ms) continue; const B = agg(ms), AA = atrG(B), ev = [], end = new Map();
         // a computeGaps csak a még nyitottakat adja vissza – a már lezártak a „close” eseményekből jönnek
         const open = computeGaps(B, ms / 1000, AA, { ...GAP_DEFAULTS, max: 1e9 }, ev), all = new Set(open);
@@ -1404,7 +1404,10 @@ export function* simulateSBGen(bars, cfg) {
           //  a TP-n túl): "ext" = a legextrémebb, "near" = a legközelebbi, "cl" = ahol a legtöbb cél egybeesik; csak a 4h+ idősíkok céljai
           let szT = null; if (V.szExt && szNow) { const xs = szNow.hyps.filter(h => h.dir === d && h.tf !== "1h").flatMap(h => [h.target, h.target2]).filter(x => x != null && d * (x - tpP) > 0);
             if (xs.length) { if (V.szExt === "near") szT = d > 0 ? Math.min(...xs) : Math.max(...xs); else if (V.szExt === "cl") { let best = null; for (const x of xs) { const c = xs.filter(y => Math.abs(y - x) <= 0.01 * x); if (!best || c.length > best.n) best = { p: c.reduce((m, y) => m + y, 0) / c.length, n: c.length }; } szT = best.p; } else szT = d > 0 ? Math.max(...xs) : Math.min(...xs); } }
-          if (t.state === "aktív") { const ext = szT ?? t.tpB2 ?? tpP + (tpP - t.avg) * (V.rkSplitX ?? 1); setTp(t, ext, "rész-TP után: a maradék a 2. célig, pozitív stoppal", b); t.noTp1 = true; t.be2 = trueBe(t, b.t, b.c) ?? posStop(t.avg, d); t.be2T = b.t; t.be2F = t.lastFill; }
+          // kísérlet V.gapTp2 (Zsófi, 2026-12-11 – „látszik, hogy mi volt a cél (ismét rés)”): a maradék célja a TP1-en túli legközelebbi nyitott,
+          //  ellentétes rés széle (long: medvés rés alja, short: bikás rés teteje, 2 tickkel előtte), ha van ilyen a V.gapTp2 idősíkjain
+          let gT = null; if (V.gapTp2) { const g = gapEdges(b.t, d, V.gapTp2 === 1 ? "15m,1h" : V.gapTp2).filter(e => d * (e.p - tpP) >= FL(0.3, tpP)).sort((x, y) => d * (x.p - y.p))[0]; if (g) gT = g.p - d * 2 * tick; }
+          if (t.state === "aktív") { const ext = gT ?? szT ?? t.tpB2 ?? tpP + (tpP - t.avg) * (V.rkSplitX ?? 1); setTp(t, ext, "rész-TP után: a maradék a 2. célig, pozitív stoppal", b); t.noTp1 = true; t.be2 = trueBe(t, b.t, b.c) ?? posStop(t.avg, d); t.be2T = b.t; t.be2F = t.lastFill; }
           continue; }
         closePart(t, t.open, t.tp2.p, b, t.tp1Hit ? "TP2" : "TP", MAKER);
         t.tpHit = t.tp1 ? [0, 1] : [0];
