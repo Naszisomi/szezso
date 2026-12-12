@@ -1394,6 +1394,11 @@ export function* simulateSBGen(bars, cfg) {
           const fee = r.q * r.p * MAKER; realSub[t.sub] = (realSub[t.sub] || 0) - fee; const na = (t.avg * t.open + r.q * r.p) / (t.open + r.q); t.qty += r.q; t.open += r.q; t.avg = na; t.cost = na * t.qty; t.fees += fee; t.lastFill = b.t;   // a NYITOTT rész átlaga (a részzárások után). JAVÍTVA 2026-12-05: a t.lastFill = b.t eddig a megjegyzésben volt → egy gyertyán több újra-DCA is töltött (dupla töltések)
           t.fills.push({ t: b.t, p: r.p, qty: r.q, why: "újra-DCA", fee }); real -= fee; events.push({ t: b.t, acc: "SB", sub: t.sub, pnl: -fee, trade: t.id, why: "újra-DCA díj" }); t.trimDone = Math.max(0, t.trimDone - 1); t.reN = (t.reN || 0) + 1;
           wlog(t, `${side(d)} újra-DCA mélyen ${f3(r.p)} (${f3(r.q)} db)`); t.reLegs.splice(j, 1); filled = true; break; } }   // egy gyertyán legfeljebb egy újra-DCA
+      // kísérlet (Zsófi, 2026-12-12 – reális költséggel a V-visszapattanás long 52 napig beragadt és likvidált): a V.cutW ablakú (alap
+      //  „V-visszapattanás”) kör kijárata – V.cutDays: ennyi nap után piaci zárás; V.cutPct: zárás, ha az ár az átlagártól ennyi aránnyal ellenünk megy
+      if ((V.cutDays || V.cutPct) && t.state === "aktív" && t.open > 0 && new RegExp(V.cutW || "V-visszapattanás").test(t.window || "")) {
+        if (V.cutDays && b.t - t.from > V.cutDays * 86400000) { closePart(t, t.open, b.c - d * 2 * tk, b, `kijárat: ${V.cutDays} nap után zárás`, TAKER_); continue; }
+        if (V.cutPct && d * (b.c - t.avg) <= -V.cutPct * t.avg) { closePart(t, t.open, b.c - d * 2 * tk, b, `kijárat: ${Math.round(V.cutPct * 100)} % ellenünk – zárás`, TAKER_); continue; } }
       const MAXAGE = V.maxAge ?? cfg.maxAge, AGEX = V.ageExit ?? cfg.ageExit;
       if (MAXAGE && !t.ageDone && t.state === "aktív" && t.filled >= 1 && b.t - t.from > MAXAGE * 86400000) { t.ageDone = true;
         if (AGEX === "cut") { closePart(t, t.open, b.c - d * 2 * tk, b, `időkorlát (${MAXAGE} nap) – zárás`, TAKER_); continue; }
