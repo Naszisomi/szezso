@@ -576,26 +576,28 @@ export class PlanManager {
       if (!ALLV && (t.sub || t.acc) !== acc) continue;
       const open = t.state === "aktív" || t.state === "részben" || t.state === "védett", today = t.day === T0;
       // nyitott, várakozó, és a ma lezárt kereskedések (szürkén); a lejárt megbízások nem
-      if (!(open || t.state === "vár" || (t.state === "lezárva" && (today || t.closeT >= T0)))) continue;
+      // (2026-12-12, Zsófi: „a már lezárt kereskedésnek nem kell bent lennie”) – csak a futó és a várakozó kör
+      if (!(open || t.state === "vár")) continue;
       const sb = t.acc === "SB", sd = (t.evt ? "Esemény " : t.window === "Mintakereskedés" ? "Minta " : t.rk ? "RSI " : t.safe ? "Biztos " : sb ? (t.sub && t.sub !== "SB" ? "Rács-SB " : "SB ") : "") + (t.dir > 0 ? "L" : "S"), old = !today && !sb, pre = old ? `${fmtDay.format(t.day)} ` : "";
       const t1 = Math.min(Math.max(t.from, lastT - 40 * bs), lastT - 12 * bs);
       const day = s.days.find(x => x.T === t.day), primary = day && day.primary === t.dir;
-      const w = !old && primary && !sb ? 3 : 2, base = sb ? "#9C27B0" : old ? COL.old : t.dir > 0 ? COL.long : COL.short;
+      // (2026-12-12) a futó kör minden felirata irányszínű (long zöld, short piros) – az előző napi is
+      const w = !old && primary && !sb ? 3 : 2, base = open ? (t.dir > 0 ? COL.long : COL.short) : sb ? "#9C27B0" : old ? COL.old : t.dir > 0 ? COL.long : COL.short;
       const rows = [];
-      t.legs.forEach((l, i) => { if (!l.off) rows.push({ y: l.p, text: `${pre}${sd}${i ? "DCA" + i : "E"} ${f(l.p)}`, done: i < t.filled, width: i ? Math.max(1, w - 1) : w, style: i ? "dotted" : "solid" }); });   // (2026-12-10) a kikapcsolt láb (off, pl. eseménykör 4. lába) nem rajzolódik
+      t.legs.forEach((l, i) => { const nul = i > 0 && !((l.units || 0) > 0); if (!l.off) rows.push({ y: l.p, text: `${pre}${sd}${i ? "DCA" + i : "E"} ${f(l.p)}${nul ? (i < t.filled ? " (0 db – nem töltött)" : " (0 db)") : ""}`, done: i < t.filled && !nul, width: i ? Math.max(1, w - 1) : w, style: i ? "dotted" : "solid" }); });   // (2026-12-10) a kikapcsolt láb (off, pl. eseménykör 4. lába) nem rajzolódik
       if (t.tps) t.tps.forEach((x, i) => { if (t.shares[i]) rows.push({ y: x.p, text: sb ? `${sd}${t.tps.length > 1 ? "TP" + (i + 1) : "TP"} ${f(x.p)}${t.tps.length > 1 ? " · " + Math.round(t.shares[i] * 100) + "%" : ""}` : `${pre}${sd}${i < 3 ? "TP" + (i + 1) : "SWING"} ${f(x.p)} · ${Math.round(t.shares[i] * 100)}%`, done: t.tpHit.includes(i), width: Math.max(1, w - 1), style: "dashed" }); });
       if (t.stop != null) rows.push({ y: t.stop, text: `${pre}${sd}SL+ ${f(t.stop)}`, done: t.exits.some(e => /^pozitív stop/.test(e.why)), width: 1, style: "dashed", color: "#616161" });
       if (open && t.open > 0) items.push({ type: "dot", t: Math.max(t.fills[0].t, t1), p: t.avg, r: 7, color: "#B8860B", fill: "#FFD700" });   // arany pötty: a futó pozíció átlagára (a látható szakaszon)
       if (open && t.open > 0) {                                     // pozíció-vonal, mint a TradingView papírkereskedésénél
         const u = t.dir * (last - t.avg) * t.open;
-        rows.push({ y: t.avg, text: `${sd} ${s.hype ? +t.open.toFixed(1) + " HYPE · " : ""}átl. ${f(t.avg)} · ${u >= 0 ? "+" : ""}${u.toFixed(2)}${s.hype ? " $" : ""}`, done: false, width: 1, style: "solid", color: COL.pos });
+        rows.push({ y: t.avg, text: `${sd} ${s.hype ? +t.open.toFixed(1) + " HYPE · " : ""}átl. ${f(t.avg)} · ${u >= 0 ? "+" : ""}${u.toFixed(2)}${s.hype ? " $" : ""}`, done: false, width: 2, style: "solid", color: base });
       }
       if (rsiFlag && !old && open && rsiFlag.dir === t.dir && (last - t.avg) * t.dir > 0 && t.tps) {
         const k = [0, 1, 2, 3].find(i => t.shares[i] && !t.tpHit.includes(i));
         if (k != null) rows.push({ y: t.tps[k].p, text: `RSI ${Math.round(rsiFlag.v)} ✋ (${rsiFlag.tf})`, done: false, width: 0, style: "solid", color: "#6A1B9A", noLine: true });
       }
       // korábbi napról futó kereskedésnél a múlt (teljesült lábak, elért TP-k) nem kell, csak ami még él
-      if (old) for (let k = rows.length - 1; k >= 0; k--) if (rows[k].done) rows.splice(k, 1);
+      if (old && !open) for (let k = rows.length - 1; k >= 0; k--) if (rows[k].done) rows.splice(k, 1);   // (2026-12-12) a futó kör belépője (✓) akkor is látszik, ha előző napi
       // lezárt kereskedésnél a nem teljesült lábak / el nem ért TP-k már nem élnek – ne maradjanak a charton
       if (t.state === "lezárva") for (let k = rows.length - 1; k >= 0; k--) if (!rows[k].done) rows.splice(k, 1);
       rows.sort((x, y) => x.y - y.y);
@@ -603,7 +605,7 @@ export class PlanManager {
       for (const row of rows) {
         // egymáshoz nagyon közeli szinteknél a címke vízszintesen elcsúszik
         shift = lastY != null && Math.abs(row.y - lastY) < row.y * 0.004 ? shift + 1 : 0; lastY = row.y;
-        const color = row.done ? COL.done : row.color || base, text = row.text + (row.done ? " ✓" : "");
+        const color = row.done && !open ? COL.done : row.color || base, text = row.text + (row.done ? " ✓" : "");   // (2026-12-12) a futó kör teljesült szintje is irányszínű (✓-lel)
         if (!row.noLine) items.push({ type: "line", t1, p1: row.y, t2, p2: row.y, color, width: row.width, style: row.style });
         const lt = t.dir > 0 ? t1 + shift * 9 * bs : t2 - shift * 9 * bs;
         items.push({ type: "label", t: lt, p: row.y, text, color, size: 12, align: t.dir > 0 ? "left" : "right", vAlign: "above", bold: row.width > 2, bg: "rgba(255,255,255,0.85)", prio: 3 });   // prio: a kereskedés szintjei elsőbbséget kapnak a feliratok közül
