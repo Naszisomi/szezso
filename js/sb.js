@@ -1711,6 +1711,7 @@ export function* simulateSBGen(bars, cfg) {
       if (m > 0 ? b.h >= lvl : b.l <= lvl) { o.done = true; const dir = -m;
         let sub = null; for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < SLN) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } }
         if (!sub || halted || V.noSB || sbDead) continue;
+        if (V.noSFB && m > 0) continue;   // kísérlet (Zsófi, 2026-12-12: „Ez a sell the first bounce jövedelmező?”): a Sell the first bounce kikapcsolva
         const e = lvl, legs = [{ p: e, why: `${m > 0 ? "sell the first bounce" : "buy the first dip"} (${BNC})`, units: U0 }];
         for (let q = 1; q < 4; q++) { const prev = legs[q - 1].p, st = stepD(prev, 4); legs.push({ p: prev - dir * st, why: `DCA${q}`, units: LU[q] }); }
         if (V.dynL) dynLegs(dir, legs);   // Zsófi mély, fix helyű létrája (2026-12-07)
