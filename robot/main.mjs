@@ -477,7 +477,8 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
         //  a be- és kifizetés nélkül – díjjal, fundinggal, a részzárásokkal és a nyitott kör belépési díjával együtt (mint a Papír fül egyenlege)
         try { const H = (S.eqHist && S.eqHist[sub]) || [], d0 = dayStartBudapest(), h0 = H.find(x => x.t === d0);
           if (h0) { const fl = (S.flows || []).filter(f => f.t >= d0).reduce((x, f) => x + (f.to === sub ? f.amt : 0) - (f.from === sub ? f.amt : 0), 0);
-            pnl.dayReal = +(eq - pnl.upl - (h0.eq - (h0.upl || 0)) - fl).toFixed(2); pnl.dayFrom = d0; } } catch { /* nincs éjféli pont: marad a régi */ }
+            pnl.dayReal = +(eq - pnl.upl - (h0.eq - (h0.upl || 0)) - fl).toFixed(2); pnl.dayFrom = d0;
+            pnl.dayEq = +(eq - h0.eq - fl).toFixed(2); pnl.dayUpl = +(pnl.upl - (h0.upl || 0)).toFixed(2); } } catch { /* nincs éjféli pont: marad a régi */ }
         pnl.histErr = histErr[sub] || null;
         // 2026-12-07 (Zsófi: „kiírnád ezt a papíron követhetőre?”): a TELJES eredmény a robot első mérési szakaszának kezdete óta – szabályváltáskor
         //  új szakasz indul, de ez a szám nem ugrik: tőke most − az első szakasz kezdőtőkéje − a közben be/kivett pénz; realizált = ez − a mostani lebegő
@@ -533,6 +534,10 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
       for (const b of T) { const k = b.type === 2 ? "kereskedés" : b.type === 8 ? "funding" : b.type === 1 || b.type === 6 ? "átvezetés" : b.tn; const z = sum[k] = sum[k] || { pnl: 0, fee: 0, chg: 0, n: 0 }; z.pnl += b.pnl; z.fee += b.fee; z.chg += b.chg; z.n++; }
       status.bills = B.slice(-150); status.billDay = { t: d0, sum };
       // (2026-12-11) a „Ma realizált” a számlakivonatból: az egyenleg-pillanatkép (eqHist) a demón néha ±10,31 $-ral ugrik (a kivonatban nincs ilyen tétel)
+      // (2026-12-12, Zsófi: „a realizált mínusz azt jelenti, hogy annyi realizált veszteség lett ma?”) a stratégia szerinti mai realizált
+      //  (a napi összevetés gyűjtőjéből) – összevont pozíciónál az OKX a zárást a KÖZÖS átlagárhoz méri, ezért a kettő eltérhet
+      { const k = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Budapest" }).format(new Date()), A = (S.sAcc || {})[k];
+        status.stratDay = A ? { sum: +A.sum.toFixed(2), full: A.first <= d0 + 600000 } : null; }
       if (B.length && (S.billFrom ?? B[0].t) <= d0) { const tot = Object.values(sum).reduce((x, z) => x + z.chg, 0);
         for (const a of Object.values(status.accounts || {})) if (a && a.pnl) { a.pnl.dayReal = +tot.toFixed(2); a.pnl.dayFrom = d0; a.pnl.daySrc = "kivonat"; } } }
     status.flows = S.flows.slice(-12).map((f, k, A) => ({ ...f, idx: S.flows.length - A.length + k }));

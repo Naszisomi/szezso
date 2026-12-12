@@ -562,6 +562,8 @@ function robotPnl() {
     b += row("Realizált (nettó)", `${usd(p.realized)} <span class="muted">· plusz ${n(p.realizedPlus)} $ · mínusz ${n(p.realizedMinus)} $</span>`);
     b += row("&nbsp;&nbsp;ebből", `<span class="muted">díj ${n(p.fee)} $ · finanszírozás ${n(p.funding)} $</span>`);
     b += p.dayReal != null ? row("Ma realizált", `${usd(p.dayReal)} <span class="muted">(${p.daySrc === "kivonat" ? "az OKX számlakivonat mai tételei" : "az egyenleg változása 0:00 óta"} – díjjal, fundinggal, részzárásokkal; ma lezárt pozíció: ${p.today.n})</span>`)
+      + (p.dayEq != null ? row("&nbsp;&nbsp;ma összesen", `${usd(p.dayEq)} <span class="muted">= realizált ${n(p.dayReal)} $ + a lebegő változása ${n(p.dayUpl)} $ – ez a tőke valódi mai változása</span>`) : "")
+      + (d.stratDay ? row("&nbsp;&nbsp;stratégia szerint", `${usd(d.stratDay.sum)} <span class="muted">realizált ma${d.stratDay.full ? "" : " (a robot nem futott egész nap)"}. Ha a robot egyszerre több kört tart, az OKX egy összevont pozícióként, KÖZÖS átlagárral könyvel: egy kör nyereséges zárása is lehet nála „mínusz realizált”, cserébe a megmaradt pozíció átlaga javul (a lebegő jobb). A kettő együtt számít.</span>`) : "")
       : row("Ma zárt", p.today.n ? `${usd(p.today.realized)} <span class="muted">(${p.today.n} pozíció)</span>` : '<span class="muted">még semmi</span>');
     b += row("Lezárt pozíciók", p.closedN ? `${p.closedN} db · ${p.wins} nyerő, ${p.losses} vesztes` : '<span class="muted">még nincs</span>');
     b += row("Tőke", `${n(p.eq0)} $ → <b>${n(p.eq)} $</b>${p.change != null ? ` (${usd(p.change)})` : ""}${p.flowsNet ? ` <span class="muted">· be/ki: ${n(p.flowsNet)} $ külön</span>` : ""}`);
