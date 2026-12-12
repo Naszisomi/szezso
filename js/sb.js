@@ -845,6 +845,10 @@ export function* simulateSBGen(bars, cfg) {
       const oth = trades.filter(x => x !== t && !x.ext && !x.hg && x.sub === a && x.dir === t.dir && (x.state === "aktív" || x.state === "vár")).reduce((y, x) => y + Math.max(0, crashLoss(x, l.p)), 0);
       if (oth + crashLoss(t, l.p) > allow) { const u0 = l.units; let lo = 0, hi = u0; for (let it = 0; it < 30; it++) { const m = (lo + hi) / 2; l.units = m; if (oth + crashLoss(t, l.p) > allow) hi = m; else lo = m; }
         l.units = lo; l.why += ` (krach-keret: ${f3(u0 * t.unit)} → ${f3(lo * t.unit)} db)`; wlog(t, `${side(t.dir)} DCA${k} a krach-kerethez csökkentve: ${f3(lo * t.unit)} db`); } }
+    // kísérlet V.skip0 (Zsófi, 2026-12-12 – „a nem töltött dca 1 miért számít? Ilyenkor a dca2 lesz a dca1”): a 0 méretű láb (a krach-keret miatt
+    //  kinullázva) nem „tölt” (nem lép a számláló, nem mozdul a TP) – kikerül a létrából, a következő valódi láb lép a helyére
+    if (V.skip0 && k >= 1 && !(l.units * t.unit >= 0.05)) { wlog(t, `${side(t.dir)} DCA${k} kihagyva – 0 db (krach-keret); a következő láb lép a helyére`);
+      t.legs.splice(k, 1); t.legs.push({ p: t.dir > 0 ? -1 : 1e12, units: 0, off: true, why: "– (0 db, kihagyva)" }); return; }
     const q = l.units * t.unit, fee = q * l.p * rate;
     if (t.sub) realSub[t.sub] = (realSub[t.sub] || 0) - fee;
     // JAVÍTVA 2026-12-06 (a független ellenőrző találta): az átlagár a NYITOTT rész átlaga – eddig egy részleges zárás (rész-TP,
