@@ -52,7 +52,7 @@ const recent = [];
 //  (a stratégia szerint) és a tőzsdei töltések egy sorba összevonva (ár, menny., díj, eredmény, a stratégia árától való eltérés). Csak kijelzés.
 // friss (≤ 60 perces) medvés delta-divergencia a belépő üzenetébe – csak szöveg
 function ofNote(dir) { try { const L = (OFL && OFL.summary().bdd) || [], TF = { "5m": 300000, "15m": 900000, "1h": 3600000 }, now = Date.now();
-    const x = L.map(e => ({ ...e, end: e.t + (TF[e.tf] || 300000) })).filter(e => now - e.end <= 3600000).sort((a, b) => (TF[b.tf] || 0) - (TF[a.tf] || 0) || b.end - a.end)[0];
+    const x = L.filter(e => e.tf !== "5m").map(e => ({ ...e, end: e.t + (TF[e.tf] || 300000) })).filter(e => now - e.end <= 3600000).sort((a, b) => (TF[b.tf] || 0) - (TF[a.tf] || 0) || b.end - a.end)[0];
     if (!x) return ""; const m = Math.max(0, Math.round((now - x.end) / 60000));
     return dir < 0 ? `order flow: medvés delta-div ${x.tf} (${m} perce) – megerősíti a shortot (csak jelzés)` : `⚠ order flow: medvés delta-div ${x.tf} (${m} perce) – ellentmond a longnak (csak jelzés)`; } catch { return ""; } }
 function evt(e) { S.events = S.events || []; S.events.push({ t: Date.now(), ...e }); if (S.events.length > 250) S.events.splice(0, S.events.length - 250); }
@@ -173,7 +173,8 @@ log("indulás", `szezso robot, mód: ${cfg.mode}, OKX: ${REST}, szabályok v${RU
 
 const eng = await makeEngine({ instId: cfg.instId, start: cfg.start, bal: ONE && S.oneBal ? S.oneBal : cfg.accounts });
 // order flow napló (2026-12-10, Zsófi: „Naplózd”): a jelek 0–24-ben a robot gépén, nyers 5 perces adattal – csak napló, nem kereskedik belőle
-let OFL = null; try { const { startOfLog } = await import("./oflog.mjs"); OFL = await startOfLog({ dataDir: DATA_DIR, root: path.join(path.dirname(fileURLToPath(import.meta.url)), ".."), log, onBdd: e => { const TF = { "5m": 300000, "15m": 900000, "1h": 3600000 }[e.tf] || 300000;
+let OFL = null; try { const { startOfLog } = await import("./oflog.mjs"); OFL = await startOfLog({ dataDir: DATA_DIR, root: path.join(path.dirname(fileURLToPath(import.meta.url)), ".."), log, onBdd: e => { if (e.tf === "5m") return;   // Zsófi (2026-12-12): „az 5m medvés divergencia felesleges, 15m kellene. Így csak szemetel.”
+    const TF = { "5m": 300000, "15m": 900000, "1h": 3600000 }[e.tf] || 300000;
     evt({ kind: "of", t: e.t + TF, sub: "", w: `medvés delta-divergencia (${e.tf})`, px: e.px, why: `order flow jelecske – csak jelzés, a kereskedést nem változtatja (delta ${e.delta}, volumen ${e.v})` });
     if (e.tf === "1h") notify("🟣 jelecske – medvés delta-divergencia (1h)", `ár: ${hu(e.px, 3)}\naz órás gyertya felfelé zárt, de az eladók voltak többen (delta ${e.delta} / volumen ${e.v})\ncsak jelzés – a robot kereskedését nem változtatja`); },
   insts: [...new Set([cfg.instId, "HYPE-USDT-SWAP"])].map(instId => ({ instId, step: 0.01 })) }); } catch (e) { log("figyelmeztetés", "order flow napló: " + e.message); }

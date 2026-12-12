@@ -46,7 +46,7 @@ function fullView(s) {
   if (rtab === "esem") {
     // (2026-12-11, Zsófi: „parancssorokat írnak ki … nem látom át”) emberi nyelvű lista: a stratégia körei (belépés, DCA, zárás) és a tőzsdei
     //  töltések egy-egy sorba összevonva – a legfrissebb felül
-    const E = (s.events || []).filter(e => !s.oneAccount || an === s.oneAccount || e.sub === an).slice().sort((a, b) => b.t - a.t);
+    const E = (s.events || []).filter(e => !(e.kind === "of" && /\(5m\)/.test(e.w || ""))).filter(e => !s.oneAccount || an === s.oneAccount || e.sub === an).slice().sort((a, b) => b.t - a.t);
     const sd = (d, ps) => side(ps ? ps : d), hu = v => v == null || !isFinite(v) ? "–" : fmt(v), p3 = v => v == null || !isFinite(v) ? "–" : Number(v).toFixed(3).replace(".", ",");
     const rows = E.map(e => {
       if (e.kind === "belépés") return [tm(e.t), esc(e.sub || ""), `🟢 <b>Belépés</b> – ${esc(e.w)} ${sd(e.dir)}`, p3(e.px), hu(e.hype), "", `<span class="muted">${esc(e.why || "")}</span>`];
