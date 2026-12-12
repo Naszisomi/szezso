@@ -797,6 +797,8 @@ export function* simulateSBGen(bars, cfg) {
   //  az alj a szakasz középső 15–85 %-ában, hossz 8–200 gyertya. Fül: Hr utáni legmélyebb pont (nem mehet L + 0,2 × mélység alá);
   //  kitörés: záró ár Hr fölött (legfeljebb 120 gyertyán belül) → cél = fül alja + mélység (V.cupTpK "r": klasszikus, perem + mélység; "j": fül alja + a jobb perem mélysége);
   //  3 napig él, vagy amíg el nem érte az ár. V.cupTp: 1 = jelölt (ha közelebb van a választott TP-nél), 2 = kitolás (ha távolabb).
+  var D1A; const d1Atr = T => { if (!D1A) { const B = agg(86400000), A = atrG(B); D1A = B.map((x, k) => [x.t + 86400000, A[k]]); }
+    let lo = 0, hi = D1A.length - 1, r = 0; while (lo <= hi) { const m = (lo + hi) >> 1; if (D1A[m][0] <= T) { r = D1A[m][1]; lo = m + 1; } else hi = m - 1; } return r; };
   var CUPC;
   function cupTgts(T, d) { if (!CUPC) { CUPC = []; const MS = { "15m": 900000, "1h": 3600000, "4h": 14400000 };
       for (const nm of String(V.cupTpTf ?? "15m,1h").split(",")) { const ms = MS[nm]; if (!ms) continue; const B0 = agg(ms); if (B0.length > 0 && B0[B0.length - 1].t + ms > bars[bars.length - 1].t + 300000) B0.pop();
@@ -1471,7 +1473,11 @@ export function* simulateSBGen(bars, cfg) {
           // V.gapTp2h (Zsófi, 2026-12-11 – „köztes megoldás”): a maradék előbb a résig (ott a fele zár), a többi a távoli célig fut pozitív stoppal
           let g2h = null; if (V.gapClTp2) { const g = strongLvls(b.t, d).filter(e => d * (e.p - tpP) >= FL(0.3, tpP)).sort((x, y) => d * (x.p - y.p))[0]; if (g) g2h = g.p - d * 2 * tick; }
           if (V.gapTp2h && (!V.gapTp2hW || new RegExp(V.gapTp2hW).test(t.window || ""))) { const g = gapEdges(b.t, d, V.gapTp2h === 1 ? "15m,1h" : V.gapTp2h).filter(e => d * (e.p - tpP) >= FL(0.3, tpP)).sort((x, y) => d * (x.p - y.p))[0]; if (g) g2h = g.p - d * 2 * tick; }
-          if (t.state === "aktív") { const ext0 = gT ?? szT ?? t.tpB2 ?? tpP + (tpP - t.avg) * (V.rkSplitX ?? 1); if (g2h != null && d * (ext0 - g2h) > 0) t.g2 = { ext: ext0 }; const ext = t.g2 ? g2h : ext0; setTp(t, ext, "rész-TP után: a maradék a 2. célig, pozitív stoppal", b); t.noTp1 = true;
+          if (t.state === "aktív") { let ext0 = gT ?? szT ?? t.tpB2 ?? tpP + (tpP - t.avg) * (V.rkSplitX ?? 1);
+            // kísérlet V.ext2Cap (Zsófi, 2026-12-12 – „ezt az irreális célt javítani kell”: a maradék célja 4,122 / 89,601 volt): a maradék célja
+            //  legfeljebb V.ext2Cap napi ATR-re lehet a TP1-től (az utolsó lezárt napig számolt 14 napos ATR)
+            if (V.ext2Cap) { const a = d1Atr(b.t); if (a > 0 && d * (ext0 - tpP) > V.ext2Cap * a) ext0 = tpP + d * V.ext2Cap * a; }
+            if (g2h != null && d * (ext0 - g2h) > 0) t.g2 = { ext: ext0 }; const ext = t.g2 ? g2h : ext0; setTp(t, ext, "rész-TP után: a maradék a 2. célig, pozitív stoppal", b); t.noTp1 = true;
             // kísérlet V.ptpRe (Zsófi, 2026-12-11 – „a résztépéset kiegészítheti az első dca egészre, ahhoz mérten mehet a következő grid”): pozitív stop
             //  helyett visszatöltés – "a": az eladott rész limitje az átlagáron (a következő lábként), "b": az eredeti DCA1 nő meg az eladott résszel;
             //  a töltés után a kör újra a TP1-et célozza (és újra rész-TP-zhet). V.ptpReS: a töltés után a még nem töltött lábak az átlagár
