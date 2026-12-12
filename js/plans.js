@@ -562,7 +562,9 @@ export class PlanManager {
 
   // a chart rajzai egy számlához (null = Fő)
   items(key, lastT, barSec, account) {
-    const s = this.sim(key);
+    // JAVÍTVA 2026-12-12 (Zsófi: „sehol nincs a sárga pöttyös jelölés, entry, dca, tp”): a chart ugyanazt a számítást rajzolja, mint a papír
+    //  „Élő” nézete és a robot (a 200 napos előzménnyel bemelegített „elo”) – eddig a rövid előzményű régi számításból rajzolt, abban a futó kör hiányzott
+    const E = RULES.v >= 4.66 && this.osszSims && this.osszSims.elo, s = (E && E.sim) || this.sim(key);
     if (!s) return [];
     const acc = account || "Fő", T0 = asiaClose(Date.now()), items = [], bs = barSec * 1000;
     const t2 = lastT + 6 * bs, f = p => +p.toPrecision(6);
