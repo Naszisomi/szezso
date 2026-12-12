@@ -1476,6 +1476,10 @@ export function* simulateSBGen(bars, cfg) {
           if (t.state === "aktív") { let ext0 = gT ?? szT ?? t.tpB2 ?? tpP + (tpP - t.avg) * (V.rkSplitX ?? 1);
             // kísérlet V.ext2Cap (Zsófi, 2026-12-12 – „ezt az irreális célt javítani kell”: a maradék célja 4,122 / 89,601 volt): a maradék célja
             //  legfeljebb V.ext2Cap napi ATR-re lehet a TP1-től (az utolsó lezárt napig számolt 14 napos ATR)
+            // kísérlet V.tp2 (Zsófi, 2026-12-12 – „valami épeszűbb tp2 kellene … a dca eleve változtatja az átlagárat, ott is épeszű tp2”), a részzáráskori
+            //  (DCA utáni) átlagárból és TP1-ből: "nx" = a következő valódi szint a TP1-en túl (ugyanaz a jelöltlista, mint a TP1-nél, ≥ 0,3 $-ra a TP1-től),
+            //  "sym" = TP1 + (TP1 − átlagár), szám = TP1 + ennyi napi ATR
+            if (V.tp2 === "nx") ext0 = rkTp(d, tpP, curLines || [], b.t).p; else if (V.tp2 === "sym") ext0 = tpP + (tpP - t.avg); else if (V.tp2 > 0) { const a = d1Atr(b.t); if (a > 0) ext0 = tpP + d * V.tp2 * a; }
             if (V.ext2Cap) { const a = d1Atr(b.t); if (a > 0 && d * (ext0 - tpP) > V.ext2Cap * a) ext0 = tpP + d * V.ext2Cap * a; }
             if (g2h != null && d * (ext0 - g2h) > 0) t.g2 = { ext: ext0 }; const ext = t.g2 ? g2h : ext0; setTp(t, ext, "rész-TP után: a maradék a 2. célig, pozitív stoppal", b); t.noTp1 = true;
             // kísérlet V.ptpRe (Zsófi, 2026-12-11 – „a résztépéset kiegészítheti az első dca egészre, ahhoz mérten mehet a következő grid”): pozitív stop
