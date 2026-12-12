@@ -220,6 +220,12 @@ async function pushLogGh() {
     for (const fn of fs.readdirSync(DATA_DIR).filter(f => /^of-.*\.jsonl$/.test(f))) { const fp = path.join(DATA_DIR, fn), sz = fs.statSync(fp).size, n2 = Math.min(sz, 9e5);
       const b2 = Buffer.alloc(n2), fd2 = fs.openSync(fp, "r"); fs.readSync(fd2, b2, 0, n2, sz - n2); fs.closeSync(fd2);
       let txt = b2.toString("utf8"); if (sz > n2) txt = txt.replace(/^[^\n]*\n/, ""); if (txt.trim()) await gh.putText(`naplo/${fn}`, txt, `order flow ${fn}`); }
+    // (2026-12-12, Zsófi: „Írd meg a letöltő szkriptet”) a robot/ofbackfill.mjs visszatöltött napi fájljai (robot/data/ofbf/), egyszer
+    //  feltöltve (újra csak ha a fájl megváltozott); óránként legfeljebb 30 fájl, hogy a GitHub-korlát alatt maradjon
+    const BF = path.join(DATA_DIR, "ofbf"); if (fs.existsSync(BF)) { S.ofbfUp = S.ofbfUp || {}; let k = 0;
+      for (const fn of fs.readdirSync(BF).filter(f => /^[\w.-]+-\d{4}-\d{2}-\d{2}\.jsonl$/.test(f)).sort().reverse()) { const sz = fs.statSync(path.join(BF, fn)).size;
+        if (S.ofbfUp[fn] === sz || k >= 30) continue; await gh.putText(`naplo/ofbf/${fn}`, fs.readFileSync(path.join(BF, fn), "utf8"), `order flow visszatöltés ${fn}`); S.ofbfUp[fn] = sz; k++; }
+      if (k) saveState(); }
   } catch (e) { if (!ghErr) log("figyelmeztetés", "napló-feltöltés (GitHub) sikertelen (a kereskedést nem érinti): " + e.message); }
 }
 async function pushGh(force) {

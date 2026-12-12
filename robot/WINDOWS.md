@@ -81,3 +81,14 @@ A stratégia virtuálisan továbbra is két számlával (Fő, Al1) számol, de a
 5. Robot oldal → **Folytatás (PIN)**.
 
 Ha a config.json-ban nincs `oneAccount`, a robot a régi módon, számlánként fut, és számlánkénti kerettel méretez.
+
+## Order flow visszatöltés (2026-12-12)
+
+Az elmúlt ~3 hónap order flow adatát az OKX nyilvános adataiból tölti le (kulcs nem kell, a kulcsokhoz nem nyúl). Egy **külön** PowerShell-ablakban, a robot mellett:
+
+```
+cd $HOME\szezso
+node robot\ofbackfill.mjs
+```
+
+Órákig futhat; fél percenként kiírja, hol tart. Megszakítható (Ctrl+C), újraindításkor onnan folytatja. A kész napokat a futó robot óránként feltölti (naplo/ofbf/).
