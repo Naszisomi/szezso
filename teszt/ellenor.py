@@ -14,7 +14,7 @@ import sys, json, numpy as np, collections
 dump, data = sys.argv[1], sys.argv[2]; BAL = float(sys.argv[3]) if len(sys.argv) > 3 else 51000.0
 T = json.load(open(dump)); D = json.load(open(data))
 b5 = np.array(D['b5'], float); BT = {int(t): (h, l) for t, h, l in zip(b5[:, 0], b5[:, 2], b5[:, 3])}
-err = collections.Counter(); ex = collections.defaultdict(list); MAKER, TAKER = float(__import__("os").environ.get("MAKER", 0.0002)), float(__import__("os").environ.get("TAKER", 0.0005))
+err = collections.Counter(); ex = collections.defaultdict(list); MAKER, TAKER = float(__import__("os").environ.get("MAKER", 0.0002)), float(__import__("os").environ.get("TAKER", 0.0005 if __import__("os").environ.get("KOLTSEG") == "regi" else 0.0007))
 def bad(k, msg):
     err[k] += 1
     if len(ex[k]) < 3: ex[k].append(msg)
