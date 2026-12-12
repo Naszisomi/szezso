@@ -65,8 +65,13 @@ if abs(evs - trs - fundAll) > 1.0: bad('könyvelés eltér', f"{evs - trs - fund
 subs = sorted(set(t.get('sub') for t in T['trades'] if t.get('sub')))
 liqT = collections.defaultdict(set)
 for L in T.get('liqs', []): liqT[L['sub']].add(int(L['t']))
-for s in subs:
-    tr = [t for t in T['trades'] if t.get('sub') == s and not t.get('ext')]
+import os
+ONE = os.environ.get('ONEACCT') == '1'   # egy cross számla (oneAcct): a virtuális számlák együtt, közös tőkével
+GROUPS = [('együtt', set(subs))] if ONE else [(s, {s}) for s in subs]
+BAL0 = BAL
+for s, SS in GROUPS:
+    BAL = BAL0 * len(SS)
+    tr = [t for t in T['trades'] if t.get('sub') in SS and not t.get('ext')]
     evm = collections.defaultdict(list)
     for t in tr:
         for f in t['fills']: evm[int(f['t'])].append((t, 0, f))

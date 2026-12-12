@@ -87,8 +87,9 @@ Ha a config.json-ban nincs `oneAccount`, a robot a régi módon, számlánként 
 Az elmúlt ~3 hónap order flow adatát az OKX nyilvános adataiból tölti le (kulcs nem kell, a kulcsokhoz nem nyúl). Egy **külön** PowerShell-ablakban, a robot mellett:
 
 ```
-cd $HOME\szezso
+cd E:\tradingappthing\szezso
 node robot\ofbackfill.mjs
 ```
+(Soma gépén a szezso mappa: E:\tradingappthing\szezso – ugyanaz, ahonnan a robot fut.)
 
 Órákig futhat; fél percenként kiírja, hol tart. Megszakítható (Ctrl+C), újraindításkor onnan folytatja. A kész napokat a futó robot óránként feltölti (naplo/ofbf/).
