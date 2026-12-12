@@ -306,7 +306,14 @@ async function logBills(sub, o) {
   for (const b of rows.sort((x, y) => +x.ts - +y.ts)) { if (seen.has(b.billId)) continue; seen.add(b.billId); n++;
     S.bills.push({ id: b.billId, t: +b.ts, sub, type: +b.type, st: +b.subType, tn: BT[+b.type] || `egyéb (${b.type})`, sn: BST[+b.subType] || (b.subType ? `altípus ${b.subType}` : ""),
       ccy: b.ccy, inst: b.instId || "", sz: +b.sz || 0, px: +b.px || 0, pnl: +b.pnl || 0, fee: +b.fee || 0, chg: +b.balChg || 0, bal: +b.bal || 0 });
-    S.billT = Math.max(S.billT, +b.ts); }
+    S.billT = Math.max(S.billT, +b.ts);
+    // (2026-12-12, Zsófi: „Igen” – kényszerzárás): likvidáció (5) vagy ADL (9) tétel a kivonatban → VÉSZLEÁLLÍTÁS. Különben a robot a
+    //  tőzsde által lezárt pozíciót „eltérésnek” látná, és (legkésőbb az újranyitási tilalom 60 perce után) piaci áron újranyitná.
+    //  Csak a robot indulása utáni tételre (a régi demó-előzmény nem állíthatja le); folytatás: Robot fül → Folytatás (PIN).
+    if ((+b.type === 5 || +b.type === 9) && +b.ts >= status.started - 600000 && !S.halt) { S.halt = true; S.haltWhy = `${BT[+b.type]} ${b.instId || ""} ${new Date(+b.ts).toISOString()}`;
+      log("vészleállító", `${sub}: a tőzsde kényszerrel zárt (${BT[+b.type]}${BST[+b.subType] ? " – " + BST[+b.subType] : ""}, ${b.instId || ""}, ${+b.sz || 0} @ ${+b.px || 0}) – a robot megállt, nem nyit újra`);
+      baj(`🛑 szezso – KÉNYSZERZÁRÁS: ${BT[+b.type]}`, `${sub}: az OKX ${+b.type === 9 ? "automatikus csökkentéssel (ADL)" : "likvidációval"} zárt pozíciót (${b.instId || ""}, ${+b.sz || 0} @ ${+b.px || 0}). A robot vészleállított: nem nyit újra, a függő megbízásait törli.`, "kenyszer",
+        "nézd meg az OKX-en a pozíciót; ha minden rendben, a Robot fülön Folytatás (PIN)"); } }
   if (S.bills.length > 400) S.bills.splice(0, S.bills.length - 400);
   if (n) saveState();
 }
