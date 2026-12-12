@@ -819,13 +819,27 @@ export function* simulateSBGen(bars, cfg) {
                 CUPC.push({ d: s, from, to: from + 3 * 86400000, hit, p: s * tg, pr: s * cl, why: `${nm} ${s > 0 ? "csésze" : "fordított csésze"} cél (fül ${f3(s * hl)} ${s > 0 ? "+" : "−"} mélység ${f3(tg - hl)})`, whyR: `${nm} ${s > 0 ? "csésze" : "fordított csésze"} klasszikus cél (perem ${f3(s * H[best.h0])} ${s > 0 ? "+" : "−"} ${f3(best.dep)})` }); lastR = j; break; }
               if (Lo[j] < hl) hl = Lo[j]; if (hl < best.lo + 0.2 * best.dep) break; } } } } }
     return CUPC.filter(z => z.d === d && z.from <= T && z.to > T && z.hit > T).map(z => V.cupTpK === "r" ? { p: z.pr, why: z.whyR } : { p: z.p, why: z.why }); }
+  // kísérlet V.vpTp (Zsófi, 2026-12-12 – „az of helyeket jelöl, ahol nagyobb kereskedések vannak, voltaképpen azok is árcélok”): a gyertyák
+  //  volumenéből számolt volumenprofil csúcsai (HVN) TP-jelöltként – óránként újraszámolva az utolsó V.vpDays (alap 7) nap lezárt 5m
+  //  gyertyáiból; a gyertya volumene egyenletesen a csúcs–mély közötti 0,2 %-os sávokra osztva; csúcs = helyi maximum, legalább V.vpK
+  //  (alap 1,5) × az átlagos sáv-volumen. (A valódi order flow szintek csak 2026-12-04 óta vannak – ez a közelítés a teljes múltra.)
+  var VPC = {};
+  function vpLvls(T) { const H = Math.floor(T / 3600000) * 3600000; if (VPC.h === H) return VPC.L; const from = H - (V.vpDays ?? 7) * 86400000;
+    let lo = 0, hi = bars.length; while (lo < hi) { const m = (lo + hi) >> 1; if (bars[m].t < from) lo = m + 1; else hi = m; }
+    const ref = bars[Math.min(lo, bars.length - 1)].c, W = ref * 0.002, M = new Map(); let tot = 0;
+    for (let k = lo; k < bars.length && bars[k].t + 300000 <= H; k++) { const x = bars[k], v = x.v || 0; if (!(v > 0)) continue;
+      const a = Math.floor(x.l / W), z = Math.floor(x.h / W), n = z - a + 1; for (let q = a; q <= z; q++) M.set(q, (M.get(q) || 0) + v / n); tot += v; }
+    const avg = M.size ? tot / M.size : 0, L = [];
+    for (const [q, v] of M) if (v >= (V.vpK ?? 1.5) * avg && v >= (M.get(q - 1) || 0) && v >= (M.get(q + 1) || 0)) L.push({ p: (q + 0.5) * W, why: `volumenprofil-csúcs (${V.vpDays ?? 7} nap)` });
+    VPC = { h: H, L }; return L; }
   const rkTp = (d, avg, lines, t) => {
     const c = lines.filter(g => g.n >= 5).map(g => ({ p: g.p, why: `EGYEZÉS ${g.n}` }));
     for (const src of [lv, lvPrev]) for (const [k, v] of Object.entries(src)) { if (!v) continue; c.push({ p: v.open, why: k }); if (v.fvg) for (const p of v.fvg) c.push({ p, why: k + " FVG" }); }
     const z = cfg.dailyAt ? cfg.dailyAt(t) : null; if (z && z.h != null) c.push({ p: z.h, why: "PDH" }, { p: z.l, why: "PDL" });
     if (cfg.userLines) for (const x of cfg.userLines(t)) c.push({ p: x.p, why: "rajzolt vonal" });
     if (cfg.arrowTips) for (const x of cfg.arrowTips(t)) c.push(x);
-    if (V.obTp) for (const q of obEdges(t, d)) c.push(q);   // (Zsófi, 2026-12-10) OB-törzs határ mint TP (kicsit elé – a −2 tick lent)
+    if (V.obTp) for (const q of obEdges(t, d)) c.push(q);
+    if (V.vpTp) for (const q of vpLvls(t)) c.push(q);   // (Zsófi, 2026-12-10) OB-törzs határ mint TP (kicsit elé – a −2 tick lent)
     let x = c.filter(q => d * (q.p - avg) >= FL(0.3, avg)).sort((p, q) => d * (p.p - q.p))[0];
     // kísérlet V.gapTp (Zsófi, 2026-12-11 – „a pozitív rés visszalökdösi az árat … TP szempontjából ilyenkor a pozitív feletti az okos”): ha az átlagár és a
     //  választott TP között nyitott, ellentétes rés van (shortnál bikás rés = támasz, longnál medvés = ellenállás) a V.gapTp idősíkjain, a TP a rés
@@ -2335,6 +2349,9 @@ export function* simulateSBGen(bars, cfg) {
     wApply(t, b);
     trades.push(htfAdj(t, b)); logs.push({ key: t.wkey, idx: -2, t: b.t, fvg: null, placed: {}, miss: {}, log: [`${window} ${side(dir)} → ${sub} (${why}), belépő ${f3(e)}, TP ${f3(t.tp.p)}`] });
     if (fee === "LIMIT") { t.limExp = b.t + (V.liqLimH ?? 4) * 3600000; t.liqLim = true; return t; }   // előre kitett limit: a láb-kitöltő tölti, ha az ár odaér
+    // kísérlet V.entLim (Zsófi, 2026-12-12 – „meg kellene próbálni limittel”): a piaci belépő helyett limit a záróáron, V.entLim percig él
+    //  (maker díj, csúszás nélkül); ha addig az ár nem jön vissza a záróárig, a belépő elmarad
+    if (V.entLim && (fee ?? TAKER_) === TAKER_) { t.limExp = b.t + V.entLim * 60000; t.liqLim = true; return t; }
     fill(t, 0, b, fee ?? TAKER_); return t;
   }
   // kísérlet (V.liqLim, Zsófi, 2026-12-05 – az éjszakai kanóc, amit gyertyazáráskor egyetlen jel sem látott): óránként egy előre
