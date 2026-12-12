@@ -791,6 +791,32 @@ export function* simulateSBGen(bars, cfg) {
   function strongLvls(T, d) { const L = lvlEdges(T, d), N = V.gapClN ?? 2, out = [];
     for (const a of L) { const near = L.filter(b => Math.abs(b.p - a.p) <= 0.0015 * a.p), srcs = new Set(near.map(b => b.src)); if (srcs.size >= N) out.push({ p: d > 0 ? Math.min(...near.map(b => b.p)) : Math.max(...near.map(b => b.p)), why: `dupla rés (${[...srcs].join(" + ")})` }); }
     return out; }
+  // kísérlet V.cupTp (Zsófi, 2026-12-12 – „az éket is lehet take profitilag cupként értelmezni”; a cél a FÜL ALJÁTÓL + a csésze mélysége):
+  //  csésze füllel a 15m/1h gyertyákon (V.cupTpTf, alap "15m,1h"); tükrözve fordított csésze (short cél). Bal perem H0 = pivot-csúcs (±3 gyertya),
+  //  alj L, jobb perem Hr = pivot-csúcs; a csésze belseje H0 alatt marad, mélység = H0 − L ≥ 2 ATR, Hr ≥ L + 0,85 × mélység és ≤ H0 + 0,25 × mélység,
+  //  az alj a szakasz középső 15–85 %-ában, hossz 8–200 gyertya. Fül: Hr utáni legmélyebb pont (nem mehet L + 0,2 × mélység alá);
+  //  kitörés: záró ár Hr fölött (legfeljebb 120 gyertyán belül) → cél = fül alja + mélység (V.cupTpK "r": klasszikus, perem + mélység; "j": fül alja + a jobb perem mélysége);
+  //  3 napig él, vagy amíg el nem érte az ár. V.cupTp: 1 = jelölt (ha közelebb van a választott TP-nél), 2 = kitolás (ha távolabb).
+  var CUPC;
+  function cupTgts(T, d) { if (!CUPC) { CUPC = []; const MS = { "15m": 900000, "1h": 3600000, "4h": 14400000 };
+      for (const nm of String(V.cupTpTf ?? "15m,1h").split(",")) { const ms = MS[nm]; if (!ms) continue; const B0 = agg(ms); if (B0.length > 0 && B0[B0.length - 1].t + ms > bars[bars.length - 1].t + 300000) B0.pop();
+        const AA = atrG(B0), n = B0.length, K = 3;
+        for (const s of [1, -1]) { const H = B0.map(x => s > 0 ? x.h : -x.l), Lo = B0.map(x => s > 0 ? x.l : -x.h), C = B0.map(x => s * x.c), piv = [];
+          for (let i = K; i < n - K; i++) { let ok = true; for (let j = i - K; j <= i + K && ok; j++) if (j !== i && H[j] > H[i]) ok = false; if (ok) piv.push(i); }
+          let lastR = -1;
+          for (const r of piv) { if (r <= lastR) continue; let best = null;
+            for (const h0 of piv) { if (h0 >= r - 8) break; if (r - h0 > 200) continue; let mx = -Infinity, lo = Infinity, li = -1;
+              for (let j = h0 + 1; j < r; j++) { if (H[j] > mx) mx = H[j]; if (Lo[j] < lo) { lo = Lo[j]; li = j; } }
+              const dep = H[h0] - lo; if (mx > H[h0] || !(dep >= 2 * (AA[r] || 0)) || dep <= 0) continue;
+              if (H[r] < lo + 0.85 * dep || H[r] > H[h0] + 0.25 * dep) continue; const pos = (li - h0) / (r - h0); if (pos < 0.15 || pos > 0.85) continue;
+              if (!best || dep > best.dep) best = { h0, lo, dep }; }
+            if (!best) continue; let hl = Infinity;
+            for (let j = r + 1; j < n && j <= r + 120; j++) { if (C[j] > H[r] && j >= r + K) { if (!(hl < Infinity)) break;
+                const tg = V.cupTpK === "j" ? hl + H[r] - best.lo : hl + best.dep, cl = H[best.h0] + best.dep, from = B0[j].t + ms; let hit = Infinity;
+                for (let q = j + 1; q < n; q++) if (H[q] >= tg) { hit = B0[q].t; break; }
+                CUPC.push({ d: s, from, to: from + 3 * 86400000, hit, p: s * tg, pr: s * cl, why: `${nm} ${s > 0 ? "csésze" : "fordított csésze"} cél (fül ${f3(s * hl)} ${s > 0 ? "+" : "−"} mélység ${f3(tg - hl)})`, whyR: `${nm} ${s > 0 ? "csésze" : "fordított csésze"} klasszikus cél (perem ${f3(s * H[best.h0])} ${s > 0 ? "+" : "−"} ${f3(best.dep)})` }); lastR = j; break; }
+              if (Lo[j] < hl) hl = Lo[j]; if (hl < best.lo + 0.2 * best.dep) break; } } } } }
+    return CUPC.filter(z => z.d === d && z.from <= T && z.to > T && z.hit > T).map(z => V.cupTpK === "r" ? { p: z.pr, why: z.whyR } : { p: z.p, why: z.why }); }
   const rkTp = (d, avg, lines, t) => {
     const c = lines.filter(g => g.n >= 5).map(g => ({ p: g.p, why: `EGYEZÉS ${g.n}` }));
     for (const src of [lv, lvPrev]) for (const [k, v] of Object.entries(src)) { if (!v) continue; c.push({ p: v.open, why: k }); if (v.fvg) for (const p of v.fvg) c.push({ p, why: k + " FVG" }); }
@@ -805,7 +831,10 @@ export function* simulateSBGen(bars, cfg) {
     if (V.gapClTp && x) { const g = strongLvls(t, d).filter(e => d * (e.p - avg) >= FL(0.3, avg) && d * (x.p - e.p) > 0).sort((p, q) => d * (p.p - q.p))[0]; if (g) x = g; }
     if (V.gapTp && x) { const g = gapEdges(t, d).filter(e => d * (e.p - avg) >= FL(0.3, avg) && d * (x.p - e.p) > 0).sort((p, q) => d * (p.p - q.p))[0];
       if (g) x = g; }
-    return x ? { p: x.p - d * 2 * tick, why: `${x.why} (a legközelebbi ≥ 0,3 $-ra)` } : { p: avg + d * FL(1.5, avg), why: "átlagár ± 1,5 $" };
+    if (V.cupTp) { const cs = cupTgts(t, d).filter(e => d * (e.p - avg) >= FL(0.3, avg));
+      if (V.cupTp === 1) { const g = cs.filter(e => !x || d * (x.p - e.p) > 0).sort((p, q) => d * (p.p - q.p))[0]; if (g) x = g; }
+      else { const g = cs.filter(e => !x || d * (e.p - x.p) > 0).sort((p, q) => d * (q.p - p.p))[0]; if (g) x = g; } }
+    return x ?{ p: x.p - d * 2 * tick, why: `${x.why} (a legközelebbi ≥ 0,3 $-ra)` } : { p: avg + d * FL(1.5, avg), why: "átlagár ± 1,5 $" };
   };
   // V.patTrSep (2026-12-10, Zsófi: „mérd meg”): a Mintakereskedés körei nem foglalnak helyet a többi kör elől (külön darabszám-keret;
   //  a krach-keret / méretezés változatlanul MINDEN kört számol)
