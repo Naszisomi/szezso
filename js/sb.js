@@ -334,6 +334,7 @@ export function* simulateSBGen(bars, cfg) {
   let MAGH = null, MAGHi = null, MAGG = null;
   const XEV = new Map(); const xev = (T, o) => { const L = XEV.get(T) || []; L.push(o); XEV.set(T, L); };
   const PTX = {};
+  const LOWC = {};
   // kísérlet (V.patTr = a kötelező megerősítések száma 0–4; Zsófi, 2026-12-10 – „Mintakereskedés”): a Minták v2 kitörés- és retesztjelei
   //  15m / 1h / 4h-n (a CRT TBS/TWS és a Turtle Soup nélkül) belépőként, DCA-körként, TP a minta célja (ha ≥ 0,5 ATR, különben ±3 %).
   //  Megerősítés (a jel gyertyáján és az előtte lévő 4-en, a jel irányában): CRT · színezett volumengyertya (≥ 2,5× a 20 gyertyás medián,
@@ -2380,6 +2381,14 @@ export function* simulateSBGen(bars, cfg) {
     if (V.friL != null && dir > 0 && new Date(b.t + nyOffset(b.t)).getUTCDay() === 5) { if (!V.friL) return null; frac *= V.friL; }
     // kísérlet V.regS (Zsófi, 2026-12-13 – „ez egy akkumuláció volt, a hype bullish alapból”): bullish rezsimben a short mérete × V.regS
     //  (0 = nincs short). V.regM: "ema" = napi záró az EMA20 fölött és az EMA20 emelkedik; "wy" = a Wyckoff-olvasó akkumulációt / re-akkumulációt lát; "both" = bármelyik
+    // kísérlet V.lowS (Zsófi, 2026-12-13 – „az alsó short tpje gyakorlatilag a sow környékén van, ami a wyckoff legalja … ilyen helyen nem érdemes shortolni”):
+    //  nincs short, ha a belépő az utolsó V.lowSd (alap 7) nap tartományának alsó V.lowS részében van; V.lowSw: csak ha a 4h Wyckoff-olvasó közben
+    //  megerősített EMELKEDŐ (akkumulációs) tartományt lát
+    if (V.lowS && dir < 0) { if (!LOWC.a) { const G = agg(3600000), n = G.length, W = (V.lowSd || 7) * 24; LOWC.t = G.map(x => x.t + 3600000); LOWC.hi = new Array(n); LOWC.lo = new Array(n);
+        for (let k = 0; k < n; k++) { let h = -Infinity, l = Infinity; for (let j = Math.max(0, k - W + 1); j <= k; j++) { if (G[j].h > h) h = G[j].h; if (G[j].l < l) l = G[j].l; } LOWC.hi[k] = h; LOWC.lo[k] = l; }
+        LOWC.sp = []; if (V.lowSw) { try { LOWC.sp = wyRules(agg(14400000)).spans || []; } catch { LOWC.sp = []; } } LOWC.a = true; }
+      let lo2 = 0, hi2 = LOWC.t.length - 1, k = -1; while (lo2 <= hi2) { const m = (lo2 + hi2) >> 1; if (LOWC.t[m] <= b.t + 300000) { k = m; lo2 = m + 1; } else hi2 = m - 1; }
+      if (k >= 0 && LOWC.hi[k] > LOWC.lo[k] && (e - LOWC.lo[k]) / (LOWC.hi[k] - LOWC.lo[k]) < V.lowS && (!V.lowSw || LOWC.sp.some(q => q.dir > 0 && q.from <= b.t && b.t < q.to))) return null; }
     if (V.regS != null && dir < 0) { const M = V.regM || "ema"; let bull = false;
       if (M !== "wy" && cfg.dailyAt) { const z = cfg.dailyAt(b.t); if (z && z.c > z.e20 && z.e20 > z.e20p) bull = true; }
       if (!bull && M !== "ema") { const { wt } = wyType(b.t, "reg"); if (/akkum/i.test(wt)) bull = true; }
