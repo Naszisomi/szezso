@@ -167,7 +167,9 @@ export function* simulateSBGen(bars, cfg) {
   // V.eqFrac (2026-12-10, Zsófi: „Mehet” – egy számla): a kör a tőke ennyi részéhez méreteződik (0,5 = mint a két 51 ezres virtuális számla);
   //  a krach-keret a teljes tőkét nézi (sizeEq0)
   const sizeEq = (a, t) => sizeEq0(a, t) * (V.eqFrac ?? 1);
-  const sizeEq0 = (a, t) => { const r = base(a, t) + (realSub[a] || 0) - (V.reserve && a !== V.stink ? (RESV[a] || 0) : 0); if (!V.eqMark) return r; const u = trades.filter(x => !x.ext && x.sub === a && x.state === "aktív" && x.open > 0).reduce((y, x) => y + x.dir * (lastPx - x.avg) * x.open, 0); return r + Math.min(0, u); };
+  // kísérlet V.keep (Zsófi, 2026-12-13 – „mindig félreteszünk valamennyit a nyereségből”): a realizált nyereség V.keep-része (pl. 0,5) nem számít
+  //  bele a méretezésbe (és így a krach-keretbe sem) – félretett puffer, ami az eredeti tőkét védi
+  const sizeEq0 = (a, t) => { const r = base(a, t) + (realSub[a] || 0) - (V.keep ? V.keep * Math.max(0, realSub[a] || 0) : 0) - (V.reserve && a !== V.stink ? (RESV[a] || 0) : 0); if (!V.eqMark) return r; const u = trades.filter(x => !x.ext && x.sub === a && x.state === "aktív" && x.open > 0).reduce((y, x) => y + x.dir * (lastPx - x.avg) * x.open, 0); return r + Math.min(0, u); };
   let lastPx = bars[0] ? bars[0].c : 0;
   // kísérlet (V.gpDca; Zsófi, 2026-12-02): DCA a friss 10/10-es golden pocketre – amikor egy DCA-láb tölt, és az ár és az
   // átlagár között (legfeljebb 3 ATR-re a töltés fölött / alatt) van friss 10/10-es golden pocket, a láb mérete akkora, hogy az
@@ -806,13 +808,16 @@ export function* simulateSBGen(bars, cfg) {
       const r1 = e0 > 0 ? e1 / e0 : 1;
       // kísérlet V.eqFloor1 (Zsófi, 2026-12-13 – „nem likvidálódhat semmi”, a krach-keret lyuka): a közös cross számla vészféke – ha a számla tőkéje
       //  a gyertyán a realizált tőke V.eqFloor1-részére esne, minden kör ott zárul piaci áron (+csúszás); így likvidáció nem lehet (valódi veszteség marad)
-      const F1 = V.eqFloor1; if (F1 && r1 <= F1) { const N = ts1.reduce((x, t) => x + t.dir * t.open, 0), K = ts1.reduce((x, t) => x + t.dir * t.avg * t.open, 0);
-        let P = Math.abs(N) > 1e-9 ? (F1 * e0 - e0 + K) / N : (N >= 0 ? b.l : b.h); P = Math.min(b.h, Math.max(b.l, P)); const slip = V.floorSlip ?? 0.003; P = N > 0 ? P * (1 - slip) : P * (1 + slip);
-        const eF = e0 + ts1.reduce((x, t) => x + t.dir * (P - t.avg) * t.open, 0); if (!minEq["együtt"] || eF / e0 < minEq["együtt"].r) minEq["együtt"] = { r: eF / e0, t: b.t, eq: eF, eq0: e0 };
-        for (const t of ts1) { closePart(t, t.open, P, b, `VÉSZFÉK: a közös számla tőkéje a ${Math.round(F1 * 100)} %-ra esett – minden kör zárva`, TAKER_); wlog(t, "közös számla vészfék"); }
+      //  V.eqFloorB: a fék szintje legalább az eredeti tőke (befizetések) V.eqFloorB-része (1 = az eredeti tőke nem fogyhat el)
+      const F1 = V.eqFloor1, B0 = V.eqFloorB ? S1.reduce((x, s) => x + base(s, b.t), 0) : 0, Lv = Math.max(F1 ? F1 * e0 : -Infinity, V.eqFloorB ? V.eqFloorB * B0 : -Infinity);
+      if ((F1 || V.eqFloorB) && e1 <= Lv) { const N = ts1.reduce((x, t) => x + t.dir * t.open, 0), K = ts1.reduce((x, t) => x + t.dir * t.avg * t.open, 0);
+        let P = Math.abs(N) > 1e-9 ? (Lv - e0 + K) / N : (N >= 0 ? b.l : b.h); P = Math.min(b.h, Math.max(b.l, P)); const slip = V.floorSlip ?? 0.003; P = N > 0 ? P * (1 - slip) : P * (1 + slip);
+        const eF = e0 + ts1.reduce((x, t) => x + t.dir * (P - t.avg) * t.open, 0); if (!minEq["együtt"] || eF / e0 < minEq["együtt"].r) minEq["együtt"] = { r: eF / e0, t: b.t, eq: eF, eq0: e0 }; { const Bo = S1.reduce((x, s) => x + base(s, b.t), 0); if (Bo > 0 && (!minEq["eredeti tőkéhez"] || eF / Bo < minEq["eredeti tőkéhez"].r)) minEq["eredeti tőkéhez"] = { r: eF / Bo, t: b.t, eq: eF, eq0: Bo }; }
+        for (const t of ts1) { closePart(t, t.open, P, b, `VÉSZFÉK: a közös számla tőkéje a ${Math.round(Lv / e0 * 100)} %-ra esett – minden kör zárva`, TAKER_); wlog(t, "közös számla vészfék"); }
         for (const t of trades) if (!t.ext && t.sub && t.state === "vár") { t.state = "lejárt"; t.closeT = b.t; }
         (floorHits = floorHits || []).push({ t: b.t, sub: "együtt", eq: eF, eq0: e0, px: P }); return true; }
       if (!minEq["együtt"] || r1 < minEq["együtt"].r) minEq["együtt"] = { r: r1, t: b.t, eq: e1, eq0: e0 };
+      { const Bo = S1.reduce((x, s) => x + base(s, b.t), 0); if (Bo > 0 && (!minEq["eredeti tőkéhez"] || e1 / Bo < minEq["eredeti tőkéhez"].r)) minEq["eredeti tőkéhez"] = { r: e1 / Bo, t: b.t, eq: e1, eq0: Bo }; }   // diagnosztika: a tőke az eredeti (befizetett) tőkéhez képest
       if (e1 > ts1.reduce((x, t) => x + (V.mm ?? 0.01) * t.open * w1(t), 0)) return false;
       for (const t of ts1) { closePart(t, t.open, w1(t), b, "LIKVIDÁLVA (a közös cross számla tőkéje elfogyott)", TAKER_); wlog(t, "közös számla likvidálva"); }
       for (const t of trades) if (!t.ext && t.sub && t.state === "vár") { t.state = "lejárt"; t.closeT = b.t; }
