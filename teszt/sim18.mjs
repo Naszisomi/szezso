@@ -47,6 +47,7 @@ const cr = tr.filter(t => (t.legs || []).some(l => l.crash)); console.log('zuhan
 if (s.fundSum) console.log('funding összesen (fizetett +):', Math.round(s.fundSum));
 if (s.ido) { const L = s.ido.list.filter(x => x.R != null); console.log('gyors esés long:', s.ido.n, 'kör, nyerő', L.filter(x => x.R > 0).length, 'átl R', (L.reduce((a, x) => a + x.R, 0) / (L.length || 1)).toFixed(2)); }
 if (s.hstat) console.log('20$-esés', JSON.stringify(s.hstat));
+if (s.wdSum) console.log('kivett összesen', Math.round(s.wdSum), '$ (a nettóban benne van)');
 console.log('számlák legkisebb tőkéje (5m, a saját tőke %-ában):', Object.entries(s.minEq || {}).map(([k, v]) => `${k} ${Math.round(v.r * 100)} % (${Math.round(v.eq)} $, ${new Date(v.t).toISOString().slice(0, 16)})`).join(' · '));
 // legrosszabb nyitott mínusz (1h gyertya legrosszabb árán, minden nyitott kör együtt)
 const B = dec(H.b1h), ev = s.events.slice().sort((a, b) => a.t - b.t); let j = 0, real = 0, worst = { u: 0 };
@@ -55,5 +56,5 @@ for (const b of B) { while (j < ev.length && ev[j].t <= b.t + 3599999) real += e
     const avg = fs_.reduce((a, x) => a + x.qty * x.p, 0) / fs_.reduce((a, x) => a + x.qty, 0); u += t.dir * ((t.dir > 0 ? b.l : b.h) - avg) * q; }
   if (u < worst.u) worst = { u, t: b.t }; }
 console.log('legrosszabb nyitott mínusz', Math.round(worst.u), '$', worst.t ? new Date(worst.t).toISOString() : '');
-if (process.env.DUMP) fs.writeFileSync(process.env.DUMP, JSON.stringify({ trades: tr, events: s.events, liqs: s.liqs }));
+if (process.env.DUMP) fs.writeFileSync(process.env.DUMP, JSON.stringify({ trades: tr, events: s.events, liqs: s.liqs, wdLog: s.wdLog }));
 if (globalThis.__etapDiag) console.log('etap-diag ' + JSON.stringify(globalThis.__etapDiag));
