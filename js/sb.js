@@ -410,6 +410,21 @@ export function* simulateSBGen(bars, cfg) {
   //  V.cupAE: Ádám & Éva – az ár visszajön a csésze aljához (0,25 × mélységen belül): long, TP1 a perem (nyakvonal), TP2 a perem + mélység
   //  V.cupBO: zászló / háromszög kitörés – 1h zárás a perem (a gapzárás csúcsa) fölött: long, cél a perem + a jobb oldal emelkedése
   const cgScen = [];
+  // kísérlet V.aeL (Zsófi, 2026-12-13 – „volt itt csésze füllel, eve and adam”): klasszikus Ádám & Éva / dupla alj a 15m gyertyákon – két pivot-mély
+  //  (±3 gyertya) 2–24 órán belül, egymástól legfeljebb 0,25 × mélység; nyakvonal = a köztük lévő csúcs; mélység ≥ 2 ATR és ≥ 0,8 %; kitörés = 15m záró
+  //  a nyakvonal fölött 12 órán belül (ha közben nem megy a mélyebb alj alá 0,1 × mélységgel) → long, TP = nyakvonal + mélység. V.aeL = 2: tükrözve dupla tető short is.
+  var AEM = null;
+  function aeStep(i, b) { const T = b.t + 300000; if (T % 900000) return;
+    if (!AEM) { AEM = new Map(); const B = agg(900000), AA = atrG(B), n = B.length, K = 3;
+      for (const s0 of (V.aeL === 2 ? [1, -1] : [1])) { const Lo = B.map(x => s0 > 0 ? x.l : -x.h), Hi = B.map(x => s0 > 0 ? x.h : -x.l), C = B.map(x => s0 * x.c), piv = [];
+        for (let k = K; k < n - K; k++) { let ok = true; for (let j = k - K; j <= k + K && ok; j++) if (j !== k && Lo[j] < Lo[k]) ok = false; if (ok) piv.push(k); }
+        for (let a = 0; a < piv.length; a++) for (let c2 = a + 1; c2 < piv.length; c2++) { const i1 = piv[a], i2 = piv[c2]; if (i2 - i1 < 8) continue; if (i2 - i1 > 96) break;
+          let nk = -Infinity, mid = Infinity; for (let j = i1 + 1; j < i2; j++) { if (Hi[j] > nk) nk = Hi[j]; if (Lo[j] < mid) mid = Lo[j]; }
+          const lo = Math.min(Lo[i1], Lo[i2]), dep = nk - lo; if (mid < lo || !(dep >= 2 * (AA[i2] || 0)) || dep < 0.008 * Math.abs(nk) || Math.abs(Lo[i1] - Lo[i2]) > 0.25 * dep) continue;
+          for (let j = i2 + K; j < n && j <= i2 + 48; j++) { if (Lo[j] < lo - 0.1 * dep) break; if (C[j] > nk) { const t0 = B[j].t + 900000, L = AEM.get(t0) || [];
+              L.push({ d: s0, tp: s0 * (nk + dep), why: `${s0 > 0 ? "dupla alj" : "dupla tető"} ${f3(s0 * Lo[i1])} / ${f3(s0 * Lo[i2])}, nyakvonal ${f3(s0 * nk)} kitörve` }); AEM.set(t0, L); break; } } } } }
+    for (const e of AEM.get(T) || []) { const t = openRk(e.d, b, b.c, null, 1, `Ádám & Éva kitörés ${e.d > 0 ? "long" : "short"}`, e.why, atr[i], TAKER_, curLines);
+      if (t && e.d * (e.tp - b.c) > 0) setTp(t, e.tp, "Ádám & Éva: nyakvonal + mélység", b); } }
   function cgScenStep(i, b) { const T = b.t + 300000;
     for (let q = cgScen.length - 1; q >= 0; q--) { const o = cgScen[q]; if (T > o.until) { cgScen.splice(q, 1); continue; } const ext0 = o.ext; o.ext = o.d < 0 ? Math.max(o.ext, b.h) : Math.min(o.ext, b.l);
       if (halted || V.noSB || sbDead) continue; const nd = -o.d, rim = o.d < 0 ? Math.max(o.ext, o.H0) : Math.min(o.ext, o.H0), dep = Math.abs(rim - o.L);
@@ -1442,7 +1457,8 @@ export function* simulateSBGen(bars, cfg) {
           const jOk = !V.bncJ || (d > 0 ? J15[k] > V.bncJ : J15[k] < 100 - V.bncJ);
           const p5 = bars[i - 1], f5 = !V.bnc5 || (d > 0 ? b.c < p5.l : b.c > p5.h);
           let vOk = true; if (V.bncVol) { let sv = 0; for (let q = Math.max(0, k - 20); q < k; q++) sv += b15[q].v || 0; vOk = (x.v || 0) >= V.bncVol * sv / Math.max(1, Math.min(20, k)); }
-          if ((wick || eng) && jOk && f5 && vOk && d * (b.c - t.avg) >= t.avg * (MAKER + TAKER_) * 2 && (trueBe(t, b.t, b.c) == null || d * (b.c - trueBe(t, b.t, b.c)) >= 0)) {
+          const keepL = V.bncKeepL && d > 0 && t.splitDone;   // kísérlet (Zsófi, 2026-12-13 – „az 57.5 eleve egy ajándék ár volt longnak”): a long maradéka a rész-TP után nem zár a fordulógyertyán (csak pozitív stop / cél)
+          if (!keepL && (wick || eng) && jOk && f5 && vOk && d * (b.c - t.avg) >= t.avg * (MAKER + TAKER_) * 2 && (trueBe(t, b.t, b.c) == null || d * (b.c - trueBe(t, b.t, b.c)) >= 0)) {
             closePart(t, t.open, b.c, b, `felpattanás teteje: ${eng ? "elnyelő" : "kanócos"} 15m fordulógyertya`, TAKER_);
             if (V.bncRev) revOpen(t, b, V.bncRev, "Reverse (felpattanás)", `fordulógyertya a felpattanás tetején${V.bncJ ? `, 15m J ${Math.round(J15[k])}` : ""}`);
             continue; } }
@@ -1573,6 +1589,7 @@ export function* simulateSBGen(bars, cfg) {
     if ((V.sz || V.szTp || V.etap) && S4) szStep(i, b);
     if (V.szRt) szRtStep(i, b);
     if (V.cupGap && S4 && (V.cupAE || V.cupBO)) cgScenStep(i, b);
+    if (V.aeL) aeStep(i, b);
     if (V.d1Tgt && IDO && S4) d1Step(i, b);
     if (V.patRev && S4) ptStep(i, b, lines);
     if (IDO && S4) idoStep(i, b);
@@ -2329,6 +2346,12 @@ export function* simulateSBGen(bars, cfg) {
     // kísérlet V.wkS (Zsófi, 2026-12-11 – „a hétvégén csak retail lesz, péntek után általában feljebb viszik”): szombaton–vasárnap (UTC) nyíló short mérete × V.wkS (0 = nincs)
     if (V.wkS != null && dir < 0 && new Date(b.t).getUTCDay() % 6 === 0) { if (!V.wkS) return null; frac *= V.wkS; }
     if (V.friL != null && dir > 0 && new Date(b.t + nyOffset(b.t)).getUTCDay() === 5) { if (!V.friL) return null; frac *= V.friL; }
+    // kísérlet V.regS (Zsófi, 2026-12-13 – „ez egy akkumuláció volt, a hype bullish alapból”): bullish rezsimben a short mérete × V.regS
+    //  (0 = nincs short). V.regM: "ema" = napi záró az EMA20 fölött és az EMA20 emelkedik; "wy" = a Wyckoff-olvasó akkumulációt / re-akkumulációt lát; "both" = bármelyik
+    if (V.regS != null && dir < 0) { const M = V.regM || "ema"; let bull = false;
+      if (M !== "wy" && cfg.dailyAt) { const z = cfg.dailyAt(b.t); if (z && z.c > z.e20 && z.e20 > z.e20p) bull = true; }
+      if (!bull && M !== "ema") { const { wt } = wyType(b.t, "reg"); if (/akkum/i.test(wt)) bull = true; }
+      if (bull) { if (!V.regS) return null; frac *= V.regS; } }
     { const v = fltVeto(dir, b.t + 300000); if (v) { (globalThis.__veto = globalThis.__veto || []).length < 5000 && globalThis.__veto.push({ t: b.t, dir, window, v }); return null; } frac *= fltSize(dir, b.t + 300000); }
     if (!sub) { for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < SLN) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } } }
     else if (liveSub(sub, dir) >= SLN) return null;
