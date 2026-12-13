@@ -413,6 +413,22 @@ export function* simulateSBGen(bars, cfg) {
   // kísérlet V.aeL (Zsófi, 2026-12-13 – „volt itt csésze füllel, eve and adam”): klasszikus Ádám & Éva / dupla alj a 15m gyertyákon – két pivot-mély
   //  (±3 gyertya) 2–24 órán belül, egymástól legfeljebb 0,25 × mélység; nyakvonal = a köztük lévő csúcs; mélység ≥ 2 ATR és ≥ 0,8 %; kitörés = 15m záró
   //  a nyakvonal fölött 12 órán belül (ha közben nem megy a mélyebb alj alá 0,1 × mélységgel) → long, TP = nyakvonal + mélység. V.aeL = 2: tükrözve dupla tető short is.
+  // kísérlet V.crtE (Zsófi, 2026-12-13 – „eleve megvolt 3 gyertya, a harmadik belül is zárt”): CRT belépő a V.crtTf (alap "1D,4h") gyertyáin.
+  //  1. gyertya tartománya (H1–L1); a 2. kisöpri az alját (l2 < L1) és visszazár a tartományba → long (tükrözve short). V.crtE = 2: belépés a 2. gyertya
+  //  zárásakor; 3: csak ha a 3. gyertya is a tartományon belül zár (és nem söpör tovább) – belépés a 3. zárásakor. TP = az 1. gyertya túlsó széle.
+  //  V.crtOff: a gyertyahatár eltolása órában (pl. 8 → a napi gyertya UTC 16:00-kor kezdődik).
+  var CRTM = null;
+  function crtStep(i, b) { const T = b.t + 300000;
+    if (!CRTM) { CRTM = new Map(); const MS = { "1D": 86400000, "4h": 14400000, "1h": 3600000 }, off = (V.crtOff || 0) * 3600000;
+      for (const nm of String(V.crtTf || "1D,4h").split(",")) { const ms = MS[nm]; if (!ms) continue; const G = [];
+        for (const x of bars) { const k = Math.floor((x.t + off) / ms) * ms - off, g = G[G.length - 1]; if (g && g.t === k) { g.h = Math.max(g.h, x.h); g.l = Math.min(g.l, x.l); g.c = x.c; } else G.push({ t: k, o: x.o, h: x.h, l: x.l, c: x.c }); }
+        for (let k = 1; k + 1 < G.length; k++) { const A = G[k - 1], B2 = G[k], C3 = G[k + 1];
+          for (const d of [1, -1]) { const swept = d > 0 ? B2.l < A.l : B2.h > A.h, back = B2.c > A.l && B2.c < A.h; if (!swept || !back) continue;
+            const tp = d > 0 ? A.h : A.l; let Tz = B2.t + ms;
+            if (V.crtE === 3) { const ok = C3.c > A.l && C3.c < A.h && (d > 0 ? C3.l >= B2.l : C3.h <= B2.h); if (!ok) continue; Tz = C3.t + ms; }
+            const L = CRTM.get(Tz) || []; L.push({ d, tp, nm, why: `${nm} CRT: ${d > 0 ? "az alja" : "a teteje"} (${f3(d > 0 ? A.l : A.h)}) kisöpörve ${f3(d > 0 ? B2.l : B2.h)}-ig, visszazárt` }); CRTM.set(Tz, L); } } } }
+    for (const e of CRTM.get(T) || []) { const t = openRk(e.d, b, b.c, null, 1, `CRT ${e.nm} ${e.d > 0 ? "long" : "short"}`, e.why, atr[i], TAKER_, curLines);
+      if (t && e.d * (e.tp - b.c) > 0) setTp(t, e.tp, "CRT: az 1. gyertya túlsó széle", b); } }
   var AEM = null;
   function aeStep(i, b) { const T = b.t + 300000; if (T % 900000) return;
     if (!AEM) { AEM = new Map(); const B = agg(900000), AA = atrG(B), n = B.length, K = 3;
@@ -1457,7 +1473,10 @@ export function* simulateSBGen(bars, cfg) {
           const jOk = !V.bncJ || (d > 0 ? J15[k] > V.bncJ : J15[k] < 100 - V.bncJ);
           const p5 = bars[i - 1], f5 = !V.bnc5 || (d > 0 ? b.c < p5.l : b.c > p5.h);
           let vOk = true; if (V.bncVol) { let sv = 0; for (let q = Math.max(0, k - 20); q < k; q++) sv += b15[q].v || 0; vOk = (x.v || 0) >= V.bncVol * sv / Math.max(1, Math.min(20, k)); }
-          const keepL = V.bncKeepL && d > 0 && t.splitDone;   // kísérlet (Zsófi, 2026-12-13 – „az 57.5 eleve egy ajándék ár volt longnak”): a long maradéka a rész-TP után nem zár a fordulógyertyán (csak pozitív stop / cél)
+          // kísérlet V.hedgeL (Zsófi, 2026-12-13 – „pozitív stoppal az a long is futhatott volna, kisebb lenne a margin lebegője”): a rész-TP után a long
+          //  maradéka (V.hedgeL = 2: tükrözve a short maradéka is) nem zár a fordulógyertyán, ha közben ellenirányú kör van nyitva lebegő veszteségben
+          const hedgeK = V.hedgeL && t.splitDone && (d > 0 || V.hedgeL === 2) && trades.some(u => u !== t && u.dir === -d && u.state === "aktív" && u.open > 0 && u.avg && -d * (b.c - u.avg) < 0);
+          const keepL = (V.bncKeepL && d > 0 && t.splitDone) || hedgeK;   // kísérlet (Zsófi, 2026-12-13 – „az 57.5 eleve egy ajándék ár volt longnak”): a long maradéka a rész-TP után nem zár a fordulógyertyán (csak pozitív stop / cél)
           if (!keepL && (wick || eng) && jOk && f5 && vOk && d * (b.c - t.avg) >= t.avg * (MAKER + TAKER_) * 2 && (trueBe(t, b.t, b.c) == null || d * (b.c - trueBe(t, b.t, b.c)) >= 0)) {
             closePart(t, t.open, b.c, b, `felpattanás teteje: ${eng ? "elnyelő" : "kanócos"} 15m fordulógyertya`, TAKER_);
             if (V.bncRev) revOpen(t, b, V.bncRev, "Reverse (felpattanás)", `fordulógyertya a felpattanás tetején${V.bncJ ? `, 15m J ${Math.round(J15[k])}` : ""}`);
@@ -1590,6 +1609,7 @@ export function* simulateSBGen(bars, cfg) {
     if (V.szRt) szRtStep(i, b);
     if (V.cupGap && S4 && (V.cupAE || V.cupBO)) cgScenStep(i, b);
     if (V.aeL) aeStep(i, b);
+    if (V.crtE) crtStep(i, b);
     if (V.d1Tgt && IDO && S4) d1Step(i, b);
     if (V.patRev && S4) ptStep(i, b, lines);
     if (IDO && S4) idoStep(i, b);
