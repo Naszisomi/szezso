@@ -4,6 +4,7 @@
 //   node robot/keys.mjs list          – a tárolt kulcsok NEVEI (a kulcsot nem mutatja)
 //   node robot/keys.mjs del Fő [demo] – törlés
 //   node robot/keys.mjs telegram      – értesítés Telegramon (belépés, DCA, zárás, riasztás)
+//   node robot/keys.mjs gephez        – a meglévő kulcsfájl géphez kötése (Windows DPAPI + PIN), biztonsági másolattal
 //   node robot/keys.mjs elet          – külső életjel-figyelő csöngetési címe (pl. healthchecks.io) – külön csatornán szól, ha a robot elhallgat
 //   node robot/keys.mjs github        – privát GitHub-tároló az állapot-tükörhöz (Claude óránkénti figyelése)
 //   node robot/keys.mjs check         – minden kulcs jogainak ellenőrzése az OKX-en (kivonási jog esetén figyelmeztet)
@@ -32,6 +33,15 @@ if (cmd === "add" && name) {
   try { const c = await o.checkPerm(); console.log(`Rendben: jogok ${c.perm}, pozíció-mód ${c.posMode}.`); }
   catch (e) { console.log("Nem mentettem: " + e.message); process.exit(1); }
   keys[slot(name)] = { key, secret, pass }; saveKeys(pin, keys); console.log("Elmentve, titkosítva.");
+} else if (cmd === "gephez") {
+  // (2026-12-13) a meglévő (csak PIN-es) kulcsfájl géphez kötése; előtte biztonsági másolat a régi fájlról (ugyanabban a mappában)
+  const { keyFileVersion, DPAPI } = await import("./keystore.mjs"); const fsm = (await import("fs")).default, pth = (await import("path")).default, { DATA_DIR } = await import("./keystore.mjs");
+  if (keyFileVersion() === 2) { console.log("A kulcsfájl már géphez kötött."); process.exit(0); }
+  if (!DPAPI) console.log("Figyelem: ezen a rendszeren nincs Windows DPAPI – a gép titka védelem nélkül áll, csak a PIN véd.");
+  const f = pth.join(DATA_DIR, "keys.enc"); fsm.copyFileSync(f, f + ".v1-mentes");
+  saveKeys(pin, keys); const again = loadKeys(pin);
+  if (JSON.stringify(again) !== JSON.stringify(keys)) { fsm.copyFileSync(f + ".v1-mentes", f); console.log("HIBA: az ellenőrzés nem egyezett – visszaállítottam a régi fájlt."); process.exit(1); }
+  console.log("Kész: a kulcsfájl ehhez a géphez kötve, ellenőrizve. A régi (csak PIN-es) másolat: keys.enc.v1-mentes – ha a robot hibátlanul indul, töröld (az még más gépen is nyitható).");
 } else if (cmd === "elet") {
   // (2026-12-13, Zsófi: „a külső lenne jó … nem keveredne a telegramosokkal”) külső életjel-figyelő (pl. healthchecks.io): a robot percenként
   //  „csönget” a megadott címre, ha az utolsó ciklusa 3 percen belül sikeres volt; ha a csöngetés elmarad, a szolgáltatás a SAJÁT csatornáján szól.

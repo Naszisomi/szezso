@@ -38,6 +38,7 @@ export function saveKeys(pin, keys) {
   const tmp = FILE + ".uj"; fs.writeFileSync(tmp, JSON.stringify({ v: 2, dev: 1, salt: salt.toString("base64"), iv: iv.toString("base64"), tag: c.getAuthTag().toString("base64"), data: enc.toString("base64") }), { mode: 0o600 });
   fs.renameSync(tmp, FILE);
 }
+export function keyFileVersion() { try { return JSON.parse(fs.readFileSync(FILE, "utf8")).v || 1; } catch { return 0; } }
 export function deviceBound() { try { return JSON.parse(fs.readFileSync(FILE, "utf8")).v === 2 && DPAPI; } catch { return false; } }
 export function hasKeys() { return fs.existsSync(FILE); }
 export function loadKeys(pin) {
@@ -47,7 +48,7 @@ export function loadKeys(pin) {
   const d = crypto.createDecipheriv("aes-256-gcm", k, Buffer.from(j.iv, "base64")); d.setAuthTag(Buffer.from(j.tag, "base64"));
   let keys; try { keys = JSON.parse(Buffer.concat([d.update(Buffer.from(j.data, "base64")), d.final()]).toString("utf8")); }
   catch { throw new Error("Hibás PIN (vagy sérült kulcsfájl, vagy másik géphez kötött)."); }
-  // a régi (csak PIN-es, v1) fájlt az első sikeres nyitáskor eszközhöz kötöttre (v2) írja át – a régi tartalom felülíródik
-  if (j.v !== 2) { saveKeys(pin, keys); }
+  // a régi (csak PIN-es, v1) fájl NEM íródik át magától (egy automatikus frissítés utáni visszaállás a régi verzióra ne zárja ki a robotot):
+  //  az átírás kézi parancs – node robot/keys.mjs gephez – ami előtte biztonsági másolatot is készít (keys.enc.v1-mentes)
   return keys;
 }
