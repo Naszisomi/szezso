@@ -564,7 +564,7 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
       //  (a napi összevetés gyűjtőjéből) – összevont pozíciónál az OKX a zárást a KÖZÖS átlagárhoz méri, ezért a kettő eltérhet
       { const k = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Budapest" }).format(new Date()), A = (S.sAcc || {})[k];
         status.stratDay = A ? { sum: +A.sum.toFixed(2), full: A.first <= d0 + 600000 } : null; }
-      if (B.length && (S.billFrom ?? B[0].t) <= d0) { const tot = Object.values(sum).reduce((x, z) => x + z.chg, 0);
+      if (B.length && (S.billFrom ?? B[0].t) <= d0) { const tot = Object.entries(sum).filter(([k]) => k !== "átvezetés").reduce((x, [, z]) => x + z.chg, 0);   // (2026-12-13) a be- és kifizetés (átvezetés) nem „realizált”
         for (const a of Object.values(status.accounts || {})) if (a && a.pnl) { a.pnl.dayReal = +tot.toFixed(2); a.pnl.dayFrom = d0; a.pnl.daySrc = "kivonat"; } } }
     status.flows = S.flows.slice(-12).map((f, k, A) => ({ ...f, idx: S.flows.length - A.length + k }));
     ERRN = 0; status.last = Date.now(); status.paused = S.paused; status.halt = S.halt; status.ms = Date.now() - t0;

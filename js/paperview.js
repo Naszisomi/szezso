@@ -544,7 +544,7 @@ function robotPnl() {
       h += `<div style="background:#fff;border:2px solid #089981;border-radius:6px;padding:6px 8px;margin-top:4px"><b>Teljes eredmény a robot indulása óta</b> <span class="muted">(${tm(Math.min(...F.map(([, f]) => f.t)))})</span>`;
       h += `<div style="font-size:15px;margin:2px 0"><b>${usd(T.ch)}</b> <span class="muted">· ${ONEA ? `a közös cross számla (${esc(ONEA)})` : "a két számla együtt"}: ${n(T.eq0)} $ → ${n(T.eq)} $</span></div>`;
       h += `<div>ebből realizált ${usd(T.re)} · lebegő (nyitott pozíciók) ${usd(T.up)}</div>`;
-      const oc = OPTC.filter(c => ONEA || F.some(([a]) => a === c.acc)), ocS = oc.reduce((y, c) => y + c.amt, 0);
+      const t0 = Math.min(...F.map(([, f]) => f.t)), oc = OPTC.filter(c => (ONEA || F.some(([a]) => a === c.acc)) && d.mode !== "live" && c.t >= t0),   /* (2026-12-13) élesben a demó költségei nem */ ocS = oc.reduce((y, c) => y + c.amt, 0);
       if (oc.length) { h += `<div style="margin-top:4px"><b>ebből optimalizációs költség (új rendszer bevezetése): ${usd(ocS)}</b></div>`;
         h += `<div class="muted" style="font-size:12px">${oc.map(c => `· ${esc(c.acc)}: ${esc(c.text)}: ${usd(c.amt)}`).join("<br>")}</div>`;
         h += `<div style="margin-top:2px"><b>A stratégia eredménye a költség nélkül: ${usd(T.ch - ocS)}</b></div>`; }
