@@ -42,6 +42,7 @@ import { mostTouched, poiEvents } from "./engine/struct2.js";
 import { nyClock } from "./engine/ny.js";
 import { volumeProfile } from "./engine/vp.js";
 import { liquidityPools } from "./engine/liqmap.js";
+import { ipaScan } from "./engine/ipa.js";
 import { volumaticOB } from "./engine/vob.js";
 import { revOk, revOk1, contOk } from "./engine/patcel.js";
 
@@ -392,6 +393,29 @@ export function* simulateSBGen(bars, cfg) {
       for (const x of tr) { const k = x.dir > 0 ? 0 : 1, got = new Set(); for (let j = Math.max(0, x.i - 4); j <= x.i; j++) for (const y of (sc && sc.S[k][j]) || []) got.add(y.k);
         const c = ["volumen", "voldiv"].filter(q => got.has(q)); if (c.length < +V.wyTr) continue;
         PE.push({ T: x.t + ms, d: x.dir, tgt: x.tgt, a: AA[x.i] || 0, c: B[x.i].c, why: `${tf} Wyckoff ${x.e} · ${c.map(q => q === "volumen" ? "színezett volumengyertya" : "volumendivergencia").join(" + ")}`, win: "Wyckoff-kereskedés", conf: c.length, tf }); } }
+    PEi.clear(); for (const o of PE) { const L = PEi.get(o.T) || []; L.push(o); PEi.set(o.T, L); } }
+  // kísérlet V.rcE (Zsófi, 2026-12-13 – „indikátoroptimalizálunk” → „Igen”): egybeesés-belépő CSAK az indikátor-értékelőlap robusztus jeleiből
+  //  (mindkét évben és a tükrön is pozitív): 15m RSI-KDJ túladott · 15m Wyckoff Spring / Test / UTAD · 1h Wyckoff Test · 1h eső csatorna szélről ·
+  //  15m gyertya: bikás harami cross, Három csillag délen, Akasztott ember · 15m Turtle Soup visszatérés · 4h SR flip · QM késői reteszt (folytatás)
+  //  15m/1h · 4h RSI-KDJ túlvett (short). Belépő, ha az utolsó V.rcW (alap 2) órában legalább V.rcN (alap 2) KÜLÖNBÖZŐ jel mutat egy irányba;
+  //  DCA NÉLKÜL, stop 1,5 × 1h ATR-re, cél 3 × 1h ATR (V.rcS / V.rcT); irányonként 4 óra szünet.
+  if (V.rcE) { const EV = [], push = (T, d, k) => { if (d) EV.push({ T, d, k }); };
+    const tfB = {}; for (const [tf, ms] of [["15m", 900000], ["1h", 3600000], ["4h", 14400000]]) tfB[tf] = { B: agg(ms), ms };
+    try { const { B, ms } = tfB["15m"], R = rsi(B.map(x => x.c)), J = kdj(B).J; for (let i = 1; i < B.length; i++) if (R[i] < 30 && J[i] < 15 && !(R[i - 1] < 30 && J[i - 1] < 15)) push(B[i].t + ms, 1, "RSI-KDJ 15m"); } catch (e) { }
+    try { const { B, ms } = tfB["4h"], R = rsi(B.map(x => x.c)), J = kdj(B).J; for (let i = 1; i < B.length; i++) if (R[i] > 70 && J[i] > 85 && !(R[i - 1] > 70 && J[i - 1] > 85)) push(B[i].t + ms, -1, "RSI-KDJ 4h túlvett"); } catch (e) { }
+    try { const { B, ms } = tfB["15m"]; for (const x of wyRules(B).tr) if (/^(Spring|Test|UTAD)$/.test(x.e)) push(B[x.i].t + ms, x.dir, "Wyckoff 15m " + x.e); } catch (e) { }
+    try { const { B, ms } = tfB["1h"]; for (const x of wyRules(B).tr) if (x.e === "Test") push(B[x.i].t + ms, x.dir, "Wyckoff 1h Test"); } catch (e) { }
+    try { const { B, ms } = tfB["1h"]; for (const x of patterns2(B, 3600, Infinity, {}).sig) if (/^eső csatorna/.test(x.name) && x.belepo === "szélről") push(x.t + ms, x.dir, "1h eső csatorna szélről"); } catch (e) { }
+    try { const { B, ms } = tfB["15m"]; for (const x of patterns2(B, 900, Infinity, {}).sig) if (/Turtle Soup/.test(x.name) && x.belepo === "visszatérés") push(x.t + ms, x.dir, "Turtle Soup 15m"); } catch (e) { }
+    try { const { B, ms } = tfB["15m"]; for (const x of candleScan(B)) if (/^(Bikás harami cross|Három csillag délen|Akasztott ember)/.test(x.name)) push(B[x.i].t + ms, x.dir, "gyertya: " + x.name.replace(/ \(.*$/, "")); } catch (e) { }
+    try { for (const [tf, re] of [["4h", /^SR flip$/], ["15m", /^QM késői reteszt \(folytatás\)$/], ["1h", /^QM késői reteszt \(folytatás\)$/]]) { const { B, ms } = tfB[tf]; for (const x of ipaScan(B)) if (re.test(x.k)) push(B[x.i].t + ms, x.dir, `${tf} ${x.k}`); } } catch (e) { }
+    EV.sort((a, c) => a.T - c.T); const W = (V.rcW ?? 2) * 3600000, N = V.rcN ?? 2, last = { 1: -Infinity, "-1": -Infinity }, B1 = tfB["1h"].B, A1 = atrG(B1);
+    const atrAt = T => { let lo = 0, hi = B1.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (B1[m].t + 3600000 <= T) { k = m; lo = m + 1; } else hi = m - 1; } return k >= 0 ? A1[k] : 0; };
+    const closeAt = T => { let lo = 0, hi = bars.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (bars[m].t + 300000 <= T) { k = m; lo = m + 1; } else hi = m - 1; } return k >= 0 ? bars[k].c : null; };
+    for (let z = 0; z < EV.length; z++) { const e0 = EV[z], T = Math.ceil(e0.T / 300000) * 300000, d = e0.d; if (T - last[d] < 4 * 3600000) continue;
+      const ks = new Set(); for (let q = z; q >= 0 && EV[q].T > e0.T - W; q--) if (EV[q].d === d) ks.add(EV[q].k); if (ks.size < N) continue;
+      const a = atrAt(T), c = closeAt(T); if (!(a > 0) || !c) continue; last[d] = T;
+      PE.push({ T, d, tgt: c + d * (V.rcT ?? 3) * a, a, c, why: `egybeesés ${ks.size}: ${[...ks].join(", ")}`, win: "Egybeesés", conf: ks.size, tf: "15m", stop: c - d * (V.rcS ?? 1.5) * a }); }
     PEi.clear(); for (const o of PE) { const L = PEi.get(o.T) || []; L.push(o); PEi.set(o.T, L); } }
   if (V.cup || V.gapR) for (const [tf, ms] of [["1h", 3600000], ["4h", 14400000]]) {
     const B = agg(ms); if (B.length < 60) continue; const AA = atrG(B);
