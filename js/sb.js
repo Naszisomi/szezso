@@ -954,10 +954,16 @@ export function* simulateSBGen(bars, cfg) {
     const l = t.legs[k]; if (l.p > b.h || l.p < b.l) l.p = Math.min(b.h, Math.max(b.l, l.p));   // JAVÍTVA 2026-12-06: a töltési ár sem lehet a gyertyán kívül
     // 2026-12-07 (V.dynL, Zsófi: „a lebegő mínusz legfeljebb 65 %”): töltés előtti krach-keret – ha a láb (pl. GP-re, jelre vagy piacira húzva)
     //  a számla azonos irányú köreivel együtt a stresszáron többet veszítene, mint a tőke crashEq-része, a láb mérete addig csökken, amíg belefér
-    if (V.fillCap && k >= 1 && t.sub && !t.ext && !t.hg && l.units > 0) { const a = t.sub, allow = (V.crashEq ?? cfg.crashEq ?? 0.9) * sizeEq(a, t);
+    // V.fillEq (2026-12-13): a töltéskori keret saját határa – pl. 0,95 = a stresszáron se fogyjon el a tőke (likvidációs határ), a 60 %-os kényelmi keret helyett
+    if (V.fillCap && k >= 1 && t.sub && !t.ext && !t.hg && l.units > 0) { const a = t.sub, allow = (V.fillEq ?? V.crashEq ?? cfg.crashEq ?? 0.9) * sizeEq(a, t);
       const oth = trades.filter(x => x !== t && !x.ext && !x.hg && x.sub === a && x.dir === t.dir && (x.state === "aktív" || x.state === "vár")).reduce((y, x) => y + Math.max(0, crashLoss(x, l.p)), 0);
       if (oth + crashLoss(t, l.p) > allow) { const u0 = l.units; let lo = 0, hi = u0; for (let it = 0; it < 30; it++) { const m = (lo + hi) / 2; l.units = m; if (oth + crashLoss(t, l.p) > allow) hi = m; else lo = m; }
         l.units = lo; l.why += ` (krach-keret: ${f3(u0 * t.unit)} → ${f3(lo * t.unit)} db)`; wlog(t, `${side(t.dir)} DCA${k} a krach-kerethez csökkentve: ${f3(lo * t.unit)} db`); } }
+    // kísérlet V.levCap (Zsófi, 2026-12-13 – a beragadó visszapattanás-long kivizsgálása: a golden pocket DCA 4,6× áttételre hizlalta a kört):
+    //  DCA-töltéskor az azonos irányú nyitott pozíciók névértéke a lábbal együtt legfeljebb V.levCap × a teljes tőke (minden alszámla) lehet
+    if (V.levCap && k >= 1 && !t.ext && !t.hg && l.units > 0) { const eqAll = cfg.sbAccs.reduce((y, a) => y + Math.max(0, sizeEq0(a, t)), 0) || sizeEq(t.sub, t);
+      const nom = trades.filter(x => !x.ext && !x.hg && x.dir === t.dir && x.state === "aktív" && x.open > 0).reduce((y, x) => y + x.open * l.p, 0), room = V.levCap * eqAll - nom;
+      const qWant = l.units * t.unit; if (qWant * l.p > room) { const q2 = Math.max(0, room / l.p); l.units = q2 / t.unit; l.why += ` (áttétkorlát ${V.levCap}×: ${f3(qWant)} → ${f3(q2)} db)`; wlog(t, `${side(t.dir)} DCA${k} az áttétkorláthoz csökkentve: ${f3(q2)} db`); } }
     // kísérlet V.skip0 (Zsófi, 2026-12-12 – „a nem töltött dca 1 miért számít? Ilyenkor a dca2 lesz a dca1”): a 0 méretű láb (a krach-keret miatt
     //  kinullázva) nem „tölt” (nem lép a számláló, nem mozdul a TP) – kikerül a létrából, a következő valódi láb lép a helyére
     if (V.skip0 && k >= 1 && !(l.units * t.unit >= 0.05)) { wlog(t, `${side(t.dir)} DCA${k} kihagyva – 0 db (krach-keret); a következő láb lép a helyére`);
