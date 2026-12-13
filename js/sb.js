@@ -1003,6 +1003,14 @@ export function* simulateSBGen(bars, cfg) {
       const oth = trades.filter(x => x !== t && !x.ext && !x.hg && x.sub === a && x.dir === t.dir && (x.state === "aktív" || x.state === "vár")).reduce((y, x) => y + Math.max(0, crashLoss(x, l.p)), 0);
       if (oth + crashLoss(t, l.p) > allow) { const u0 = l.units; let lo = 0, hi = u0; for (let it = 0; it < 30; it++) { const m = (lo + hi) / 2; l.units = m; if (oth + crashLoss(t, l.p) > allow) hi = m; else lo = m; }
         l.units = lo; l.why += ` (krach-keret: ${f3(u0 * t.unit)} → ${f3(lo * t.unit)} db)`; wlog(t, `${side(t.dir)} DCA${k} a krach-kerethez csökkentve: ${f3(lo * t.unit)} db`); } }
+    // kísérlet V.liqDist (Zsófi, 2026-12-13 – „a likvidációt kellene önmagában kiküszöbölni”): DCA-töltés előtt a közös számla likvidációs ára a láb
+    //  után legalább V.liqDist-re (pl. 0,4 = 40 %) legyen a töltés árától; ha közelebb lenne, a láb addig csökken, amíg belefér.
+    //  Likvidációs ár: ahol a számla tőkéje (realizált + minden nyitott kör lebegője) elfogy: P = (Σ irány·átlag·db − tőke) / Σ irány·db
+    if (V.liqDist && k >= 1 && !t.ext && !t.hg && l.units > 0) { const S1 = cfg.sbAccs || [t.sub], e0 = S1.reduce((x, s) => x + base(s, t) + (realSub[s] || 0), 0);
+      const ts1 = trades.filter(x => !x.ext && !x.hg && x.state === "aktív" && x.open > 0), N0 = ts1.reduce((x, y) => x + y.dir * y.open, 0), K0 = ts1.reduce((x, y) => x + y.dir * y.avg * y.open, 0);
+      const ok = u => { const q = u * t.unit, N = N0 + t.dir * q, K = K0 + t.dir * l.p * q; if (Math.abs(N) < 1e-9) return true; const P = (K - e0) / N; if (N > 0 ? P <= 0 : false) return true; return Math.abs(l.p - P) / l.p >= V.liqDist; };
+      if (!ok(l.units)) { const u0 = l.units; let lo = 0, hi = u0; for (let it = 0; it < 30; it++) { const m = (lo + hi) / 2; if (ok(m)) lo = m; else hi = m; }
+        l.units = ok(lo) ? lo : 0; l.why += ` (likvidációs távolság ${Math.round(V.liqDist * 100)} %: ${f3(u0 * t.unit)} → ${f3(l.units * t.unit)} db)`; wlog(t, `${side(t.dir)} DCA${k} a likvidációs távolsághoz csökkentve: ${f3(l.units * t.unit)} db`); } }
     // kísérlet V.levCap (Zsófi, 2026-12-13 – a beragadó visszapattanás-long kivizsgálása: a golden pocket DCA 4,6× áttételre hizlalta a kört):
     //  DCA-töltéskor az azonos irányú nyitott pozíciók névértéke a lábbal együtt legfeljebb V.levCap × a teljes tőke (minden alszámla) lehet
     if (V.levCap && k >= 1 && !t.ext && !t.hg && l.units > 0) { const eqAll = cfg.sbAccs.reduce((y, a) => y + Math.max(0, sizeEq0(a, t)), 0) || sizeEq(t.sub, t);
