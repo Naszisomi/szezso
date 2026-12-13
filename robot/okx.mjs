@@ -13,6 +13,7 @@ const cfgRest = (() => { try { return JSON.parse(fs.readFileSync(path.join(DATA_
 export const REST = String(process.env.SZEZSO_OKX_REST || cfgRest || "https://www.okx.com").replace(/\/$/, "");
 export const PUBLIC_REST = "https://www.okx.com";
 
+export const okxHooks = { onAuth: null };
 export class OkxError extends Error { constructor(msg, code, data) { super(msg); this.code = code; this.data = data; } }
 
 // (2026-12-13) író kérések fehérlistája: csak megbízás, módosítás, törlés, feltételes megbízás, áttét és pozíció-mód. Minden más
@@ -40,6 +41,8 @@ export class Okx {
     if (this.demo) h["x-simulated-trading"] = "1";
     const r = await fetch(REST + path, { method, headers: h, body: b || undefined });
     const j = await r.json().catch(() => ({ code: String(r.status), msg: r.statusText }));
+    // (2026-12-13) az OKX az API-kulcsot utasította el (501xx: kulcs, aláírás, jog, IP-cím) – a robot riaszt (main.mjs: okxHooks.onAuth)
+    if (j.code !== "0" && (/^501\d\d$/.test(String(j.code)) || r.status === 401) && okxHooks.onAuth) { try { okxHooks.onAuth(this.name, j.code, j.msg || r.statusText || ""); } catch {} }
     if (j.code !== "0") throw new OkxError(`OKX ${method} ${path}: ${j.code} ${j.msg || ""} ${JSON.stringify(j.data || "").slice(0, 300)}`, j.code, j.data);
     return j.data;
   }

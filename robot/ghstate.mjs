@@ -37,6 +37,9 @@ export class GhState {
     catch (e) { if (!/ 409| 422/.test(e.message) || this.retry) throw e; this.shas[p] = null; this.retry = true; try { return await this.putText(p, text, msg); } finally { this.retry = false; } }
     this.shas[p] = j.content && j.content.sha; return true;
   }
+  // (2026-12-13) egy szövegfájl olvasása a tárolóból (nincs: null)
+  async getText(p) { const cur = await this.api(`/repos/${this.repo}/contents/${p}?ref=${this.branch}`, { allow404: true }); if (!cur) return null;
+    this.shas = this.shas || {}; this.shas[p] = cur.sha; return Buffer.from(cur.content || "", "base64").toString("utf8"); }
   async put(obj, msg) {
     if (!this.sha) { const cur = await this.api(`/repos/${this.repo}/contents/${this.path}?ref=${this.branch}`, { allow404: true }); this.sha = cur && cur.sha || null; }
     const body = { message: msg || `állapot ${new Date().toISOString().slice(0, 16)}`, branch: this.branch,

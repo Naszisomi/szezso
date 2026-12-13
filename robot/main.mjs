@@ -11,8 +11,8 @@ import http from "http";
 import readline from "readline";
 import { execFile } from "child_process";
 import { fileURLToPath } from "url";
-import { DATA_DIR, loadKeys } from "./keystore.mjs";
-import { Okx, instrument, REST } from "./okx.mjs";
+import { DATA_DIR, loadKeys, deviceBound, DPAPI } from "./keystore.mjs";
+import { Okx, instrument, REST, okxHooks } from "./okx.mjs";
 import { makeEngine, RULES, REAL_V } from "./engine.mjs";
 import { desiredState } from "./desired.mjs";
 import { plan, execute, readActual, idOf } from "./reconcile.mjs";
@@ -115,12 +115,18 @@ function lebego() { try { const tr = (status.trades || []).filter(t => t.open > 
     const tot = Object.values(status.accounts || {}).reduce((a, x) => a + ((x.pnl && x.pnl.upl) || 0), 0);
     return `körök lebegője: ${per || "nincs nyitott kör"}\nösszes lebegő (OKX): ${hu(tot, 0)} $`; } catch { return ""; } }
 function baj(title, text, key, fix) { notify(title, `${text}\n${lebego()}\njavaslat: ${fix}`, key); }
+// (2026-12-13, Zsófi: „a tabletemre kérek minden infót”) ha az OKX a kulcsot utasítja el (rossz kulcs, aláírás, jog, IP-cím), azonnali Telegram
+okxHooks.onAuth = (sub, code, msg) => baj("🔑 szezso – az OKX elutasította a robot kulcsát", `${sub}: ${code} ${String(msg).slice(0, 160)} – amíg ez tart, a robot NEM tud megbízást adni (a nyitott pozíciók a tőzsdén maradnak)`, "auth:" + sub + ":" + code,
+  "nézd meg az OKX-en a kulcsot (törölték? jogok? IP-cím változott?); szükség esetén az OKX alkalmazásban kézzel zárhatsz vagy tehetsz TP-t");
 
 function ask(q) { return new Promise(res => { const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
   rl._writeToOutput = s => rl.output.write(/\r|\n/.test(s) ? "\n" : s.startsWith(q) ? q : "•"); rl.question(q, a => { rl.close(); res(a.trim()); }); }); }
 
 const pin = process.env.SZEZSO_PIN || await ask("PIN: ");
 const keys = loadKeys(pin), demo = cfg.mode === "demo";
+log("indulás", deviceBound() ? "kulcsfájl: ehhez a géphez kötve (Windows DPAPI + PIN)" : `figyelmeztetés: a kulcsfájl NINCS géphez kötve${DPAPI ? "" : " (ezen a rendszeren nincs Windows DPAPI)"} – csak a PIN védi`);
+// (2026-12-13) a Telegram már itt indul, hogy az induláskori kulcs-elutasításról is szóljon
+if (keys.telegram) { try { const { Tg } = await import("./telegram.mjs"); tg = new Tg(keys.telegram); log("indulás", "Telegram: be (belépés, DCA, zárás, riasztás)"); } catch (e) { log("figyelmeztetés", "Telegram: " + e.message); } }
 const ex = {}; for (const sub of Object.keys(cfg.accounts)) { const k = keys[sub + (demo ? ":demo" : "")]; if (k) ex[sub] = new Okx(k, { demo, name: sub }); }
 // 2026-12-08 (Zsófi: „a valóságban egy számlán, virtuálisan az eredeti koncepció szerint” – „maradjon a 60 %”): cfg.oneAccount = a valós
 //  OKX-számla neve (pl. "Fő"). A stratégia a cfg.accounts virtuális számláival számol (a v4.81 közös krach-kerettel), a robot MINDEN kört
@@ -203,8 +209,26 @@ if (keys.google) { try { drive = new Drive(loadClient(), keys.google.refresh); l
   catch (e) { log("figyelmeztetés", "Drive: " + e.message); } }
 // GitHub-állapot (2026-12-07): óránként (és szünetnél) a privát tárolóba – Claude óránkénti figyelése ebből olvas. Kulcs nincs benne.
 let gh = null, ghErr = null;
-if (keys.telegram) { try { const { Tg } = await import("./telegram.mjs"); tg = new Tg(keys.telegram); log("indulás", "Telegram: be (belépés, DCA, zárás, riasztás)"); } catch (e) { log("figyelmeztetés", "Telegram: " + e.message); } }
 if (keys.github) { try { gh = new GhState(keys.github); log("indulás", `GitHub-állapot: ${keys.github.repo} (óránként)`); } catch (e) { log("figyelmeztetés", "GitHub-állapot: " + e.message); } }
+// (2026-12-13, Zsófi: „ha Soma gépe tönkre menne … a laptop lesz a tartalék”) EGY PÉLDÁNY: a futó robot 2 percenként életjelet ír a privát
+//  tárolóba (peldany.json: melyik gép, mikor). Induláskor, ha egy MÁSIK gép 6 percen belül jelzett, ez a példány NEM indul (a két robot
+//  kétszer adna megbízást). Ha a másik gép 6 percnél régebben hallgat (kiesett), ez átveszi és szól. A futó példány minden életjelnél
+//  megnézi, nem vette-e át közben más gép – ha igen, vészleállít (nem ad több megbízást) és riaszt. Kulcs nincs a fájlban, csak a gép neve.
+const HOST = (await import("os")).hostname() + ":" + (await import("crypto")).createHash("sha1").update(DATA_DIR).digest("hex").slice(0, 6);
+let peerLock = null;
+if (cfg.mode !== "dry") {
+  if (!gh) log("figyelmeztetés", "nincs GitHub-állapot beállítva – az „egy példány” védelem és a külső életjel-figyelés NEM működik (node robot/keys.mjs github)");
+  else { let j = null; try { const t = await gh.getText("peldany.json"); j = t ? JSON.parse(t) : null; } catch (e) { log("figyelmeztetés", "példány-ellenőrzés: " + e.message); }
+    if (j && j.host !== HOST && Date.now() - j.t < 6 * 60000) { const m = `egy MÁSIK gép (${j.host}) ${Math.round((Date.now() - j.t) / 1000)} mp-e még futtatta a robotot – ez a példány nem indul, nehogy kétszer adjon megbízást. Ha a másik gép tényleg leállt, 6 perc múlva próbáld újra.`;
+      log("vészleállító", m); console.log("\n" + m + "\n"); if (tg) await tg.send("⛔ szezso – a tartalék gép NEM indult: " + m).catch(() => {}); process.exit(2); }
+    if (j && j.host !== HOST) { log("indulás", `átvétel: az előző gép (${j.host}) ${Math.round((Date.now() - j.t) / 60000)} perce hallgat – ez a gép (${HOST}) viszi tovább`); if (tg) tg.send(`🔁 szezso – ÁTVÉTEL: a robot mostantól ezen a gépen fut (${HOST}); az előző (${j.host}) ${Math.round((Date.now() - j.t) / 60000)} perce nem jelzett.`).catch(() => {}); }
+    const beat = async () => { try { const t = await gh.getText("peldany.json"), o = t ? JSON.parse(t) : null;
+        if (o && o.host !== HOST && o.t > (peerLock || 0)) { const m = `egy másik gép (${o.host}) vette át a robotot – ez a gép (${HOST}) kilép, nem ad több megbízást (a függő megbízásokat a másik gép kezeli)`;
+          log("vészleállító", m); if (tg) await tg.send("🛑 szezso – KÉT ROBOT: " + m).catch(() => {}); process.exit(2); }
+        peerLock = Date.now(); await gh.putText("peldany.json", JSON.stringify({ host: HOST, t: peerLock, mode: cfg.mode, v: RULES.v }), "életjel"); }
+      catch (e) { log("figyelmeztetés", "életjel (GitHub): " + e.message); } };
+    peerLock = Date.now();   // ami most a fájlban van, az ennél régebbi – csak az ezután más gép által írt bejegyzés számít átvételnek
+    await beat(); setInterval(beat, 120000); } }
 // (2026-12-10, Zsófi) a napló (log.jsonl) óránként a privát tárolóba is: naplo/log-ÉÉÉÉ-HH-NN.jsonl (UTC-nap), így Somának nem kell
 //  külön elküldenie. Csak a log.jsonl sorai (config.json és keys.enc SOHA), tokenszűréssel; nap váltásakor az előző nap egyszer még véglegesítve.
 async function pushLogGh() {
