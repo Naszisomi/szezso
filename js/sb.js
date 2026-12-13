@@ -221,10 +221,12 @@ export function* simulateSBGen(bars, cfg) {
       ...lvlAt(b.t).map(l => ({ G: l.p + d * 0.1 * a, src: l.src }))];
     const zs = cand.filter(o => d * (P - o.G) > 0 && d * (P - o.G) <= dist && d * (t.avg - o.G) > 0).sort((x, y) => d * (y.G - x.G));
     const o = zs[0]; if (!o) return;
-    const tgt = o.G * (1 + d * 0.01), Q = t.open, A0 = t.avg; if (!(d * (A0 - tgt) > 0)) return;
+    // kísérlet V.gpTgt (Zsófi, 2026-12-13): az új átlag a GP fölé ennyire kerüljön (alap 0,01 = 1 %); V.gpRem („ne használhassa fel az összeset”):
+    //  a GP-láb legfeljebb a hátralévő tervezett keret ekkora részét viheti el (alap 1), a többi a mélyebb lábakon marad
+    const tgt = o.G * (1 + d * (V.gpTgt ?? 0.01)), Q = t.open, A0 = t.avg; if (!(d * (A0 - tgt) > 0)) return;
     const qNeed = Q * d * (A0 - tgt) / (d * (tgt - o.G)); let rem = 0; for (let j = k; j < t.legs.length; j++) rem += t.legs[j].units * t.unit;
     // V.lvlSize = "leg": a nem-GP szinteken (GY, VPOC) csak a soron következő láb mérete (a láb csak az árszintre kerül)
-    const q = (V.lvlSize ?? cfg.lvlSize) === "leg" && !/golden/.test(o.src) ? Math.min(qNeed, t.legs[k].units * t.unit) : Math.min(qNeed, rem); if (!(q > 0)) return;
+    const q = (V.lvlSize ?? cfg.lvlSize) === "leg" && !/golden/.test(o.src) ? Math.min(qNeed, t.legs[k].units * t.unit) : Math.min(qNeed, rem * (V.gpRem ?? 1)); if (!(q > 0)) return;
     // V.gpCap = x (Zsófi, 2026-12-07 – „a koncentrációt kell javítani”): a GP csak ÁTHELYEZI a soron következő DCA-lábat (a te fix létrádból a
     //  legközelebbit), legfeljebb x-szeres méretre; a mélyebb fix lábak megmaradnak (a többlet arányosan tőlük jön). A láb így nem 6 egység lesz.
     if (V.gpCap) { const uk = t.legs[k].units * t.unit, qq = Math.min(Math.max(qNeed, uk), V.gpCap * uk, rem); if (!(qq > 0)) return;
