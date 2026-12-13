@@ -31,7 +31,9 @@ export function wyComboScan(bars, barSec, opt = {}) {
   const tf = barSec <= 900 ? "15m" : barSec <= 3600 ? "1h" : barSec <= 14400 ? "4h" : "1D", good = new Set(CANDLE_GOOD.filter(g => g.tf === tf).map(g => g.name));
   try { for (const c of candleScan(B)) if (c.kind === "fordulós" && c.dir && (c.strong || good.has(c.name))) put(c.i, c.dir, "gyertya", c.name + (c.strong ? " (szinten, volumennel)" : "")); } catch (e) { /* */ }
   // 3) CRT (klasszikus, késleltetett, szökőgyertyás)
-  try { for (const c of crtSignals(B, A, 0)) put(c.i, c.dir, "CRT", c.kind); } catch (e) { /* */ }
+  // JAVÍTVA 2026-12-13 (az indikátor-értékelőlap találta): a „CRT + szökő” a 3. gyertya testét is nézi, ezért csak az i+1. gyertya zárásakor
+  //  ismert – eddig az i. gyertyára került, így a visszamérésben egy gyertyát előre látott (élőben a robot amúgy is csak egy gyertyával később látja)
+  try { for (const c of crtSignals(B, A, 0)) put(c.kind === "CRT + szökő" ? c.i + 1 : c.i, c.dir, "CRT", c.kind); } catch (e) { /* */ }
   // 4) volumendivergencia: 3 gyertyás, és a pivotos (5 gyertyás pivot – a megerősítés gyertyáján)
   for (const v of vol3(B, 0)) put(v.b, v.bear ? -1 : 1, "voldiv", "3 gyertyás");
   try { for (const v of volDivergence(B, 5, 1e9)) if (!v.live) put(v.b + 5, v.bear ? -1 : 1, "voldiv", "pivot"); } catch (e) { /* */ }
