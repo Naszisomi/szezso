@@ -803,7 +803,16 @@ export function* simulateSBGen(bars, cfg) {
     }
     if (V.oneAcct) { const ts1 = trades.filter(t => !t.ext && t.sub && t.state === "aktív" && t.open > 0), w1 = t => t.dir > 0 ? b.l : b.h; if (!ts1.length) return false;
       const S1 = SUBS1(), e0 = S1.reduce((x, s) => x + base(s, b.t) + (realSub[s] || 0), 0), e1 = e0 + ts1.reduce((x, t) => x + t.dir * (w1(t) - t.avg) * t.open, 0);
-      const r1 = e0 > 0 ? e1 / e0 : 1; if (!minEq["együtt"] || r1 < minEq["együtt"].r) minEq["együtt"] = { r: r1, t: b.t, eq: e1, eq0: e0 };
+      const r1 = e0 > 0 ? e1 / e0 : 1;
+      // kísérlet V.eqFloor1 (Zsófi, 2026-12-13 – „nem likvidálódhat semmi”, a krach-keret lyuka): a közös cross számla vészféke – ha a számla tőkéje
+      //  a gyertyán a realizált tőke V.eqFloor1-részére esne, minden kör ott zárul piaci áron (+csúszás); így likvidáció nem lehet (valódi veszteség marad)
+      const F1 = V.eqFloor1; if (F1 && r1 <= F1) { const N = ts1.reduce((x, t) => x + t.dir * t.open, 0), K = ts1.reduce((x, t) => x + t.dir * t.avg * t.open, 0);
+        let P = Math.abs(N) > 1e-9 ? (F1 * e0 - e0 + K) / N : (N >= 0 ? b.l : b.h); P = Math.min(b.h, Math.max(b.l, P)); const slip = V.floorSlip ?? 0.003; P = N > 0 ? P * (1 - slip) : P * (1 + slip);
+        const eF = e0 + ts1.reduce((x, t) => x + t.dir * (P - t.avg) * t.open, 0); if (!minEq["együtt"] || eF / e0 < minEq["együtt"].r) minEq["együtt"] = { r: eF / e0, t: b.t, eq: eF, eq0: e0 };
+        for (const t of ts1) { closePart(t, t.open, P, b, `VÉSZFÉK: a közös számla tőkéje a ${Math.round(F1 * 100)} %-ra esett – minden kör zárva`, TAKER_); wlog(t, "közös számla vészfék"); }
+        for (const t of trades) if (!t.ext && t.sub && t.state === "vár") { t.state = "lejárt"; t.closeT = b.t; }
+        (floorHits = floorHits || []).push({ t: b.t, sub: "együtt", eq: eF, eq0: e0, px: P }); return true; }
+      if (!minEq["együtt"] || r1 < minEq["együtt"].r) minEq["együtt"] = { r: r1, t: b.t, eq: e1, eq0: e0 };
       if (e1 > ts1.reduce((x, t) => x + (V.mm ?? 0.01) * t.open * w1(t), 0)) return false;
       for (const t of ts1) { closePart(t, t.open, w1(t), b, "LIKVIDÁLVA (a közös cross számla tőkéje elfogyott)", TAKER_); wlog(t, "közös számla likvidálva"); }
       for (const t of trades) if (!t.ext && t.sub && t.state === "vár") { t.state = "lejárt"; t.closeT = b.t; }
@@ -977,7 +986,11 @@ export function* simulateSBGen(bars, cfg) {
     // 2026-12-07 (V.dynL, Zsófi: „a lebegő mínusz legfeljebb 65 %”): töltés előtti krach-keret – ha a láb (pl. GP-re, jelre vagy piacira húzva)
     //  a számla azonos irányú köreivel együtt a stresszáron többet veszítene, mint a tőke crashEq-része, a láb mérete addig csökken, amíg belefér
     // V.fillEq (2026-12-13): a töltéskori keret saját határa – pl. 0,95 = a stresszáron se fogyjon el a tőke (likvidációs határ), a 60 %-os kényelmi keret helyett
-    if (V.fillCap && k >= 1 && t.sub && !t.ext && !t.hg && l.units > 0) { const a = t.sub, allow = (V.fillEq ?? V.crashEq ?? cfg.crashEq ?? 0.9) * sizeEq(a, t);
+    // kísérlet V.ddCap (Zsófi, 2026-12-13 – „Igen”: csak mély mínusznál fékező DCA-keret): a fenti töltéskori krach-keret CSAK akkor él, ha a teljes
+    //  számla (minden alszámla) lebegő vesztesége a töltés árán eléri a tőke V.ddCap-részét (pl. 0,2 = 20 %); normál időben a DCA változatlan
+    const ddOn = V.ddCap && k >= 1 && !t.ext && !t.hg && (() => { const eqAll = cfg.sbAccs.reduce((y, a) => y + Math.max(0, base(a, t) + (realSub[a] || 0)), 0);
+      const upl = trades.filter(x => !x.ext && !x.hg && x.state === "aktív" && x.open > 0).reduce((y, x) => y + x.dir * (l.p - x.avg) * x.open, 0); return eqAll > 0 && -upl >= V.ddCap * eqAll; })();
+    if ((V.fillCap || ddOn) && k >= 1 && t.sub && !t.ext && !t.hg && l.units > 0) { const a = t.sub, allow = (V.fillEq ?? V.crashEq ?? cfg.crashEq ?? 0.9) * sizeEq(a, t);
       const oth = trades.filter(x => x !== t && !x.ext && !x.hg && x.sub === a && x.dir === t.dir && (x.state === "aktív" || x.state === "vár")).reduce((y, x) => y + Math.max(0, crashLoss(x, l.p)), 0);
       if (oth + crashLoss(t, l.p) > allow) { const u0 = l.units; let lo = 0, hi = u0; for (let it = 0; it < 30; it++) { const m = (lo + hi) / 2; l.units = m; if (oth + crashLoss(t, l.p) > allow) hi = m; else lo = m; }
         l.units = lo; l.why += ` (krach-keret: ${f3(u0 * t.unit)} → ${f3(lo * t.unit)} db)`; wlog(t, `${side(t.dir)} DCA${k} a krach-kerethez csökkentve: ${f3(lo * t.unit)} db`); } }
