@@ -367,6 +367,7 @@ export function* simulateSBGen(bars, cfg) {
         return c; };
       for (const x of patterns2(B, ms / 1000, Infinity, { flag2: V.flag2 }).sig) { if (/CRT|Turtle/.test(x.name) || !/kitörés|reteszt/.test(x.belepo || "")) continue;
         const c = conf(x.i, x.dir); if (c.length < +V.patTr) continue;
+        if (V.patTrL && x.dir > 0 && c.length < V.patTrL) continue;   // kísérlet (2026-12-13): a long kitöréshez szigorúbb küszöb (V.patTrL megerősítés)
         if (V.patTrF && !htfOk(tf, x.t + ms, x.dir)) continue;
         if (V.patTrW4 && tf === "15m" && !(HT["4h"] && HT["4h"].sp.some(q => q.from <= x.t + ms && x.t + ms < q.to && q.dir === x.dir))) continue;   // V.patTrW4: a 15m-es jel csak megerősített, egyirányú 4h Wyckoff-tartományban
         // V.patTrCo (2026-12-10, Zsófi: „Mehet így”): társjel – "rs": relatív erő a BTC-hez ≥ V.patTrRs σ (alap 1) a minta irányában
