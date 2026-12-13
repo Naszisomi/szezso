@@ -634,6 +634,15 @@ async function heartbeat() {
   }
 }
 if (cfg.mode !== "dry") { log("indulás", `életjel: ${DEADMAN} mp-es visszaszámlálás, 30 mp-enként frissítve`); await heartbeat(); setInterval(heartbeat, 30000); }
+// (2026-12-13) külső életjel-figyelő (node robot/keys.mjs elet): percenként csönget, de CSAK ha az utolsó ciklus 3 percen belül sikeres volt –
+//  így a figyelő akkor is szól, ha a folyamat él, de beragadt vagy folyton hibázik. Vészleállásnál a „/fail” címre csönget (azonnali riasztás).
+if (keys.elet && keys.elet.url) { const U = keys.elet.url; let pErr = null;
+  const ping = async () => { const ok = status.last && Date.now() - status.last < 180000, bad = S.halt;
+    if (!ok && !bad) return;
+    try { const r = await fetch(bad ? U + "/fail" : U, { method: "POST", body: bad ? `vészleállás: ${S.haltWhy || ""}`.slice(0, 200) : `v${RULES.v} ${cfg.mode}` }); if (!r.ok) throw new Error("válasz " + r.status); if (pErr) { log("életjel", "külső figyelő: újra elérhető"); pErr = null; } }
+    catch (e) { if (!pErr) log("figyelmeztetés", "külső életjel-figyelő nem érhető el (a kereskedést nem érinti): " + e.message); pErr = e.message; } };
+  log("indulás", "külső életjel-figyelő: be (percenként)"); setInterval(ping, 60000); setTimeout(ping, 5000); }
+else if (cfg.mode === "live") log("figyelmeztetés", "nincs külső életjel-figyelő beállítva – ha a gép kiesik, senki nem szól (node robot/keys.mjs elet)");
 
 // frissítés (2026-12-05): 15 percenként megnézi a GitHubot (git fetch). Ha van új verzió: száraz futásban és demóban
 //  (autoUpdate: "demo", az alap) a következő ciklus UTÁN kilép 75-ös kóddal, és a figyelő (run.mjs, start-robot.cmd) letölti,

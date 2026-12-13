@@ -4,6 +4,7 @@
 //   node robot/keys.mjs list          – a tárolt kulcsok NEVEI (a kulcsot nem mutatja)
 //   node robot/keys.mjs del Fő [demo] – törlés
 //   node robot/keys.mjs telegram      – értesítés Telegramon (belépés, DCA, zárás, riasztás)
+//   node robot/keys.mjs elet          – külső életjel-figyelő csöngetési címe (pl. healthchecks.io) – külön csatornán szól, ha a robot elhallgat
 //   node robot/keys.mjs github        – privát GitHub-tároló az állapot-tükörhöz (Claude óránkénti figyelése)
 //   node robot/keys.mjs check         – minden kulcs jogainak ellenőrzése az OKX-en (kivonási jog esetén figyelmeztet)
 import readline from "readline";
@@ -31,6 +32,15 @@ if (cmd === "add" && name) {
   try { const c = await o.checkPerm(); console.log(`Rendben: jogok ${c.perm}, pozíció-mód ${c.posMode}.`); }
   catch (e) { console.log("Nem mentettem: " + e.message); process.exit(1); }
   keys[slot(name)] = { key, secret, pass }; saveKeys(pin, keys); console.log("Elmentve, titkosítva.");
+} else if (cmd === "elet") {
+  // (2026-12-13, Zsófi: „a külső lenne jó … nem keveredne a telegramosokkal”) külső életjel-figyelő (pl. healthchecks.io): a robot percenként
+  //  „csönget” a megadott címre, ha az utolsó ciklusa 3 percen belül sikeres volt; ha a csöngetés elmarad, a szolgáltatás a SAJÁT csatornáján szól.
+  //  A cím titkos (aki ismeri, „élőnek” mutathatná a robotot), ezért itt, a PIN-nel titkosított fájlban van – a config.json-ba és a repóba nem kerül.
+  const url = await ask("A figyelő csöngetési címe (https://hc-ping.com/…): ", true);
+  if (!/^https:\/\/[\w.-]+\/[\w/-]{8,}$/.test(url)) { console.log("Ez nem tűnik csöngetési címnek (https://…)."); process.exit(1); }
+  try { const r = await fetch(url, { method: "POST", body: "próba – a robot beállítása" }); if (!r.ok) throw new Error("válasz: " + r.status); }
+  catch (e) { console.log("Nem mentettem – a cím nem érhető el: " + e.message); process.exit(1); }
+  keys.elet = { url }; saveKeys(pin, keys); console.log("Elmentve, titkosítva. A figyelőben most egy próbacsöngetésnek kell látszania.");
 } else if (cmd === "github") {
   // 2026-12-07: az állapot-tükör privát GitHub-tárolóba (ghstate.mjs) – finomhangolt token, csak ehhez a tárolóhoz, csak Contents írás
   console.log("GitHub-állapot: PRIVÁT tároló + finomhangolt token (Repository access: csak ez a tároló; Permissions: Contents – Read and write).");
