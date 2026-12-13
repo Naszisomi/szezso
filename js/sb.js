@@ -333,6 +333,7 @@ export function* simulateSBGen(bars, cfg) {
     if (g && !(L.done !== false && L.t + st >= g.t + ms)) m.pop(); return m; };
   let MAGH = null, MAGHi = null, MAGG = null;
   const XEV = new Map(); const xev = (T, o) => { const L = XEV.get(T) || []; L.push(o); XEV.set(T, L); };
+  const PTX = {};
   // kísérlet (V.patTr = a kötelező megerősítések száma 0–4; Zsófi, 2026-12-10 – „Mintakereskedés”): a Minták v2 kitörés- és retesztjelei
   //  15m / 1h / 4h-n (a CRT TBS/TWS és a Turtle Soup nélkül) belépőként, DCA-körként, TP a minta célja (ha ≥ 0,5 ATR, különben ±3 %).
   //  Megerősítés (a jel gyertyáján és az előtte lévő 4-en, a jel irányában): CRT · színezett volumengyertya (≥ 2,5× a 20 gyertyás medián,
@@ -353,7 +354,17 @@ export function* simulateSBGen(bars, cfg) {
     for (const tf of TFS) { const ms = MS[tf]; if (!ms) continue; const B = agg(ms); if (B.length < 80) continue; const AA = atrG(B);
       let sc = null; try { sc = wyComboScan(B, ms / 1000); } catch (e) { sc = null; }
       const conf = (i, d) => { if (!sc) return []; const k = d > 0 ? 0 : 1, got = new Set(); for (let j = Math.max(0, i - 4); j <= i; j++) for (const x of sc.S[k][j] || []) got.add(x.k);
-        const c = []; if (got.has("CRT")) c.push("CRT"); if (got.has("volumen")) c.push("volumengyertya"); if (got.has("voldiv")) c.push("volumendiv"); if (got.has("fib") || got.has("likviditás")) c.push("kulcsár"); return c; };
+        const c = []; if (got.has("CRT")) c.push("CRT"); if (got.has("volumen")) c.push("volumengyertya"); if (got.has("voldiv")) c.push("volumendiv"); if (got.has("fib") || got.has("likviditás")) c.push("kulcsár");
+        // kísérlet V.patTrX2 (Zsófi, 2026-12-13 – „nem csak 2 jel esik egybe … a btc is elért egy markáns határvonalat”): további megerősítések –
+        //  napi CRT (az utolsó 2 napban azonos irányú napi CRT: az előző nap alját/tetejét kisöpörte és visszazárt) · BTC iránya (a BTC 1h záró az 50-es EMA-ja megfelelő oldalán)
+        if (V.patTrX2) { const T = B[i].t + ms;
+          const D1 = PTX.d1 || (PTX.d1 = (() => { const G = []; for (const x of bars) { const k = Math.floor(x.t / 86400000) * 86400000, g = G[G.length - 1]; if (g && g.t === k) { g.h = Math.max(g.h, x.h); g.l = Math.min(g.l, x.l); g.c = x.c; } else G.push({ t: k, h: x.h, l: x.l, c: x.c }); } return G; })());
+          for (let k = D1.length - 1; k >= 1; k--) { const E = D1[k].t + 86400000; if (E > T) continue; if (T - E > 2 * 86400000) break; const A = D1[k - 1], X = D1[k];
+            if (d > 0 ? X.l < A.l && X.c > A.l && X.c < A.h : X.h > A.h && X.c < A.h && X.c > A.l) { c.push("napi CRT"); break; } }
+          const BT = globalThis.szezsoBtc1h; if (BT && BT.length) { if (!PTX.be) { const k2 = 2 / 51; let e = null; PTX.be = BT.map(x => e = e == null ? x.c : e + (x.c - e) * k2); }
+            let lo = 0, hi = BT.length - 1, j = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (BT[m].t + 3600000 <= T) { j = m; lo = m + 1; } else hi = m - 1; }
+            if (j >= 50 && d * (BT[j].c - PTX.be[j]) > 0) c.push("BTC-irány"); } }
+        return c; };
       for (const x of patterns2(B, ms / 1000, Infinity, { flag2: V.flag2 }).sig) { if (/CRT|Turtle/.test(x.name) || !/kitörés|reteszt/.test(x.belepo || "")) continue;
         const c = conf(x.i, x.dir); if (c.length < +V.patTr) continue;
         if (V.patTrF && !htfOk(tf, x.t + ms, x.dir)) continue;
