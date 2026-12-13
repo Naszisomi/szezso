@@ -2476,6 +2476,7 @@ export function* simulateSBGen(bars, cfg) {
 //  félben van – Zsófi: „ott a belugás diszkont és prémiumszűrő a kódban” (short prémiumban, long diszkontban). Fél méret,
   //  sekély DCA (belépő, a minta érvénytelenítési szintje, +4 %, +8 %), cél a minta mért célja (rés elé igazítva), haszonkulccsal.
   var PGS = null, PGI = 0;
+  var PG4 = {};
   function patGapStep(i, b) { const T = b.t + 300000; if (T % 900000 !== 0 || halted || V.noSB || sbDead) return;
     if (!PGS) { PGI = 0; PGS = []; /* 2026-12-08 javítás: a „var PGI = 0” sor csak a szimuláció UTÁN fut le – addig PGI undefined volt, ezért a minta-belépő sosem nyílt */ for (const [ms, sec, W] of [[900000, 900, 50], [3600000, 3600, 50]]) { const B = agg(ms), r = patterns2(B, sec, 1e9);
         for (const x of r.sig) { if (!/ék|háromszög|csatorna|zászló|fej-váll/.test(x.name) || x.belepo === "visszateszt") continue; const k = B.findIndex(y => y.t === x.t); if (k < W) continue;
@@ -2489,7 +2490,13 @@ export function* simulateSBGen(bars, cfg) {
       const gp = etapGaps().filter(g => g.from <= x.from + 21600000 && g.to > x.from && (d < 0 ? g.lo <= x.ext && g.hi >= x.ext * 0.997 : g.hi >= x.ext && g.lo <= x.ext * 1.003));
       if (!gp.length) continue;                                                      // nem rés állította meg
       let tp = x.tgt; const MIN = V.etapMin ?? 0.015; if (d * (tp - e) / e < MIN) continue;
-      const t = openRk(d, b, e, null, V.pgX ?? 0.5, d > 0 ? "Minta + rés long" : "Minta + rés short", `${x.name} – a mozgást egy rés állította meg (${f3(gp[0].lo)}–${f3(gp[0].hi)})`, atr[i], TAKER_, curLines);
+      // kísérlet V.pgLowX (Zsófi, 2026-12-13 – „a mostani jelkombónál nyílt short nem volt jó helyen (alsó)” … „a tömegelésben igazad van”): ha a belépő a 4h
+      //  utolsó 50 gyertyájának rossz felében van (short: alsó, long: felső), a méret × V.pgLowX
+      let pgF = V.pgX ?? 0.5; if (V.pgLowX != null) { PG4 = PG4 || {}; if (!PG4.B) { PG4.B = agg(14400000); }
+        let lo3 = 0, hi3 = PG4.B.length - 1, k4 = -1; while (lo3 <= hi3) { const m = (lo3 + hi3) >> 1; if (PG4.B[m].t + 14400000 <= T) { k4 = m; lo3 = m + 1; } else hi3 = m - 1; }
+        if (k4 >= 50) { let H4 = -Infinity, L4 = Infinity; for (let q = k4 - 49; q <= k4; q++) { H4 = Math.max(H4, PG4.B[q].h); L4 = Math.min(L4, PG4.B[q].l); }
+          const ps = H4 > L4 ? (e - L4) / (H4 - L4) : 0.5; if (d < 0 ? ps < 0.5 : ps > 0.5) { if (!V.pgLowX) continue; pgF *= V.pgLowX; } } }
+      const t = openRk(d, b, e, null, pgF, d > 0 ? "Minta + rés long" : "Minta + rés short", `${x.name} – a mozgást egy rés állította meg (${f3(gp[0].lo)}–${f3(gp[0].hi)})`, atr[i], TAKER_, curLines);
       if (!t) continue; const S = d > 0 ? Math.min(x.stop, e * 0.99) : Math.max(x.stop, e * 1.01);
       t.legs = [{ p: e, why: "minta + rés belépő", units: 1 }, { p: S, why: "DCA1 (a minta érvénytelenítési szintje)", units: 1 }, { p: S * (1 - d * 0.04), why: "DCA2 (+4 %)", units: 2 }, { p: S * (1 - d * 0.08), why: "DCA3 (+8 %)", units: 4 }];
       { const cu = crashCapUnit(t.sub, d, t.legs, e, sizeEq(t.sub, b.t)); if (isFinite(cu)) t.unit = Math.max(0, Math.min(t.unit, Math.floor(cu * 10) / 10)); }
