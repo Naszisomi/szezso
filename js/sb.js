@@ -336,6 +336,22 @@ export function* simulateSBGen(bars, cfg) {
   const XEV = new Map(); const xev = (T, o) => { const L = XEV.get(T) || []; L.push(o); XEV.set(T, L); };
   const PTX = {};
   const LOWC = {};
+  // a robusztus jelek eseménylistája (indikátor-értékelőlap: mindkét évben és a tükrön is pozitív) – közös a V.rcE és a V.patRc számára;
+  //  minden esemény T = a jel gyertyájának ZÁRÁSA (előretekintés nélkül), d = irány, k = a jel neve
+  const robEv = () => { if (PTX.rob) return PTX.rob; const EV = [], push = (T, d, k) => { if (d) EV.push({ T, d, k }); };
+    const tfB = {}; for (const [tf, ms] of [["15m", 900000], ["1h", 3600000], ["4h", 14400000]]) tfB[tf] = { B: agg(ms), ms };
+    try { const { B, ms } = tfB["15m"], R = rsi(B.map(x => x.c)), J = kdj(B).J; for (let i = 1; i < B.length; i++) if (R[i] < 30 && J[i] < 15 && !(R[i - 1] < 30 && J[i - 1] < 15)) push(B[i].t + ms, 1, "RSI-KDJ 15m"); } catch (e) { }
+    try { const { B, ms } = tfB["4h"], R = rsi(B.map(x => x.c)), J = kdj(B).J; for (let i = 1; i < B.length; i++) if (R[i] > 70 && J[i] > 85 && !(R[i - 1] > 70 && J[i - 1] > 85)) push(B[i].t + ms, -1, "RSI-KDJ 4h túlvett"); } catch (e) { }
+    try { const { B, ms } = tfB["15m"]; for (const x of wyRules(B).tr) if (/^(Spring|Test|UTAD)$/.test(x.e)) push(B[x.i].t + ms, x.dir, "Wyckoff 15m " + x.e); } catch (e) { }
+    try { const { B, ms } = tfB["1h"]; for (const x of wyRules(B).tr) if (x.e === "Test") push(B[x.i].t + ms, x.dir, "Wyckoff 1h Test"); } catch (e) { }
+    try { const { B, ms } = tfB["1h"]; for (const x of patterns2(B, 3600, Infinity, {}).sig) if (/^eső csatorna/.test(x.name) && x.belepo === "szélről") push(x.t + ms, x.dir, "1h eső csatorna szélről"); } catch (e) { }
+    try { const { B, ms } = tfB["15m"]; for (const x of patterns2(B, 900, Infinity, {}).sig) if (/Turtle Soup/.test(x.name) && x.belepo === "visszatérés") push(x.t + ms, x.dir, "Turtle Soup 15m"); } catch (e) { }
+    try { const { B, ms } = tfB["15m"]; for (const x of candleScan(B)) if (/^(Bikás harami cross|Három csillag délen|Akasztott ember)/.test(x.name)) push(B[x.i].t + ms, x.dir, "gyertya: " + x.name.replace(/ \(.*$/, "")); } catch (e) { }
+    try { for (const [tf, re] of [["4h", /^SR flip$/], ["15m", /^QM késői reteszt \(folytatás\)$/], ["1h", /^QM késői reteszt \(folytatás\)$/]]) { const { B, ms } = tfB[tf]; for (const x of ipaScan(B)) if (re.test(x.k)) push(B[x.i].t + ms, x.dir, `${tf} ${x.k}`); } } catch (e) { }
+    EV.sort((a, c) => a.T - c.T); PTX.rob = EV; PTX.robB1 = tfB["1h"].B; return EV; };
+  // a T előtti W ms-ben (T-t is beleértve) d irányú robusztus jelek különböző nevei
+  const robIn = (T, W, d) => { const EV = robEv(); let lo = 0, hi = EV.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (EV[m].T <= T) { k = m; lo = m + 1; } else hi = m - 1; }
+    const s = new Set(); for (let q = k; q >= 0 && EV[q].T > T - W; q--) if (EV[q].d === d) s.add(EV[q].k); return s; };
   // kísérlet (V.patTr = a kötelező megerősítések száma 0–4; Zsófi, 2026-12-10 – „Mintakereskedés”): a Minták v2 kitörés- és retesztjelei
   //  15m / 1h / 4h-n (a CRT TBS/TWS és a Turtle Soup nélkül) belépőként, DCA-körként, TP a minta célja (ha ≥ 0,5 ATR, különben ±3 %).
   //  Megerősítés (a jel gyertyáján és az előtte lévő 4-en, a jel irányában): CRT · színezett volumengyertya (≥ 2,5× a 20 gyertyás medián,
@@ -366,11 +382,17 @@ export function* simulateSBGen(bars, cfg) {
           const BT = globalThis.szezsoBtc1h; if (BT && BT.length) { if (!PTX.be) { const k2 = 2 / 51; let e = null; PTX.be = BT.map(x => e = e == null ? x.c : e + (x.c - e) * k2); }
             let lo = 0, hi = BT.length - 1, j = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (BT[m].t + 3600000 <= T) { j = m; lo = m + 1; } else hi = m - 1; }
             if (j >= 50 && d * (BT[j].c - PTX.be[j]) > 0) c.push("BTC-irány"); } }
+        // kísérlet V.patRc (Zsófi, 2026-12-13 – „a minta az alap, amit a robusztusok kiegészítenek”): az utolsó V.patRcW (alap 4) órában
+        //  a minta irányába mutató robusztus jelek további megerősítésnek számítanak (V.patRc = "add"; legfeljebb V.patRcMax, alap 2 darab)
+        if (V.patRc === "add") { const s = robIn(B[i].t + ms, (V.patRcW ?? 4) * 3600000, d); let n = 0; for (const k of s) { if (n++ >= (V.patRcMax ?? 2)) break; c.push("robusztus: " + k); } }
         return c; };
       for (const x of patterns2(B, ms / 1000, Infinity, { flag2: V.flag2 }).sig) { if (/CRT|Turtle/.test(x.name) || !/kitörés|reteszt/.test(x.belepo || "")) continue;
         const c = conf(x.i, x.dir); if (c.length < +V.patTr) continue;
         if (V.patTrL && x.dir > 0 && c.length < V.patTrL) continue;   // kísérlet (2026-12-13): a long kitöréshez szigorúbb küszöb (V.patTrL megerősítés)
         if (V.patTrF && !htfOk(tf, x.t + ms, x.dir)) continue;
+        // V.patRcMin: legalább ennyi egyirányú robusztus jel kell az utolsó V.patRcW órában; V.patRcVeto: ellenirányú robusztus jel esetén nincs belépő
+        if (V.patRcMin && robIn(x.t + ms, (V.patRcW ?? 4) * 3600000, x.dir).size < V.patRcMin) continue;
+        if (V.patRcVeto && robIn(x.t + ms, (V.patRcW ?? 4) * 3600000, -x.dir).size >= V.patRcVeto) continue;
         if (V.patTrW4 && tf === "15m" && !(HT["4h"] && HT["4h"].sp.some(q => q.from <= x.t + ms && x.t + ms < q.to && q.dir === x.dir))) continue;   // V.patTrW4: a 15m-es jel csak megerősített, egyirányú 4h Wyckoff-tartományban
         // V.patTrCo (2026-12-10, Zsófi: „Mehet így”): társjel – "rs": relatív erő a BTC-hez ≥ V.patTrRs σ (alap 1) a minta irányában
         //  (ha nincs BTC-adat, ez a feltétel kimarad); "mtf": többidősíkú együttállás (1h/4h/1D, −6…+6) ≥ V.patTrMtf (alap 2) az irányában; 1: mindkettő
