@@ -12,6 +12,7 @@
 // Összesítés: legalább 2 piros → PIROS, 1 piros vagy legalább 2 sárga → SÁRGA, különben ZÖLD. Az állapotváltások a
 // szezso.vesz.log kulcsba kerülnek (a mentéssel együtt mentődik), hogy később kiértékelhető legyen.
 
+import { szezonSor } from "./szezon.js";
 const BUCKET = 300000, OKX = "https://www.okx.com/api/v5";
 const med = a => { const s = a.filter(x => isFinite(x)).sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : NaN; };
 const ext = { usdc: null, usdcT: 0, fund: null, fundT: 0, err: null, busy: false };
@@ -73,5 +74,7 @@ export function veszHtml() {
   const dot = s => `<span style="color:${["#089981", "#E0A800", "#F23645"][s]}">●</span>`;
   return `<div class="card" style="border-left:4px solid ${col};padding:6px 10px;margin:6px 0"><b>Vészjelző (élő): <span style="color:${col}">${nm}</span></b>` +
     ` <span class="muted">– még nem mért, csak jelzés; a kereskedést nem változtatja</span><div style="font-size:90%;margin-top:4px">` +
-    out.map(x => `${dot(x.s)} ${x.k}: ${x.v}`).join(" · ") + (err ? ` · <span class="muted">hiba: ${err}</span>` : "") + `</div></div>`;
+    out.map(x => `${dot(x.s)} ${x.k}: ${x.v}`).join(" · ") + (err ? ` · <span class="muted">hiba: ${err}</span>` : "") + `</div>` +
+    // (2026-12-13) szezonális figyelmeztetés (santa rally / újév) – csak jelzés, a színt (zöld/sárga/piros) nem befolyásolja
+    (szezonSor() ? `<div style="font-size:90%;margin-top:4px;color:#2962FF">${szezonSor()}</div>` : "") + `</div>`;
 }

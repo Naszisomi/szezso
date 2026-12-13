@@ -634,6 +634,13 @@ async function heartbeat() {
   }
 }
 if (cfg.mode !== "dry") { log("indulás", `életjel: ${DEADMAN} mp-es visszaszámlálás, 30 mp-enként frissítve`); await heartbeat(); setInterval(heartbeat, 30000); }
+// (2026-12-13, Zsófi: „amit ma a santa ralliról megtudtunk, az figyelmeztetési alapon legyen bent”) szezonális figyelmeztetés Telegramon –
+//  ablakonként egyszer „közeleg” (3 nappal előtte) és egyszer „most”; a kereskedést NEM változtatja
+{ const { szezonJel, szezonSor } = await import("../js/szezon.js");
+  const sz = () => { try { const s = szezonJel(); status.szezon = s ? szezonSor() : null; if (!s) return;
+      const key = `${s.k}:${s.allapot}:${new Date(s.from).getUTCFullYear()}`; S.szezon = S.szezon || {}; if (S.szezon[key]) return;
+      S.szezon[key] = Date.now(); saveState(); notify("🎄 szezso – szezonális figyelmeztetés", szezonSor() + "\n(csak jelzés, a robot a szokásos szabályai szerint kereskedik)", "szezon:" + key); } catch (e) { log("figyelmeztetés", "szezon: " + e.message); } };
+  sz(); setInterval(sz, 3600000); }
 // (2026-12-13) külső életjel-figyelő (node robot/keys.mjs elet): percenként csönget, de CSAK ha az utolsó ciklus 3 percen belül sikeres volt –
 //  így a figyelő akkor is szól, ha a folyamat él, de beragadt vagy folyton hibázik. Vészleállásnál a „/fail” címre csönget (azonnali riasztás).
 if (keys.elet && keys.elet.url) { const U = keys.elet.url; let pErr = null;
