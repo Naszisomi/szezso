@@ -15,10 +15,25 @@ export const PUBLIC_REST = "https://www.okx.com";
 
 export class OkxError extends Error { constructor(msg, code, data) { super(msg); this.code = code; this.data = data; } }
 
+// (2026-12-13) író kérések fehérlistája: csak megbízás, módosítás, törlés, feltételes megbízás, áttét és pozíció-mód. Minden más
+//  (kivonás, átutalás, kölcsön, earn …) tiltott – élesben akkor is, ha a kulcs engedné. Kivétel: demóban a demo-trim.mjs belső átvezetése.
+const POST_OK = new Set(["/api/v5/trade/order", "/api/v5/trade/amend-order", "/api/v5/trade/cancel-order", "/api/v5/trade/order-algo", "/api/v5/trade/cancel-algos",
+  "/api/v5/trade/cancel-all-after", "/api/v5/account/set-leverage", "/api/v5/account/set-position-mode"]);
+function guardPost(o, path, body) {
+  if (!POST_OK.has(path) && !(o.demo && path === "/api/v5/asset/transfer")) throw new OkxError(`TILTOTT kérés (${path}) – a robot csak kereskedhet`, "GUARD");
+  if (!o.lock) return; const L = Array.isArray(body) ? body : [body || {}];
+  for (const x of L) if (x && x.instId !== undefined && !o.lock.has(x.instId)) throw new OkxError(`TILTOTT termék (${x.instId}) – a robot csak ezzel kereskedhet: ${[...o.lock].join(", ")}`, "GUARD");
+  if (path === "/api/v5/trade/order" || path === "/api/v5/trade/order-algo" || path === "/api/v5/account/set-leverage") for (const x of L) if (!x || x.instId === undefined) throw new OkxError(`TILTOTT kérés (${path} termék nélkül)`, "GUARD");
+}
+
 export class Okx {
   // cred: { key, secret, pass }, demo: true → OKX demó-kereskedés (x-simulated-trading: 1, külön demó-kulcs kell hozzá)
-  constructor(cred, { demo = false, name = "" } = {}) { this.cred = cred; this.demo = demo; this.name = name; }
+  constructor(cred, { demo = false, name = "" } = {}) { this.cred = cred; this.demo = demo; this.name = name; this.lock = null; }
+  // (2026-12-13, Zsófi: „csak hypeusdc-vel kereskedhessen”) termékzár: induláskor a robot ide írja az egyetlen kereskedett terméket;
+  //  ezután MINDEN író (POST) kérés, amelyben más instId van, kivételt dob – a tőzsdéhez el sem jut. (Az OKX-kulcs termékre nem korlátozható.)
+  lockInst(ids) { this.lock = new Set(ids); }
   async req(method, path, body) {
+    if (method !== "GET") guardPost(this, path, body);
     const ts = new Date().toISOString(), b = body ? JSON.stringify(body) : "";
     const sign = crypto.createHmac("sha256", this.cred.secret).update(ts + method + path + b).digest("base64");
     const h = { "OK-ACCESS-KEY": this.cred.key, "OK-ACCESS-SIGN": sign, "OK-ACCESS-TIMESTAMP": ts, "OK-ACCESS-PASSPHRASE": this.cred.pass, "Content-Type": "application/json" };
@@ -35,6 +50,8 @@ export class Okx {
   async checkPerm() {
     const [c] = await this.get("/api/v5/account/config");
     const perm = String(c.perm || "");
+    // (2026-12-13) élesben CSAK „read_only” és „trade” lehet a kulcson – minden más jog (withdraw, transfer, loan, earn …) esetén a robot nem indul
+    if (!this.demo) { const bad = perm.split(/[,\s]+/).filter(x => x && !/^(read_only|trade)$/i.test(x)); if (bad.length) throw new OkxError(`A(z) ${this.name} kulcsán a kereskedésen túli jog is van (${bad.join(", ")}) – élesben a robot ezzel nem indul. Kapcsold ki a kulcson (csak Olvasás + Kereskedés maradjon).`, "PERM"); }
     if (/withdraw/i.test(perm)) throw new OkxError(`A(z) ${this.name} kulcsán KIVONÁSI jog is van – a robot ezzel nem indul. Hozz létre új kulcsot csak „olvasás + kereskedés” joggal.`, "PERM");
     if (!/trade/i.test(perm)) throw new OkxError(`A(z) ${this.name} kulcsán nincs kereskedési jog (${perm}).`, "PERM");
     return { perm, posMode: c.posMode, acctLv: c.acctLv, uid: c.uid, mainUid: c.mainUid };

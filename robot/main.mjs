@@ -150,6 +150,8 @@ if (demo && Object.keys(ex).length) {
   TRADE_ID = pick.instId; demoInst = { ctVal: +pick.ctVal, lotSz: +pick.lotSz, minSz: +pick.minSz, tickSz: +pick.tickSz, maxMktSz: +pick.maxMktSz || 0 };
   log("indulás", `demó-szerződés: ${TRADE_ID} (a valós: ${cfg.instId}; árak a valósról)`);
 }
+for (const o of Object.values(ex)) o.lockInst([TRADE_ID]);   // (2026-12-13) termékzár: csak ezzel az egy termékkel kereskedhet
+log("indulás", `termékzár: csak ${TRADE_ID} – minden más termékre szóló megbízást a robot maga utasít el`);
 if (cfg.mode !== "dry") for (const [sub, o] of Object.entries(ex)) { const c = await o.checkPerm(); log("indulás", `${sub}: jogok ${c.perm}, pozíció-mód ${c.posMode}`);
   if (c.posMode !== "long_short_mode") { await o.setPosMode("long_short_mode"); log("beállítás", `${sub}: pozíció-mód → long/short`); }
   for (const ps of ["long", "short"]) await o.setLeverage(TRADE_ID, cfg.lever, ps).catch(e => log("figyelmeztetés", `${sub} tőkeáttétel: ${e.message}`)); }
