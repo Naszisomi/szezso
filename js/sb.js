@@ -25,7 +25,7 @@
 //  • Irányonként egyszerre egy silver bullet fut (egy long és egy short lehet egyszerre).
 //  • Méret: az SB számla egyenlegéből, a rácséval azonos feltétellel (50 $-os esés/emelkedés se likvidálja), díjak: limit 2 bp.
 //  • Ablakonként napló készül (mi történt / miért nem nyílt).
-import { nyOffset } from "./ind/milana.js";
+import { nyOffset, milana, MILANA_DEFAULTS } from "./ind/milana.js";
 import { UNITS } from "./engine/tradeutil.js";
 import { unitFor } from "./grid.js";
 import { makeFilter, to15 } from "./filters.js";
@@ -342,6 +342,15 @@ export function* simulateSBGen(bars, cfg) {
     if (g && !(L.done !== false && L.t + st >= g.t + ms)) m.pop(); return m; };
   let MAGH = null, MAGHi = null, MAGG = null;
   const XEV = new Map(); const xev = (T, o) => { const L = XEV.get(T) || []; L.push(o); XEV.set(T, L); };
+  // V.milTp: az 5 perces Milana-szintek (vonalak + első FVG-k) a teljes adatra, egyszer kiszámolva; FVG csak a 3. gyertyája zárásától él
+  var MILL = null;
+  const milNear = (d, ref, T) => { if (!MILL) { MILL = []; try { const B = bars.map(x => ({ t: x.t, o: x.o, h: x.h, l: x.l, c: x.c, done: true }));
+        const { items } = milana(B, 300, { ...MILANA_DEFAULTS, days: 5000, labels: false });
+        for (const x of items) { if (x.type === "line") MILL.push({ a: x.t1, z: x.t2, p: x.p1, n: (MILANA_DEFAULTS.opens.find(o => o.color === x.color) || {}).name || "vonal" });
+          else if (x.type === "box") { const a = x.t1 + 900000, n = x.text || "FVG"; MILL.push({ a, z: x.t2, p: Math.max(x.p1, x.p2), n: n + " teteje" }, { a, z: x.t2, p: Math.min(x.p1, x.p2), n: n + " alja" }); } } } catch (e) { } }
+    const min = (V.milTpMin ?? 0.005) * ref; let best = null;
+    for (const m of MILL) if (m.a <= T && T <= m.z && d * (m.p - ref) >= min && (!best || d * (m.p - best.p) < 0)) best = m;
+    return best; };
   const PTX = {};
   const LOWC = {};
   // a robusztus jelek eseménylistája (indikátor-értékelőlap: mindkét évben és a tükrön is pozitív) – közös a V.rcE és a V.patRc számára;
@@ -1555,6 +1564,15 @@ export function* simulateSBGen(bars, cfg) {
       if (t.cmeFill && V.cmeExit && b.t + 300000 >= t.cmeFill && t.state === "aktív" && (V.cmeExit === "all" || d * (b.c - t.avg) >= t.avg * (MAKER + TAKER_) * 2)) { t.cmeFill = null; closePart(t, t.open, b.c, b, "a BTC kitöltötte a CME-rést", TAKER_); continue; }
       if (t.wl && t.wlI < t.wlN && hit(t.wl[t.wlI])) { const k = t.wlI, left = t.wlN - k, px = t.wl[k]; closePart(t, left > 1 ? t.open / left : t.open, px, b, `W-létra TP${k + 1}`, MAKER); t.wlI++; if (t.state !== "aktív") continue;
         if (k === 0) { t.tp1Hit = true; t.splitDone = true; t.be2 = posStop(t.avg, d); t.be2T = b.t; t.be2F = t.lastFill; } setTp(t, t.wl[t.wlI], `W-létra TP${t.wlI + 1}`, b); continue; }
+      // kísérlet V.milTp (Zsófi, 2026-12-14 – „futtasd le ezeket a tp-ket … milana indikátorvonalaival is (5m)”, „a tp miatt írom”): a kör első
+      //  bárján a TP (V.milTp = "full") vagy a rész-TP (V.milTp = "part", V.milTpS rész, alap 50 %) a belépés irányában a legközelebbi 5 perces
+      //  Milana-vonalra / -FVG-szélre kerül, ha az legalább V.milTpMin (alap 0,5 %) távolságra van és közelebb, mint a mostani cél.
+      //  Előretekintés nélkül: a vonal a nyitógyertyától él, az FVG a harmadik gyertyája zárásától.
+      if (V.milTp && t.rk && !t.milSet && t.state === "aktív" && t.filled >= 1 && t.tp) { t.milSet = true;
+        const L = milNear(d, t.avg, b.t + 300000);
+        if (L && d * (t.tp.p - L.p) > 0) { const why = `Milana 5m: ${L.n} ${f3(L.p)}`;
+          if (V.milTp === "full") { setTp(t, L.p, why, b); t.noTp1 = true; t.tp1 = null; wlog(t, `${side(d)} TP → ${f3(L.p)} (${why})`); }
+          else if (!t.ptp) { t.ptp = { p: L.p, share: V.milTpS ?? 0.5, why: `rész-TP (${why})` }; wlog(t, `${side(d)} rész-TP → ${f3(L.p)} (${why})`); } } }
       if (t.ptp && !t.ptpDone && hit(t.ptp.p)) { closePart(t, t.open * t.ptp.share, t.ptp.p, b, t.ptp.why || "részleges TP a likviditásnál", MAKER); t.ptpDone = true; t.be2 = trueBe(t, b.t, b.c) ?? posStop(t.avg, d); t.be2T = b.t; t.be2F = t.lastFill; if (t.state !== "aktív") continue; }
       else if (t.be2 != null && b.t > t.be2T && (d > 0 ? b.l <= t.be2 - tk : b.h >= t.be2 + tk)) { closePart(t, t.open, gapPx(t.be2, d, b) - d * 2 * tk, b, "pozitív stop (rész-TP után)", TAKER_); continue; }
       // kísérlet (V.bnc = min. nyereség az átlagártól, pl. 0.01; Zsófi, 2026-12-03 – „mint egy dallamra táncolni”): a KDJ-csoport köre
