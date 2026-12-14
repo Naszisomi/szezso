@@ -71,6 +71,9 @@ export const WIN_BAL = { Fő: 0, Al1: 0, Al2: 0, Al3: 0, Al4: 0, SB: 102000 };
 //  az F9 – mélyebb méretezés (long −75 %, short +100 % az első lábtól) + nem nyílik short a nagy tartomány alsó 30 %-ában.
 //  A tíz piaci változaton likvidáció nélkül (teszt/eredmenyek/ejszakai-2026-12-06.txt). A korábbi K2 (meridián/fib): ALT_V_MER.
 export const ALT_V = { crashDn: 0.75, crashUp: 1.0, noShortZ: 0.3 };
+// 2026-12-14 (Zsófi: „Igen” – a v4.93-jelölt papíron, a v4.92 mellett, összehasonlításnak): K2 = élő + a mintakereskedés megerősítés-küszöbe 1
+//  (3 helyett). Mérés: 14 piac mind jobb vagy egyenlő; vak próba 2. év 168 624 $ (v4.92: 152 203 $), legkisebb tőke 79 % mindkettőnél.
+export const CAND_V = { patTr: 1 };
 export const ALT_V_MER = { mer: "up", merSolo: 1, merF: [1, 1, 1.1, 1.2, 1.3, 1.4], merMax: 1.5 };
 const osszBucket = (kind, t) => /^elo/.test(kind) ? Math.floor(t / 3600000) : Math.floor(t / 86400000);
 // a szimulátor javításainak sorszáma (2026-12-10): ha nő, a tárolt Papír-eredmény magától újraszámolódik (szabályváltozás nélkül is)
@@ -504,7 +507,7 @@ export class PlanManager {
   // A / B párhuzamos papír (Zsófi, 2026-12-03): B = a v4.64 új jelei (visszapattanás-minőség, relatív erő) teljes mérettel
   simB(key) { const d = this.data.get(key); if (!d || !d.bars15.length) return null; const lt = d.bars15[d.bars15.length - 1].t;
     if (this.simBc && this.simBc.key === key && this.simBc.lt === lt && this.simBc.n === this.sims.size) return this.simBc.sim;
-    const sim = this.runSim(key, { d, st: this.store(key), v: RULES.v >= 4.76 ? REAL_V_475 : { ...(this.variant || {}), ...(RULES.v >= 4.69 ? ALT_V : { sigX: RULES.v >= 4.67 ? 0.5 : 1 }) }, startT: RULES.v >= 4.66 ? +getPref("paper.liveStart", 1795647600000) : 0 }); this.simBc = { key, lt, sim, n: this.sims.size }; return sim; }
+    const sim = this.runSim(key, { d, st: this.store(key), v: RULES.v >= 4.76 ? { ...REAL_V, ...CAND_V } : { ...(this.variant || {}), ...(RULES.v >= 4.69 ? ALT_V : { sigX: RULES.v >= 4.67 ? 0.5 : 1 }) }, startT: RULES.v >= 4.66 ? +getPref("paper.liveStart", 1795647600000) : 0 }); this.simBc = { key, lt, sim, n: this.sims.size }; return sim; }
   // v4.68: egy nézet egyszerre csak egyszer számol (a darabolt futás alatt jövő újrarajzolások ugyanarra várnak)
   prepOssz(key, kind = "ossz") { this.osszPend = this.osszPend || {}; if (this.osszPend[kind]) return this.osszPend[kind];
     const pr = this._prepOssz(key, kind).finally(() => { delete this.osszPend[kind]; }); this.osszPend[kind] = pr; return pr; }
@@ -541,7 +544,7 @@ export class PlanManager {
     // 180 nap: ugyanabból az adatból, csak az utolsó 180 nap tervei (a jelzők a teljes előzményből számolnak)
     const Y1T = Y1 ? B.until - 365 * DAY : 0, from = ELO ? LS - 200 * DAY : Y1 ? Y1T - 200 * DAY : kb === "h18" || kb === "h24" ? (B.from ?? Math.min(...Object.values(B.days).map(x => x.T))) : B.until - 180 * DAY, bd = Object.fromEntries(Object.entries(B.days).filter(([, x]) => x.T >= from));
     const src = { d: { bars5: m(B.bars5, d.bars5), bars15: m(B.bars15, d.bars15), bars: m(B.bars, d.bars), bars4: m(B.bars4, d.bars4), daily: m(B.daily, d.daily) },
-      st: { days: { ...bd, ...st.days } }, v: kB ? (RULES.v >= 4.76 ? REAL_V_475 : { ...REAL_V, ...(RULES.v >= 4.69 ? ALT_V : { sigX: RULES.v >= 4.67 ? 0.5 : 1 }) }) : REAL_V, startT: ELO ? LS : Y1 ? Y1T : 0 };
+      st: { days: { ...bd, ...st.days } }, v: kB ? (RULES.v >= 4.76 ? { ...REAL_V, ...CAND_V } : { ...REAL_V, ...(RULES.v >= 4.69 ? ALT_V : { sigX: RULES.v >= 4.67 ? 0.5 : 1 }) }) : REAL_V, startT: ELO ? LS : Y1 ? Y1T : 0 };
     await new Promise(r => setTimeout(r, 30));                     // a „számolás…” felirat kirajzolódhasson
     const sim = await this.runSimAsync(key, src, p => { if (typeof document === "undefined") return; const e = document.getElementById("ossz-prog-" + kind); if (e) e.textContent = Math.round(p * 100) + " %"; });
     if (sim) { sim.calcT = Date.now(); sim.ossz = { from, until: B.until, synth: kb === "h18" || kb === "h24" ? B.synth : null, kind }; sim.balUsed = null; }
