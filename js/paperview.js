@@ -4,7 +4,7 @@ import { ACC_NAMES } from "./grid.js";
 import { getPref, setPref } from "./store.js";
 import { downloadBackup, restore } from "./backup.js";
 import { cloudState, signIn, signOut, syncNow, loadFromCloud, dismissOffer, onCloud, refreshRobot } from "./cloud.js";
-import { DEFAULT_BAL, ALL_ACC, SWAN, RULES, RISK_DEF } from "./plans.js";
+import { DEFAULT_BAL, ALL_ACC, SWAN, RULES, RISK_DEF, DEF_ALLOC } from "./plans.js";
 import { updateJournal, journalView, loadJournal } from "./journal.js";
 import { mexcFutures, mexcSpot, binanceFutures, kucoinSpot, bitgetSpot, hyperliquidPerp, hlFunding } from "./hl.js";
 import { okxDerivs } from "./okx.js";
@@ -38,9 +38,13 @@ export function renderPaper(el, plans, key, rerender) {
   // 2026-12-08 (Zsófi: „a papírt időpontokban igazítsd Somáéhoz, és az árat is – így lesz pontos összehasonlítási alapunk”): ha a robot egy cross
   //  számlán fut, a papír ugyanazzal a virtuális tőkével számol, mint a robot motorja (Fő/Al1 = a robot átálláskori tőkéje fele-fele, a többi 0) –
   //  így a papír K1 köre ugyanakkora, mint a roboté; az eltérés csak a végrehajtás (időpont, ár, díj). Kikapcsolható: paper.robotAlign = 0.
-  { const R0 = cloudState().robot, rd0 = R0 && R0.data, ob = rd0 && rd0.oneBal;
-    if (ob && getPref("paper.robotAlign", 1)) { const cur = plans.balances(), want = Object.fromEntries(ALL_ACC.map(a => [a, ob[a] != null ? Math.round(ob[a] * 100) / 100 : 0]));
-      if (ALL_ACC.some(a => Math.abs((cur[a] || 0) - want[a]) > 0.5)) { setPref("paper.bal7", want); plans.sims && plans.sims.clear && plans.sims.clear(); plans.osszSims = {}; setTimeout(() => { try { plans.runSim(key); } catch {} rerender(); }, 0); } } }
+  //  (2026-12-13, Zsófi: „valami az enyémnél összekeveredett”) CSAK a demó robothoz igazít: az éles robot (kis, valódi tőke) nem írja felül a papír
+  //  tőkéjét. Ha a papír már az éles robothoz igazodott, visszaáll az igazítás előtti tőkére (ha nincs mentve: Fő 51 000 + Al1 51 000).
+  { const R0 = cloudState().robot, rd0 = R0 && R0.data, ob = rd0 && rd0.oneBal, live = rd0 && rd0.mode === "live";
+    const reset = nb => { setPref("paper.bal7", nb); plans.sims && plans.sims.clear && plans.sims.clear(); plans.osszSims = {}; setTimeout(() => { try { plans.runSim(key); } catch {} rerender(); }, 0); };
+    if (ob && getPref("paper.robotAlign", 1)) { const cur = plans.balances(), want = Object.fromEntries(ALL_ACC.map(a => [a, ob[a] != null ? Math.round(ob[a] * 100) / 100 : 0])), same = ALL_ACC.every(a => Math.abs((cur[a] || 0) - want[a]) <= 0.5);
+      if (live) { if (same) { const bk = getPref("paper.balPreAlign", null); reset(bk && typeof bk === "object" ? bk : { ...DEF_ALLOC }); } }
+      else if (!same) { if (!getPref("paper.balPreAlign", null)) setPref("paper.balPreAlign", cur); reset(want); } } }
   // (2026-12-11, Zsófi: „kézi zárások szinkronja”) a robot „Kör zárása most” zárásait a papír is átveszi (ugyanaz a kör, ugyanakkor zár) – a robottal
   //  igazított papírnál; ha új tétel jön, a papír újraszámol
   { const R0 = cloudState().robot, mc = R0 && R0.data && R0.data.manualClose;
@@ -132,9 +136,10 @@ export function renderPaper(el, plans, key, rerender) {
     { const R1 = cloudState().robot, rd = R1 && R1.data, K1s = ALT === "A" ? simA : sB, acc = rd && (rd.oneAccount || null), pr = acc && rd.accounts && rd.accounts[acc] && rd.accounts[acc].pnl;
       const cv = K1s && K1s.sb && K1s.sb.curve;
       if (pr && pr.since && cv && cv.length && cv[cv.length - 1][0] > pr.since) { const at = t => { let lo = 0, hi = cv.length - 1, r = cv[0][1]; while (lo <= hi) { const m = (lo + hi) >> 1; if (cv[m][0] <= t) { r = cv[m][1]; lo = m + 1; } else hi = m - 1; } return r; };
-        const dS = cv[cv.length - 1][1] - at(pr.since), dR = pr.change != null ? pr.change : pr.eq - pr.eq0, fmtd = x => new Date(x).toLocaleString("hu-HU", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+        const dR = pr.change != null ? pr.change : pr.eq - pr.eq0, rb0 = pr.eq0 != null ? pr.eq0 : pr.eq - dR, pb0 = at(pr.since), kS = rd.mode === "live" && pb0 > 0 && rb0 > 0 ? rb0 / pb0 : 1,
+          dS = (cv[cv.length - 1][1] - pb0) * kS,   /* (2026-12-13) éles robotnál a papír K1 a saját tőkéjével fut – a változása a robot tőkéjére arányosítva */ fmtd = x => new Date(x).toLocaleString("hu-HU", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
         const u = x => `<b class="${x >= 0 ? "pos" : "neg"}">${x >= 0 ? "+" : ""}${x.toLocaleString("hu-HU", { maximumFractionDigits: 2, minimumFractionDigits: 2 })} $</b>`;
-        o.push(`<div class="card" style="padding:6px 10px;margin:6px 0;border-left:3px solid #2962FF"><b>Papír K1 ↔ robot</b> <span class="muted">(${fmtd(pr.since)} óta, ugyanazzal a tőkével)</span><br>papír K1: ${u(dS)} <span class="muted">(${fmtd(cv[cv.length - 1][0] + 300000)})</span> · robot: ${u(dR)} <span class="muted">(${fmtd(rd.last || rd.t)})</span> · eltérés: ${u(dR - dS)}<br><span class="muted">Az eltérés a végrehajtásé: a robot más időpontban és áron tölt (piaci igazítás, demó-könyv, díj), és a két kép más pillanatban készül. Ugyanazok a szabályok és ugyanaz a tőke.</span></div>`); } }
+        o.push(`<div class="card" style="padding:6px 10px;margin:6px 0;border-left:3px solid #2962FF"><b>Papír K1 ↔ robot</b> <span class="muted">(${fmtd(pr.since)} óta, ${kS !== 1 ? "a papír K1 a robot tőkéjére arányosítva" : "ugyanazzal a tőkével"})</span><br>papír K1: ${u(dS)} <span class="muted">(${fmtd(cv[cv.length - 1][0] + 300000)})</span> · robot: ${u(dR)} <span class="muted">(${fmtd(rd.last || rd.t)})</span> · eltérés: ${u(dR - dS)}<br><span class="muted">Az eltérés a végrehajtásé: a robot más időpontban és áron tölt (piaci igazítás, demó-könyv, díj), és a két kép más pillanatban készül. Ugyanazok a szabályok és ugyanaz a tőke.</span></div>`); } }
     if (AB === ALT) o.push(`<p style="background:#E3F2FD;padding:6px 10px;border-radius:6px">${RULES.v >= 4.69 ? (RULES.v >= 4.76 ? "<b>K2 változat (összehasonlítás)</b> – az alábbi számok, pozíciók és kereskedések a K2 = a régi K1 (v4.75) szerint; élesben a K1 (v4.76) fut." : "<b>K2 változat (összehasonlítás)</b> – az alábbi számok, pozíciók és kereskedések a K2 szerint (K1 + meridián/fib méretezés); élesben a K1 fut.") : `<b>${ALT} változat (összehasonlítás)</b> – az alábbi számok, pozíciók és kereskedések a ${ALT} szerint (az új jelek ${ALT === "A" ? "fél" : "teljes"} mérettel); élesben a ${ALT === "A" ? "B" : "A"} fut.`}</p>`); }
   try { o.push(veszHtml()); } catch (e) { o.push(`<p class="muted">Vészjelző hiba: ${esc(String(e.message || e))}</p>`); }
   o.push(viewTabs(OS ? view : "naplo"));
