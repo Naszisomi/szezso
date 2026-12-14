@@ -960,6 +960,10 @@ export function* simulateSBGen(bars, cfg) {
   // kísérlet V.avTp (2026-12-14, a módszer-keresésből – anchored VWAP): a legutóbbi V.avN [6] megerősített 4h csúcshoz/aljhoz (V.avDays [60] napon belül,
   //  2-2 gyertyás fraktál) horgonyzott VWAP (az azóta belépők átlagos bekerülési ára) mint TP-jelölt a többi kulcsszint mellett. Csak lezárt 5m gyertyák.
   let AVP = null, AVC = { h: -1, L: [] };
+  let D1F = null;   // napi gyertyák a 4h-sokból (00:00 UTC-től), a V.trend "1d" kísérlethez
+  function d1From4h() { if (D1F) return D1F; D1F = []; for (const x of cfg.bars4h || []) { const k = x.t - x.t % 86400000, g = D1F[D1F.length - 1];
+      if (!g || g.t !== k) D1F.push({ t: k, o: x.o, h: x.h, l: x.l, c: x.c, n: 1 }); else { g.h = Math.max(g.h, x.h); g.l = Math.min(g.l, x.l); g.c = x.c; g.n++; } }
+    D1F = D1F.filter(g => g.n === 6); return D1F; }
   let SQZ = null;
   function sqzEv() { if (SQZ) return SQZ; SQZ = new Map(); const tf = V.sqz === "1h" ? 3600000 : 14400000, B = tf === 3600000 ? (cfg.bars1h || []) : (cfg.bars4h || []), N = 20;
     const tr = B.map((x, k) => k ? Math.max(x.h - x.l, Math.abs(x.h - B[k - 1].c), Math.abs(x.l - B[k - 1].c)) : x.h - x.l); let run = 0;
@@ -992,14 +996,23 @@ export function* simulateSBGen(bars, cfg) {
   //  V.cmeTpMin (az ár része, pl. 0.01) vagy V.cmeTpAtr (× ATR); V.cmeTp2: a második legközelebbi jelölt (ha van). Csak a „CME gap” körökre.
   const cmeOpt = (win, avg, atrv) => !/^CME gap/.test(win || "") ? null : { mn: Math.max(FL(0.3, avg), V.cmeTpMin ? V.cmeTpMin * avg : 0, V.cmeTpAtr ? V.cmeTpAtr * (atrv || 0) : 0), skip: V.cmeTp2 ? 1 : 0 };
   const rkTp = (d, avg, lines, t, opt) => { const MN = opt && opt.mn != null ? opt.mn : FL(0.3, avg);
-    const c = lines.filter(g => g.n >= 5).map(g => ({ p: g.p, why: `EGYEZÉS ${g.n}` }));
+    const c = lines.filter(g => g.n >= (V.egyMin ?? 5)).map(g => ({ p: g.p, why: `EGYEZÉS ${g.n}` }));   // V.egyMin (2026-12-14): az egyezés-pontszám küszöbe (alap 5)
     for (const src of [lv, lvPrev]) for (const [k, v] of Object.entries(src)) { if (!v) continue; c.push({ p: v.open, why: k }); if (v.fvg) for (const p of v.fvg) c.push({ p, why: k + " FVG" }); }
     const z = cfg.dailyAt ? cfg.dailyAt(t) : null; if (z && z.h != null) c.push({ p: z.h, why: "PDH" }, { p: z.l, why: "PDL" });
     if (cfg.userLines) for (const x of cfg.userLines(t)) c.push({ p: x.p, why: "rajzolt vonal" });
     if (cfg.arrowTips) for (const x of cfg.arrowTips(t)) c.push(x);
     if (V.obTp) for (const q of obEdges(t, d)) c.push(q);
     if (V.vpTp) for (const q of vpLvls(t)) c.push(q);
-    if (V.avTp) for (const q of avLvls(t)) c.push(q);   // (Zsófi, 2026-12-10) OB-törzs határ mint TP (kicsit elé – a −2 tick lent)
+    if (V.avTp) for (const q of avLvls(t)) c.push(q);
+    // kísérlet V.pwTp (2026-12-14, a Liquidity Magnets ötletéből): az előző naptári hét (hétfő 00:00 UTC-től) csúcsa és alja mint TP-jelölt
+    if (V.pwTp) { const w0 = Math.floor((t - 4 * 86400000) / 604800000) * 604800000 + 4 * 86400000, H1 = cfg.bars1h || []; let hh = -Infinity, ll = Infinity;
+      for (let q = H1.length - 1; q >= 0; q--) { const x = H1[q]; if (x.t >= w0) continue; if (x.t < w0 - 604800000) break; hh = Math.max(hh, x.h); ll = Math.min(ll, x.l); }
+      if (hh > ll) c.push({ p: hh, why: "előző heti csúcs (PWH)" }, { p: ll, why: "előző heti alj (PWL)" }); }
+    // kísérlet V.tpUntouch (2026-12-14, a Liquidity Magnets ötletéből – a szint életciklusa): csak olyan szint lehet TP, amelyet az ár az utolsó
+    //  V.tpUntouch órában (lezárt 1h gyertyák) nem érintett – a már tesztelt szint elhasznált likviditás
+    if (V.tpUntouch) { const H1 = cfg.bars1h || [], from = t - V.tpUntouch * 3600000; let hh = -Infinity, ll = Infinity;
+      for (let q = H1.length - 1; q >= 0; q--) { const x = H1[q]; if (x.t + 3600000 > t) continue; if (x.t < from) break; hh = Math.max(hh, x.h); ll = Math.min(ll, x.l); }
+      if (hh > ll) for (let q = c.length - 1; q >= 0; q--) if (c[q].p <= hh && c[q].p >= ll) c.splice(q, 1); }   // (Zsófi, 2026-12-10) OB-törzs határ mint TP (kicsit elé – a −2 tick lent)
     const cs0 = c.filter(q => d * (q.p - avg) >= MN).sort((p, q) => d * (p.p - q.p)); let x = (opt && opt.skip ? cs0[opt.skip] : null) || cs0[0];
     // kísérlet V.gapTp (Zsófi, 2026-12-11 – „a pozitív rés visszalökdösi az árat … TP szempontjából ilyenkor a pozitív feletti az okos”): ha az átlagár és a
     //  választott TP között nyitott, ellentétes rés van (shortnál bikás rés = támasz, longnál medvés = ellenállás) a V.gapTp idősíkjain, a TP a rés
@@ -1037,7 +1050,15 @@ export function* simulateSBGen(bars, cfg) {
   // JAVÍTVA 2026-12-06 (a független ellenőrző, teszt/ellenor.py találta): ha a gyertya már a stop túloldalán nyit (rés), a stop a
   //  nyitóáron teljesül, nem a stop szintjén – eddig a pozitív stopok ilyenkor a gyertyán KÍVÜLI, kedvezőbb áron zártak
   const gapPx = (p, d, b) => d > 0 ? Math.min(p, b.o) : Math.max(p, b.o);
+  // kísérlet V.rgW (2026-12-14 – piaci állapot szerinti súlyozás): a kör első kitöltésénél a piaci állapot a lezárt 4h gyertyákból – Kaufman-féle
+  //  hatékonysági arány 30 gyertyán (|elmozdulás| / az utak összege): ≥ V.rgEr [0,3] trend (iránya az elmozdulás előjele), alatta sáv. A kör
+  //  szemszögéből: "sav" | "trendirany" | "trendellen". V.rgW = { "<ablak>|<állapot>": szorzó } – a kör minden lábának mérete ennyiszeres (csak ≤ 1).
+  function rgAt(T, d) { const B = cfg.bars4h || [], N = 30; let k = B.length - 1; while (k >= 0 && B[k].t + 14400000 > T) k--; if (k < N) return "sav";
+    let path = 0; for (let q = k - N + 1; q <= k; q++) path += Math.abs(B[q].c - B[q - 1].c); const mv = B[k].c - B[k - N].c, er = path > 0 ? Math.abs(mv) / path : 0;
+    return er < (V.rgEr ?? 0.3) ? "sav" : (mv > 0) === (d > 0) ? "trendirany" : "trendellen"; }
   const fill = (t, k, b, rate = MAKER) => {
+    if ((V.rgW || V.rgLog) && k === 0 && t.filled === 0 && !t.rgDone) { t.rgDone = true; t.rg = rgAt(b.t, t.dir); const w = V.rgW && V.rgW[`${t.window}|${t.rg}`];
+      if (w != null && w < 1) { for (const l of t.legs) l.units *= w; wlog(t, `${side(t.dir)} piaci állapot: ${t.rg} → méret × ${w}`); } }
     // kísérlet V.onlyPat (2026-12-14, „kevesebb nagyot” – helyette-változat): csak a Mintakereskedés és a gapzárás körei töltődnek; minden más kör kitöltés nélkül lezárul
     if (V.onlyPat && t.filled === 0 && !(t.window === "Mintakereskedés" || /[Gg]apzárás/.test(t.window || ""))) { t.state = "lezárva"; t.closeT = b.t; t.onlyPatX = true; return; }
     if (t.zoneBlocked) return;
@@ -1626,6 +1647,12 @@ export function* simulateSBGen(bars, cfg) {
       // vagy elnyelő gyertya), és – V.bncJ – a 15m J túlvett (long: > V.bncJ, short: < 100 − V.bncJ); V.bnc5: az 5m gyertya is fordul
       // (az előző 5m alja / csúcsa alatt / fölött zár); V.bncVol: a fordulógyertya volumene ≥ a 20 gyertyás átlag × V.bncVol.
       // V.bncRev: a zárással egyszerre ellenirányú kör (méret-arány); V.revPart: annak részleges TP-je a likviditásnál
+      // kísérlet V.trend (2026-12-14 – trendkövető ág): a kör csak követő stoppal zár – a lezárt 4h gyertyán, ha a záró a kör óta elért
+      //  legjobb ár − V.trM [3] × ATR(14, 4h) alatt van (short tükrözve); TP és DCA nincs, a gyors kilépések nem vonatkoznak rá
+      if (t.trF && t.state === "aktív") { t.trX = t.trX == null ? b.c : d > 0 ? Math.max(t.trX, b.h) : Math.min(t.trX, b.l);
+        if ((b.t + 300000) % 14400000 === 0) { const B = cfg.bars4h || []; let k = B.length - 1; while (k >= 0 && B[k].t + 14400000 > b.t + 300000) k--;
+          if (k > 15) { let a = 0; for (let q = k - 13; q <= k; q++) a += Math.max(B[q].h - B[q].l, Math.abs(B[q].h - B[q - 1].c), Math.abs(B[q].l - B[q - 1].c)); a /= 14;
+            const st = t.trX - d * (V.trM ?? 3) * a; if (d * (b.c - st) <= 0) { closePart(t, t.open, b.c, b, `követő stop: ${f3(st)} (a legjobb ár ${f3(t.trX)} − ${V.trM ?? 3} × 4h ATR)`, TAKER_); continue; } } } }
       // kísérlet V.sigExit (Zsófi, 2026-12-14 – „Igen”: jelre záró maradék): a KDJ-csoport köre NEM a fordulógyertyán zár, hanem ellenirányú
       //  indikátorjelre: "rsi" = a lezárt 15m RSI és J ellenkező szélsőértéke (long: RSI ≥ V.sigR [70] és J ≥ V.sigJ [85], short tükrözve),
       //  nyereségben (≥ a díjak) – a TP, a DCA és (V.sigNoBE nélkül) a pozitív stop változatlan
@@ -1676,7 +1703,7 @@ export function* simulateSBGen(bars, cfg) {
           const sub = t.sub; closePart(t, t.open, b.c, b, "dinamikus TP: KDJ ellenjel nyereségben", TAKER_);
           if (V.rkRev) revOpen(t, b, V.rkRev, "Reverse (KDJ-forduló)", "a zárással egyszerre, KDJ ellenjelre"); continue; }
       }
-      if (BE != null && !(V.sigNoBE && rkScope(t)) && !(t.bigH && V.bigHold === 2) && !(t.d1 && V.d1Hold) && !(t.cupS && V.cupHold)) {
+      if (BE != null && !(V.sigNoBE && rkScope(t)) && !(t.bigH && V.bigHold === 2) && !t.trF && !(t.d1 && V.d1Hold) && !(t.cupS && V.cupHold)) {
         if (t.be != null && b.t > t.beT && (d > 0 ? b.l <= t.be - tk : b.h >= t.be + tk)) { closePart(t, t.open, gapPx(t.be, d, b) - d * 2 * tk, b, "pozitív stop", TAKER_); continue; }
         { const TB = trueBe(t, b.t, b.c), L = TB ?? posStop(t.avg, d), ref = TB != null ? L : t.avg;
           if (t.be == null && d * ((d > 0 ? b.h : b.l) - ref) >= Math.max(BE * atr[i], FL(0.3, t.avg)) && (!V.beArm || d * (b.c - L) > 0)) { t.be = L; t.beT = b.t; wlog(t, `${side(d)} pozitív stop → ${f3(t.be)}${TB != null ? " (valódi nullszaldó, tehermentesítés után)" : ""}`); } }
@@ -1754,6 +1781,14 @@ export function* simulateSBGen(bars, cfg) {
     // kísérlet V.sqz (2026-12-14, a módszer-keresésből – volatilitás-összehúzódás): a V.sqz idősíkon ("1h"/"4h") a Bollinger (20, 2) legalább
     //  V.sqzN [6] gyertyán át a Keltner-csatornán (20, V.sqzK [1,5] ATR) belül volt, majd kilép belőle, és a záró a Bollinger-szalagon kívül van →
     //  belépő a kitörés irányába (a lezárt gyertyán), normál DCA-val és TP-vel; V.sqzX: méretarány
+    // kísérlet V.trend (2026-12-14): Donchian-kitörés – a lezárt V.trend idősíkú gyertya ("1d" / "4h") zárója a megelőző V.trN [20] gyertya
+    //  csúcsa fölött (long) / alja alatt (short) → trendkövető kör V.trX [0,5] mérettel, DCA nélkül, csak követő stoppal zár
+    if (V.trend && S4) { const tf = V.trend === "4h" ? 14400000 : 86400000; if ((b.t + 300000) % tf === 0) { const B = tf === 14400000 ? (cfg.bars4h || []) : d1From4h();
+      let k = B.length - 1; while (k >= 0 && B[k].t + tf > b.t + 300000) k--; const N = V.trN ?? 20;
+      if (k > N && B[k].t + tf === b.t + 300000) { let hh = -Infinity, ll = Infinity; for (let q = k - N; q < k; q++) { hh = Math.max(hh, B[q].h); ll = Math.min(ll, B[q].l); }
+        const d = B[k].c > hh ? 1 : B[k].c < ll ? -1 : 0;
+        if (d && !trades.some(x => x.trF && x.dir === d && x.state === "aktív")) { const t = openRk(d, b, b.c, null, V.trX ?? 0.5, "Trendkövetés", `${V.trend} Donchian ${N}: záró ${f3(B[k].c)} ${d > 0 ? "a csúcs " + f3(hh) + " fölött" : "az alj " + f3(ll) + " alatt"}`, atr[i], TAKER_, curLines);
+          if (t) { t.trF = true; t.fixTp = true; setTp(t, d > 0 ? b.c * 100 : b.c / 100, "nincs TP – követő stop", b); for (let q = 1; q < t.legs.length; q++) t.legs[q].p = d > 0 ? 1e-9 : 1e9; } } } } }
     if (V.sqz && S4) { const o = sqzEv().get(b.t + 300000); if (o) openRk(o.d, b, b.c, null, V.sqzX ?? 1, "Squeeze kitörés", o.why, atr[i], TAKER_, curLines); }
     if (V.cupGap && S4) cgStep(i, b);
     if (V.vob && S4) vobStep(i, b);
@@ -2781,7 +2816,7 @@ export function* simulateSBGen(bars, cfg) {
     const liq = t.dir > 0 ? t.xLo : t.xHi; if (V.revPart && liq != null && t.dir * (b.c - liq) >= 0.005 * b.c) { r.ptp = { p: liq - nd * 2 * tick, share: V.revPart }; wlog(r, `${side(nd)} részleges TP a likviditásnál: ${f3(r.ptp.p)} (${Math.round(V.revPart * 100)} %)`); }
     return r; }
   function kdjOpp(d, T) { const k = i15.get(Math.floor(T / 900000) * 900000 - 900000); if (k == null) return false; return d > 0 ? r15[k] > 70 && J15[k] > 85 : r15[k] < 30 && J15[k] < 15; }
-  function rkScope(t) { return t.rk && !t.bigH && !(t.d1 && V.d1Hold) && !(t.cupS && V.cupHold) && (!V.rkOnlyKdj || t.window === "RSI-KDJ + alakzat" || t.window === "Reverse (KDJ-forduló)"); }
+  function rkScope(t) { return t.rk && !t.bigH && !t.trF && !(t.d1 && V.d1Hold) && !(t.cupS && V.cupHold) && (!V.rkOnlyKdj || t.window === "RSI-KDJ + alakzat" || t.window === "Reverse (KDJ-forduló)"); }
   function rkStep(i, b, lines) {
     if ((b.t + 300000) % 900000 !== 0 || halted || V.noSB || sbDead || (cfg.startT && b.t < cfg.startT)) return;
     const T = b.t + 300000, k = i15.get(T - 900000); if (k == null || k < 30) return;
