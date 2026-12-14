@@ -1577,13 +1577,25 @@ export function* simulateSBGen(bars, cfg) {
           if (V.milTp === "full") { setTp(t, L.p, why, b); t.noTp1 = true; t.tp1 = null; wlog(t, `${side(d)} TP → ${f3(L.p)} (${why})`); }
           else if (!t.ptp) { t.ptp = { p: L.p, share: V.milTpS ?? 0.5, why: `rész-TP (${why})` }; wlog(t, `${side(d)} rész-TP → ${f3(L.p)} (${why})`); } } }
       if (t.ptp && !t.ptpDone && hit(t.ptp.p)) { closePart(t, t.open * t.ptp.share, t.ptp.p, b, t.ptp.why || "részleges TP a likviditásnál", MAKER); t.ptpDone = true; t.be2 = trueBe(t, b.t, b.c) ?? posStop(t.avg, d); t.be2T = b.t; t.be2F = t.lastFill; if (t.state !== "aktív") continue; }
-      else if (t.be2 != null && b.t > t.be2T && (d > 0 ? b.l <= t.be2 - tk : b.h >= t.be2 + tk)) { closePart(t, t.open, gapPx(t.be2, d, b) - d * 2 * tk, b, "pozitív stop (rész-TP után)", TAKER_); continue; }
+      else if (t.be2 != null && !(V.sigNoBE && rkScope(t)) && b.t > t.be2T && (d > 0 ? b.l <= t.be2 - tk : b.h >= t.be2 + tk)) { closePart(t, t.open, gapPx(t.be2, d, b) - d * 2 * tk, b, "pozitív stop (rész-TP után)", TAKER_); continue; }
       // kísérlet (V.bnc = min. nyereség az átlagártól, pl. 0.01; Zsófi, 2026-12-03 – „mint egy dallamra táncolni”): a KDJ-csoport köre
       // a felpattanás tetején zár, ha a lezárt 15m gyertya fordulót mutat (hosszú kanóc a mi irányunkban + a test a gyertya túlsó felében,
       // vagy elnyelő gyertya), és – V.bncJ – a 15m J túlvett (long: > V.bncJ, short: < 100 − V.bncJ); V.bnc5: az 5m gyertya is fordul
       // (az előző 5m alja / csúcsa alatt / fölött zár); V.bncVol: a fordulógyertya volumene ≥ a 20 gyertyás átlag × V.bncVol.
       // V.bncRev: a zárással egyszerre ellenirányú kör (méret-arány); V.revPart: annak részleges TP-je a likviditásnál
-      if (V.bnc && rkScope(t) && t.state === "aktív" && (b.t + 300000) % 900000 === 0 && t.mfe >= V.bnc * t.avg) {
+      // kísérlet V.sigExit (Zsófi, 2026-12-14 – „Igen”: jelre záró maradék): a KDJ-csoport köre NEM a fordulógyertyán zár, hanem ellenirányú
+      //  indikátorjelre: "rsi" = a lezárt 15m RSI és J ellenkező szélsőértéke (long: RSI ≥ V.sigR [70] és J ≥ V.sigJ [85], short tükrözve),
+      //  nyereségben (≥ a díjak) – a TP, a DCA és (V.sigNoBE nélkül) a pozitív stop változatlan
+      if (V.sigExit === "rsi" && rkScope(t) && t.state === "aktív" && (b.t + 300000) % 900000 === 0) { const k = i15.get(b.t + 300000 - 900000);
+        if (k != null) { const R = r15[k], J = J15[k], hR = V.sigR ?? 70, hJ = V.sigJ ?? 85;
+          if ((d > 0 ? R >= hR && J >= hJ : R <= 100 - hR && J <= 100 - hJ) && d * (b.c - t.avg) >= t.avg * (MAKER + TAKER_) * 2 && (trueBe(t, b.t, b.c) == null || d * (b.c - trueBe(t, b.t, b.c)) >= 0)) {
+            closePart(t, t.open, b.c, b, `jelre zárás: 15m RSI ${Math.round(R)} · J ${Math.round(J)} (ellenjel)`, TAKER_); continue; } } }
+      //  "mil" = ha a kör a fordulógyertya-küszöbig (V.bnc) nyereségben járt, a maradék célja a következő Milana-szint az ár előtt (lezárt 15m-en kijelölve, előretekintés nélkül)
+      if (V.sigExit === "mil" && rkScope(t) && t.state === "aktív") {
+        if (t.sigL && b.t > t.sigLT && hit(t.sigL.p)) { closePart(t, t.open, t.sigL.p, b, `jelre zárás: Milana 5m ${t.sigL.n} ${f3(t.sigL.p)}`, MAKER); continue; }
+        if (!t.sigL && (b.t + 300000) % 900000 === 0 && t.mfe >= (V.bnc ?? 0.01) * t.avg) { const ref = d > 0 ? Math.max(b.c, t.avg) : Math.min(b.c, t.avg);
+          const L = milNear(d, ref, b.t + 300000); if (L) { t.sigL = L; t.sigLT = b.t; wlog(t, `${side(d)} maradék cél → Milana ${L.n} ${f3(L.p)}`); } } }
+      if (V.bnc && !V.sigExit && rkScope(t) && t.state === "aktív" && (b.t + 300000) % 900000 === 0 && t.mfe >= V.bnc * t.avg) {
         const k = i15.get(b.t + 300000 - 900000), x = k != null ? b15[k] : null, p = k ? b15[k - 1] : null;
         if (x && p && x.h > x.l) { const rng = x.h - x.l, top = Math.max(x.o, x.c), bot = Math.min(x.o, x.c);
           const wick = d > 0 ? (x.h - top) / rng >= 0.5 && x.c < (x.h + x.l) / 2 : (bot - x.l) / rng >= 0.5 && x.c > (x.h + x.l) / 2;
@@ -1614,7 +1626,7 @@ export function* simulateSBGen(bars, cfg) {
           const sub = t.sub; closePart(t, t.open, b.c, b, "dinamikus TP: KDJ ellenjel nyereségben", TAKER_);
           if (V.rkRev) revOpen(t, b, V.rkRev, "Reverse (KDJ-forduló)", "a zárással egyszerre, KDJ ellenjelre"); continue; }
       }
-      if (BE != null && !(t.d1 && V.d1Hold) && !(t.cupS && V.cupHold)) {
+      if (BE != null && !(V.sigNoBE && rkScope(t)) && !(t.d1 && V.d1Hold) && !(t.cupS && V.cupHold)) {
         if (t.be != null && b.t > t.beT && (d > 0 ? b.l <= t.be - tk : b.h >= t.be + tk)) { closePart(t, t.open, gapPx(t.be, d, b) - d * 2 * tk, b, "pozitív stop", TAKER_); continue; }
         { const TB = trueBe(t, b.t, b.c), L = TB ?? posStop(t.avg, d), ref = TB != null ? L : t.avg;
           if (t.be == null && d * ((d > 0 ? b.h : b.l) - ref) >= Math.max(BE * atr[i], FL(0.3, t.avg)) && (!V.beArm || d * (b.c - L) > 0)) { t.be = L; t.beT = b.t; wlog(t, `${side(d)} pozitív stop → ${f3(t.be)}${TB != null ? " (valódi nullszaldó, tehermentesítés után)" : ""}`); } }
