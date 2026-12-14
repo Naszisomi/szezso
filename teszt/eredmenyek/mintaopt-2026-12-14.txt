@@ -1,0 +1,47 @@
+Mintás indikátorok optimalizálása – 2026-12-14 (Zsófi: „Mindet optimalizáld, amit használni tudunk, az marad meg. Csak hogy ne legyen
+akkora a zaj. Mindent tesztelj is.”)
+Program: teszt/mintaopt.mjs (jelek + szűrők, valódi és tükrözött piac) → teszt/mintaopt_valaszt.py (választás). HYPE 5m, 2 év.
+
+Mérce: előrehozam a jel irányában 1 / 4 / 24 óra múlva, a piaci sodródáson felül (bp) – mint az indikátor-értékelőlapon.
+Szűrők: nincs, volumen (> 1,5× 20-as átlag), trend irányában / ellen (EMA50 10 gyertyás meredeksége), nagyobb idősík irányában
+ (4h, ill. 4h-n 1D: záró az EMA50 fölött/alatt), söprés után (az utolsó 5 gyertya kisöpri a 6–25 gyertyával korábbi szélsőt és visszazár),
+ kulcsszintnél (Volumatic S/R ±0,5 ATR), RSI-kimerülés (long < 40 / short > 60), killzone-időben (London 2–5, NY 8–11 NY idő); plusz fordított irány.
+Választás (túltanulás ellen): szűrő × horizont × irány a legjobb t-vel az 1. ÉVBEN (n ≥ 20, t ≥ 2,5); megmarad, ha ugyanez a 2. ÉVBEN
+ (n ≥ 15, t ≥ 2, pozitív) ÉS a TÜKRÖZÖTT piacon (újraszámolt jelek, n ≥ 20, t ≥ 2, pozitív) is áll. Második út: az eredeti, szűrő nélküli
+ minta (1. év t ≥ 2) ugyanígy validálva.
+
+Csoportok (minta × idősík): 541; az 1. évben jelölt: 108; MEGMARADT: 3.
+család               csoport  1. évben jelölt  marad
+CRT                       12        4            0
+Chartminta                30       20            2
+FVG                        3        3            0
+Gyertyaminta             254       36            0
+Harmonikus                23        4            1
+Intézményi (IPA)          27        8            0
+Minták v2                159       25            0
+OB / OB→BB / OB→MB         7        4            0
+Volumendivergencia         6        1            0
+Wyckoff-belépő            20        3            0
+
+A megmaradt 3 (bp a sodródás fölött; 1. év / 2. év / tükrözött):
+ 15m Chartminta: Emelkedő háromszög, trend irányában → FORDÍTVA, 24 óra   n 610   +123 bp   (+163 t5,1 / +50 t2,9 / +42 t4,2)
+ 1h  Chartminta: Ereszkedő ék, kulcsszintnél (VSR), 24 óra                 n 53    +438 bp   (+570 t4,6 / +301 t2,6 / +231 t4,5)
+ 15m Harmonikus: AB=CD, RSI-kimerülésnél, 4 óra                            n 482   +34 bp    (+41 t3,1 / +21 t2,5 / +26 t3,8)
+Közeli, de kiesett: Turtle Soup visszatérés 15m (trend ellen, 1 óra: 1. év t 5,1, 2. év t 1,9, tükrözött t 2,6), FVG létrejötte 15m fordítva
+ (2. év t 1,5), 3 Drive (2. évben nem tartott).
+
+Ellenőrzés: a 3 megmaradt csoport előrehozamát Pythonból, közvetlenül az 5m gyertyákból újraszámolva: átlag egyezik (123,0 / 437,8 / 33,7 bp);
+ az AB=CD-nél egyes jeleknél adathézag miatt ±15 bp eltérés (a JS mérő folytonos 5m sort feltételez), az átlag nem változik.
+ Az app új modulja (js/engine/bizmintak.js) ugyanennyi jelet talál: 610 / 482 (260 le + 222 fel) / 53.
+
+Az appban: új „Bizonyított minták” réteg (alapból be) – csak ez a 3; a zajos mintarétegek alapból ki (CRT szín, Vol. div., CRT 3 gy.,
+ Wy-jelkombó, Intézményi, Minták v2, Gyertyaminták) – bekapcsolhatók, semmi nincs törölve.
+
+A stratégia mintahasználata (rendszermérés, v4.92 = alap; nettó, teljes összeg):
+piac                     v4.92        patTr ki     patGap ki    cupTp ki
+valós 18 hó            351 890 $    346 040 $    257 844 $    350 373 $
+valós 2 év             994 123 $    960 473 $    756 591 $    986 111 $
+tükrözött piac         152 044 $    146 657 $    117 858 $    152 684 $
+mélyebb zuhanás        945 110 $    926 864 $    760 252 $    942 961 $
+→ a stratégiában a minták (mintakereskedés, mintás DCA-short, csésze-TP) HASZNOSAK – a DCA/TP-kezeléssel együtt pénzt hoznak, akkor is,
+ ha önálló irányjelként zajosak. Maradnak, ahogy vannak.

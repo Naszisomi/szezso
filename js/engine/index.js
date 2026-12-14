@@ -34,29 +34,33 @@ import { liqLayer } from "./liqmap.js";
 import { candleLayer } from "./candles2.js";
 import { scenarioLayer } from "./scenario.js";
 import { vsrLayer } from "./vsr.js";
+import { bizLayer } from "./bizmintak.js";
 
 export const LAYERS = [
   { key: "kz",     label: "Killzone",  def: true },
   { key: "milana", label: "Milana",    def: true },
   { key: "gaps",   label: "Rések",     def: true },
-  { key: "crt",    label: "CRT szín",  def: true },
+  // (2026-12-14, mintaoptimalizálás – teszt/eredmenyek/mintaopt-2026-12-14.txt) a zajos mintarétegek alapból ki: CRT szín, Vol. div., CRT 3 gy.,
+  //  Wy-jelkombó, Intézményi, Minták v2, Gyertyaminták – egyik sem ment át az 1. év → 2. év + tükrözött piac próbán. Bekapcsolhatók.
+  { key: "crt",    label: "CRT szín",  def: false },
   { key: "vp",     label: "VP nyíl",   def: true },
   { key: "fib",    label: "Auto Fib",  def: false },
   { key: "tgif",   label: "TGIF",      def: true },
-  { key: "voldiv", label: "Vol. div.", def: true },
-  { key: "crt3",   label: "CRT 3 gy.", def: true },
+  { key: "voldiv", label: "Vol. div.", def: false },
+  { key: "crt3",   label: "CRT 3 gy.", def: false },
   { key: "wy",     label: "Wyckoff",   def: true },
-  { key: "wk",     label: "Wy-jelkombó", def: true },
-  { key: "ipa",    label: "Intézményi", def: true },
-  { key: "mt",     label: "Minták v2", def: true },
+  { key: "wk",     label: "Wy-jelkombó", def: false },
+  { key: "ipa",    label: "Intézményi", def: false },
+  { key: "mt",     label: "Minták v2", def: false },
   { key: "sz",     label: "Szerkezetek", def: true },
   { key: "liq",    label: "Likv. térkép", def: true },
   { key: "of",     label: "Order flow", def: true },
   { key: "vob",    label: "Volumatic OB", def: true },
-  { key: "obbb",   label: "OB·BB·FVG", def: true },
-  { key: "vsr",    label: "Volumatic S/R", def: false },   // (Zsófi, 2026-12-14) BigBeluga Volumatic S/R – mérve a legerősebb szintadó   // gyertyatörzs szerinti OB / breaker / FVG (Zsófi, 2026-12-10)
+  { key: "obbb",   label: "OB·BB·FVG", def: true },   // gyertyatörzs szerinti OB / breaker / FVG (Zsófi, 2026-12-10)
+  { key: "vsr",    label: "Volumatic S/R", def: false },   // (Zsófi, 2026-12-14) BigBeluga Volumatic S/R – mérve a legerősebb szintadó
+  { key: "bm",     label: "Bizonyított minták", def: true },   // (2026-12-14) a mintaoptimalizálásból megmaradt 3 minta (js/engine/bizmintak.js)
   { key: "cme",    label: "CME gap",   def: false },
-  { key: "gy",     label: "Gyertyaminták", def: true },   // az app rajzolja a rögzített kötésekből (ofsignals.js), a motor nem
+  { key: "gy",     label: "Gyertyaminták", def: false },   // az app rajzolja a rögzített kötésekből (ofsignals.js), a motor nem
   { key: "cf",     label: "Egyezés",   def: true },
   { key: "ict",    label: "ICT-rajz",  def: true },
   { key: "plan",   label: "Javaslat",  def: true },
@@ -137,6 +141,7 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
   if (layers.sz) { try { items.push(...structsLayer(bars, barSec, structsNow(bars, barSec, daily))); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.vob) { try { items.push(...vobLayer(bars, daily)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.vsr) { try { items.push(...vsrLayer(bars)); } catch (e) { /* ne állítsa meg a motort */ } }
+  if (layers.bm) { try { items.push(...bizLayer(bars, barSec)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.cf) items.push(...confluenceLayer(bars, barSec, ctx.cf));
   if (layers.ict) items.push(...nr.items);
   const barColors = layers.crt ? crtColors(bars) : null;
