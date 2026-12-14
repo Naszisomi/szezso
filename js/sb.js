@@ -38,6 +38,7 @@ import { obbbScan } from "./engine/obbb.js";
 import { candleScan, CANDLE_GOOD } from "./engine/candles2.js";
 import { computeGaps, GAP_DEFAULTS, atr as atrG } from "./engine/gaps.js";
 import { allPatterns } from "./engine/patterns.js";
+import { bizSignals } from "./engine/bizmintak.js";
 import { mostTouched, poiEvents } from "./engine/struct2.js";
 import { nyClock } from "./engine/ny.js";
 import { volumeProfile } from "./engine/vp.js";
@@ -432,6 +433,13 @@ export function* simulateSBGen(bars, cfg) {
       for (const x of patterns2(B, ms / 1000, Infinity, { flag2: 1 }).sig) { if (!/zászló.*\(test\)/.test(x.name)) continue;
         if (V.flagTrF && !htfOk(tf, x.t + ms, x.dir)) continue;
         PE.push({ T: x.t + ms, d: x.dir, tgt: x.target, a: AA[x.i] || 0, c: B[x.i].c, why: `${tf} ${x.name} – testzárás a felső szél fölött, cél a rúd hossza`, win: "Zászló-kereskedés", conf: 4, tf, stop: null }); } }
+    // kísérlet V.bizTr (Zsófi, 2026-12-14 – „Először a kettes”): a mintaoptimalizálásból megmaradt 3 bizonyított minta (js/engine/bizmintak.js)
+    //  önálló belépőként, DCA-körként; TP a ±V.bizTp (alap 3 %, mint a célnélküli mintáknál). V.bizSet: melyik minta ("h" emelkedő háromszög
+    //  fordítva, "e" ereszkedő ék kulcsszinten, "a" AB=CD RSI-kimerülésnél; alap mind a 3)
+    if (V.bizTr) { const SET = String(V.bizSet || "hea");
+      for (const [tf, ms] of [["15m", 900000], ["1h", 3600000]]) { const B = agg(ms); if (B.length < 320) continue; const AA = atrG(B);
+        for (const x of bizSignals(B, ms / 1000)) { const kk = /háromszög/.test(x.k) ? "h" : /ék/.test(x.k) ? "e" : "a"; if (!SET.includes(kk)) continue;
+          const c = B[x.i].c; PE.push({ T: B[x.i].t + ms, d: x.dir, tgt: c * (1 + x.dir * (V.bizTp ?? 0.03)), a: AA[x.i] || 0, c, why: `${tf} bizonyított minta: ${x.k}`, win: "Bizonyított minta", conf: 4, tf, stop: null }); } } }
     PEi.clear(); for (const o of PE) { const L = PEi.get(o.T) || []; L.push(o); PEi.set(o.T, L); } }
   // V.wyTr (Zsófi, 2026-12-10 – „a wyckoffot a volumennel (divergencia) együtt szokás értelmezni … színezett volumengyertya”): Wyckoff-kereskedés –
   //  a szabály szerinti Wyckoff-belépők (js/engine/wyrules.js: Spring, Test, SOS, LPS és tükörképeik) 1h/4h-n, ha a jel gyertyáján és az előtte lévő
@@ -1005,6 +1013,7 @@ export function* simulateSBGen(bars, cfg) {
     if (V.vpTp) for (const q of vpLvls(t)) c.push(q);
     if (V.avTp) for (const q of avLvls(t)) c.push(q);
     if (V.vsrTp) for (const q of vsrLvls(t)) c.push(q);
+    if (V.cisdTp) for (const q of cisdLvls(t, d)) c.push(q);
     // kísérlet V.pwTp (2026-12-14, a Liquidity Magnets ötletéből): az előző naptári hét (hétfő 00:00 UTC-től) csúcsa és alja mint TP-jelölt
     if (V.pwTp) { const w0 = Math.floor((t - 4 * 86400000) / 604800000) * 604800000 + 4 * 86400000, H1 = cfg.bars1h || []; let hh = -Infinity, ll = Infinity;
       for (let q = H1.length - 1; q >= 0; q--) { const x = H1[q]; if (x.t >= w0) continue; if (x.t < w0 - 604800000) break; hh = Math.max(hh, x.h); ll = Math.min(ll, x.l); }
@@ -2666,6 +2675,22 @@ export function* simulateSBGen(bars, cfg) {
   //  volumen egyszerre > V.vsrK (alap 2,4) vagy < −V.vsrK, szint a test közepén ((nyitó + záró) / 2); a legutóbbi V.vsrN (alap 10) él.
   //  Mérés (HYPE 2 év, 15m): az első érintés után 62–64 % visszapattan (véletlen szintek: 54–55 %), mindkét évben és tükrözve is.
   //  V.vsrTp: TP-jelöltként a többi kulcsszint mellé; V.vsrDca: a DCA1-igazítás (obSnap) jelöltje is (long: a szint alatt / short: fölötte 2 tick)
+  // kísérlet V.cisdTp (Zsófi, 2026-12-14 – „Először a kettes”): a LuxAlgo CISD 4h célvetítése (az árcélos mérés legjobbja, 2,5× cél: +10 pp a véletlen
+  //  felett, mindkét évben) TP-jelöltként. Futás = egymást követő azonos irányú zárások; CISD = a futás nyitóárán túli zárás az ellenkező irányba,
+  //  ha a futás alja/teteje a 20 gyertyás szélső volt; cél = a futás túlsó széle + V.cisdK (alap 2,5) × a futás terjedelme; 7 napig él
+  var CISDL;
+  function cisdLvls(T, d) { if (!CISDL) { const ms = 14400000, B = agg(ms), K = V.cisdK ?? 2.5, n = B.length, runs = []; CISDL = [];
+      const lo20 = i => { let m = Infinity; for (let q = Math.max(0, i - 19); q <= i; q++) m = Math.min(m, B[q].l); return m; }, hi20 = i => { let m = -Infinity; for (let q = Math.max(0, i - 19); q <= i; q++) m = Math.max(m, B[q].h); return m; };
+      const bull = i => i > 0 && B[i].c >= B[i - 1].c, bear = i => i > 0 && B[i].c < B[i - 1].c;
+      const chk = (r, i) => { if (r.trig || r.bars < 2) return; if (!((r.bias < 0 && r.bottom === r.lowest) || (r.bias > 0 && r.top === r.highest))) return;
+        const bt = r.bias < 0 && bull(i) && B[i].c > r.open && B[i - 1].c <= r.open, st = r.bias > 0 && bear(i) && B[i].c < r.open && B[i - 1].c >= r.open; if (!bt && !st) return;
+        r.trig = true; if (r.bias > 0) r.top = Math.max(runs[runs.length - 1].top, r.top); else r.bottom = Math.min(runs[runs.length - 1].bottom, r.bottom);
+        const rg = r.top - r.bottom; if (rg > 0) CISDL.push({ kn: B[i].t + ms, d: r.bias < 0 ? 1 : -1, p: r.bias < 0 ? r.top + K * rg : r.bottom - K * rg }); };
+      for (let i = 1; i < n; i++) { const nr = (bull(i) && bear(i - 1)) || (bear(i) && bull(i - 1));
+        if (nr) { if (runs.length) { const r = runs[runs.length - 1]; r.highest = hi20(i - 1); r.lowest = lo20(i - 1); chk(r, i); }
+          runs.push({ open: B[i].o, top: B[i].h, bottom: B[i].l, bias: bull(i) ? 1 : -1, trig: false, bars: 1 }); if (runs.length > 50) runs.shift(); }
+        else if (runs.length) { const r = runs[runs.length - 1]; if (!r.trig) { r.bars++; r.top = Math.max(B[i].h, r.top); r.bottom = Math.min(B[i].l, r.bottom); } if (runs.length >= 2) chk(runs[runs.length - 2], i); } } }
+    return CISDL.filter(x => x.d === d && x.kn <= T && T - x.kn <= 7 * 86400000).map(x => ({ p: x.p, why: `CISD 4h cél (${V.cisdK ?? 2.5}×)` })); }
   var VSR;
   function vsrLvls(T) { if (!VSR) { const ms = V.vsrTf === "1h" ? 3600000 : V.vsrTf === "4h" ? 14400000 : 900000, B = agg(ms), N = 200, K = V.vsrK ?? 2.4;
       const nrm = a => { const o = new Array(a.length).fill(NaN); for (let i = N - 1; i < a.length; i++) { let m = 0; for (let q = i - N + 1; q <= i; q++) m += a[q]; m /= N;

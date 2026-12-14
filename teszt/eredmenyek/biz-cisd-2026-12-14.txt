@@ -1,0 +1,15 @@
+Bizonyított minták és CISD-cél a rendszerben – 2026-12-14 (Zsófi: „Először a kettes”)
+Alap: v4.93 (NEWV=1). Nettó a teljes időszakra, teljes összegben; zárójelben a legkisebb együttes tőke.
+
+piac                    v4.93                V.cisdTp (CISD 4h 2,5× cél TP-jelölt)   V.bizTr (mind a 3)     csak ék (e)           csak háromszög (h)    csak AB=CD (a)
+valós 18 hó             376 551 $ (72 %)     376 826 $ (72 %)                         382 762 $ (19 %)       373 977 $ (72 %)      366 943 $ (71 %)      382 603 $ (19 %)
+valós 2 év            1 036 352 $ (47 %)   1 036 943 $ (47 %)                       1 031 035 $ (22 %)     1 058 305 $ (46 %)    1 007 520 $ (48 %)    1 064 709 $ (22 %)
+mélyebb zuhanás       1 047 822 $ (47 %)   1 048 384 $ (47 %)                           –                      –                     –                     –
+tükrözött piac          181 934 $ (31 %)     182 371 $ (31 %)                           –                      –                     –                     –
+vak próba 2. év         168 624 $ (79 %)     168 785 $ (79 %)                           –                      –                     –                     –
+likvidáció: 0 mindenhol.
+
+V.bizTr: elvetve. Az AB=CD-belépő a 2026.01.21-i esésnél a legkisebb együttes tőkét 72 %-ról 19 %-ra (2 év: 47 → 22 %) viszi – túl nagy kockázat;
+ az ék a 18 hónapon rosszabb, a 2 éven jobb (vegyes); a háromszög mindkettőn rosszabb.
+V.cisdTp: mind az 5 piacon jobb vagy egyenlő, de a hatás elhanyagolható (+161 … +591 $, 0,05 % körül) – alapból ki marad, nem ér egy szabályváltást.
+Ellenőrzés: a js/sb.js cisdLvls jelei (4h) egyeznek a független Python-átirattal (73 / 73, cél 2,5×, eltérés 0).
