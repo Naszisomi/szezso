@@ -1004,6 +1004,7 @@ export function* simulateSBGen(bars, cfg) {
     if (V.obTp) for (const q of obEdges(t, d)) c.push(q);
     if (V.vpTp) for (const q of vpLvls(t)) c.push(q);
     if (V.avTp) for (const q of avLvls(t)) c.push(q);
+    if (V.vsrTp) for (const q of vsrLvls(t)) c.push(q);
     // kísérlet V.pwTp (2026-12-14, a Liquidity Magnets ötletéből): az előző naptári hét (hétfő 00:00 UTC-től) csúcsa és alja mint TP-jelölt
     if (V.pwTp) { const w0 = Math.floor((t - 4 * 86400000) / 604800000) * 604800000 + 4 * 86400000, H1 = cfg.bars1h || []; let hh = -Infinity, ll = Infinity;
       for (let q = H1.length - 1; q >= 0; q--) { const x = H1[q]; if (x.t >= w0) continue; if (x.t < w0 - 604800000) break; hh = Math.max(hh, x.h); ll = Math.min(ll, x.l); }
@@ -2660,12 +2661,25 @@ export function* simulateSBGen(bars, cfg) {
         let ok = true; for (let k = a.k + 1; k < H.length && H[k].t + 3600000 <= T; k++) { const x = H[k]; if (dir < 0 ? Math.min(x.o, x.c) < at(x.t) - 1e-9 : Math.max(x.o, x.c) > at(x.t) + 1e-9) { ok = false; break; } }
         if (ok) return true; } }
     return false; }
+  // kísérlet V.vsrTp / V.vsrDca (2026-12-14, Zsófi: „Igen” – a szintadó indikátorok méréséből a legerősebb): BigBeluga „Volumatic S/R
+  //  Levels” – a V.vsrTf (alap 15m) gyertyák közül, ahol a normált gyertyatest ((test − 200-as átlag) / 200-as szórás) és a normált előjeles
+  //  volumen egyszerre > V.vsrK (alap 2,4) vagy < −V.vsrK, szint a test közepén ((nyitó + záró) / 2); a legutóbbi V.vsrN (alap 10) él.
+  //  Mérés (HYPE 2 év, 15m): az első érintés után 62–64 % visszapattan (véletlen szintek: 54–55 %), mindkét évben és tükrözve is.
+  //  V.vsrTp: TP-jelöltként a többi kulcsszint mellé; V.vsrDca: a DCA1-igazítás (obSnap) jelöltje is (long: a szint alatt / short: fölötte 2 tick)
+  var VSR;
+  function vsrLvls(T) { if (!VSR) { const ms = V.vsrTf === "1h" ? 3600000 : V.vsrTf === "4h" ? 14400000 : 900000, B = agg(ms), N = 200, K = V.vsrK ?? 2.4;
+      const nrm = a => { const o = new Array(a.length).fill(NaN); for (let i = N - 1; i < a.length; i++) { let m = 0; for (let q = i - N + 1; q <= i; q++) m += a[q]; m /= N;
+        let v = 0; for (let q = i - N + 1; q <= i; q++) v += (a[q] - m) ** 2; o[i] = (a[i] - m) / (Math.sqrt(v / N) || Infinity); } return o; };
+      const nb = nrm(B.map(x => x.c - x.o)), nv = nrm(B.map(x => x.c > x.o ? x.v : -x.v)); VSR = [];
+      for (let i = 0; i < B.length; i++) if ((nb[i] > K && nv[i] > K) || (nb[i] < -K && nv[i] < -K)) VSR.push({ kn: B[i].t + ms, p: (B[i].o + B[i].c) / 2 }); }
+    let lo = 0, hi = VSR.length; while (lo < hi) { const m = (lo + hi) >> 1; if (VSR[m].kn <= T) lo = m + 1; else hi = m; }
+    return VSR.slice(Math.max(0, lo - (V.vsrN ?? 10)), lo).map(x => ({ p: x.p, why: `Volumatic S/R (${V.vsrTf || "15m"})` })); }
   function obSupport(T, d) { obEdges(T, d); const out = []; for (const { o, ms, nm } of OBE) { const kn = o.known + ms; if (kn > T) continue; const fl = o.flip ? o.flip.t + ms : Infinity, dd = o.dead != null ? o.dead + ms : Infinity; if (dd <= T) continue;
       const sup = fl <= T ? o.dir < 0 : o.dir > 0; if (d > 0 && sup) out.push({ p: o.top, nm }); if (d < 0 && !sup) out.push({ p: o.bot, nm }); } return out; }
   // V.gapSnap (2026-12-11, Zsófi: „breaker block / FVG a stratégiában”; JAVÍTVA: eredetileg V.gapDca néven – az a név a „Gapzárás DCA” élő kapcsolója, ütközött): a DCA1-igazításnál a nyitott, támasz-oldali rések széle is jelölt
   //  (long: bikás rés teteje, short: medvés rés alja) a V.gapDca idősíkjain – az OB-törzs mellé
-  function obSnap(dir, e, p) { if (!V.obDca) return null; const W = V.obDcaW ?? 3, c = obSupport(tNow, dir).concat(V.gapSnap ? gapEdges(tNow, -dir, V.gapSnap === 1 ? "15m,1h" : V.gapSnap).map(g => ({ p: g.p, nm: g.why })) : []).filter(x => dir * (e - x.p) >= 0.03 * e && Math.abs(x.p - p) <= W).sort((x, y) => Math.abs(x.p - p) - Math.abs(y.p - p))[0];
-    return c ? { p: c.p + dir * 2 * tick, why: `OB-törzs ${c.nm} ${dir > 0 ? "teteje" : "alja"} fölött/alatt` } : null; }
+  function obSnap(dir, e, p) { if (!V.obDca && !V.vsrDca) return null; const W = V.obDcaW ?? 3, c = (V.obDca ? obSupport(tNow, dir) : []).concat(V.gapSnap ? gapEdges(tNow, -dir, V.gapSnap === 1 ? "15m,1h" : V.gapSnap).map(g => ({ p: g.p, nm: g.why })) : [], V.vsrDca ? vsrLvls(tNow).map(x => ({ p: x.p, nm: x.why })) : []).filter(x => dir * (e - x.p) >= 0.03 * e && Math.abs(x.p - p) <= W).sort((x, y) => Math.abs(x.p - p) - Math.abs(y.p - p))[0];
+    return c ? { p: c.p + dir * 2 * tick, why: /^Volumatic/.test(c.nm) ? `${c.nm} ${dir > 0 ? "fölött" : "alatt"}` : `OB-törzs ${c.nm} ${dir > 0 ? "teteje" : "alja"} fölött/alatt` } : null; }
   function dynLegs(dir, legs) { const e = legs[0].p, rel = dir > 0 ? (V.dlL || [0.10, 0.374, 0.535]) : (V.dlS || [0.10, 0.45, 0.77]);
     let P = rel.map(r => e * (1 - dir * r));
     if (V.dlAbs) { const fx = (dir > 0 ? (V.dlAbsL || [56.6, 38.8, 28.8]) : (V.dlAbsS || [90, 110, 150])).filter(x => dir * (e - x) >= 0.03 * e).sort((x, y) => dir * (y - x));

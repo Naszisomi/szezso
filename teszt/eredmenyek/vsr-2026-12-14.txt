@@ -1,0 +1,16 @@
+Volumatic S/R (BigBeluga) a rendszerben – 2026-12-14 (Zsófi: „Igen”)
+Alap: v4.92 (NEWV=1). Nettó a teljes időszakra, teljes összegben.
+
+piac                       v4.92 (alap)    V.vsrTp (TP-jelölt)    V.vsrDca (DCA1-igazítás)
+valós 18 hó                   351 890 $          353 642 $              335 957 $
+valós 2 év                    994 123 $        1 008 429 $              983 609 $
+tükrözött piac                152 044 $          153 524 $                  –
+mélyebb zuhanás (−61 %)       945 110 $          922 262 $                  –
+legkisebb együttes tőke (2 év)   52 %               52 %                   44 %
+likvidáció                          0                  0                      0
+
+Eredmény: V.vsrDca rosszabb (mindkét valós piacon kevesebb, és mélyebb a tőke-mélypont) → elvetve.
+V.vsrTp vegyes: 3 piacon kicsit jobb (+0,5 … +1,4 %), a mélyebb zuhanásban −22 848 $ → a „minden piac jobb vagy egyenlő” mércén nem megy át.
+Mindkettő alapból ki. A forgatókönyv-piacok (A, B, B2, C) adatai ebben a munkamenetben nem voltak meg, ezért azokon nem futott.
+Ellenőrzés: a js/sb.js vsrLvls szintjei egyeznek a független Python-átirattal (15m, 638 / 638 szint, eltérés 0).
+A chart-réteg (js/engine/vsr.js, „Volumatic S/R”) alapból kikapcsolva.

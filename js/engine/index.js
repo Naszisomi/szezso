@@ -33,6 +33,7 @@ import { obbbLayer } from "./obbb.js";
 import { liqLayer } from "./liqmap.js";
 import { candleLayer } from "./candles2.js";
 import { scenarioLayer } from "./scenario.js";
+import { vsrLayer } from "./vsr.js";
 
 export const LAYERS = [
   { key: "kz",     label: "Killzone",  def: true },
@@ -52,7 +53,8 @@ export const LAYERS = [
   { key: "liq",    label: "Likv. térkép", def: true },
   { key: "of",     label: "Order flow", def: true },
   { key: "vob",    label: "Volumatic OB", def: true },
-  { key: "obbb",   label: "OB·BB·FVG", def: true },   // gyertyatörzs szerinti OB / breaker / FVG (Zsófi, 2026-12-10)
+  { key: "obbb",   label: "OB·BB·FVG", def: true },
+  { key: "vsr",    label: "Volumatic S/R", def: false },   // (Zsófi, 2026-12-14) BigBeluga Volumatic S/R – mérve a legerősebb szintadó   // gyertyatörzs szerinti OB / breaker / FVG (Zsófi, 2026-12-10)
   { key: "cme",    label: "CME gap",   def: false },
   { key: "gy",     label: "Gyertyaminták", def: true },   // az app rajzolja a rögzített kötésekből (ofsignals.js), a motor nem
   { key: "cf",     label: "Egyezés",   def: true },
@@ -134,6 +136,7 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
   if (layers.cme) { try { items.push(...cmeLayer(bars, ny)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.sz) { try { items.push(...structsLayer(bars, barSec, structsNow(bars, barSec, daily))); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.vob) { try { items.push(...vobLayer(bars, daily)); } catch (e) { /* ne állítsa meg a motort */ } }
+  if (layers.vsr) { try { items.push(...vsrLayer(bars)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.cf) items.push(...confluenceLayer(bars, barSec, ctx.cf));
   if (layers.ict) items.push(...nr.items);
   const barColors = layers.crt ? crtColors(bars) : null;
