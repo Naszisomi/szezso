@@ -1,0 +1,13 @@
+Vak próba 2026-12-14 (1. év: 2024-12-27 – 2025-12-19 kiválasztás; 2. év: 2025-12-19 – 2026-12-10, friss 102 000 $)
+y1_base | nettó 387181 $ | együtt 52 %
+y1_p1 | nettó 406433 $ | együtt 47 %
+y1_p2 | nettó 395520 $ | együtt 47 %
+y1_p1x2 | nettó 408116 $ | együtt 47 %
+y1_p1x3 | nettó 408273 $ | együtt 47 %
+y1_p1x4 | nettó 408327 $ | együtt 47 %
+y1_p2x3 | nettó 425340 $ | együtt 48 %
+y1_p3x3 | nettó 398043 $ | együtt 46 %
+y2_base | nettó 152203 $ | együtt 79 %
+y2_p2x3 | nettó 156036 $ | együtt 75 %
+y2_p1x3 | nettó 160365 $ | együtt 75 %
+y2_p1 | nettó 168624 $ | együtt 79 %
