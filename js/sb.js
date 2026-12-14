@@ -1014,6 +1014,7 @@ export function* simulateSBGen(bars, cfg) {
     if (V.avTp) for (const q of avLvls(t)) c.push(q);
     if (V.vsrTp) for (const q of vsrLvls(t)) c.push(q);
     if (V.cisdTp) for (const q of cisdLvls(t, d)) c.push(q);
+    if (V.liqTp) for (const q of liqLvls(t, d)) c.push({ p: q.p * (1 - d * (V.liqElo ?? 0.002)), why: q.why + " (elé)" });
     // kísérlet V.pwTp (2026-12-14, a Liquidity Magnets ötletéből): az előző naptári hét (hétfő 00:00 UTC-től) csúcsa és alja mint TP-jelölt
     if (V.pwTp) { const w0 = Math.floor((t - 4 * 86400000) / 604800000) * 604800000 + 4 * 86400000, H1 = cfg.bars1h || []; let hh = -Infinity, ll = Infinity;
       for (let q = H1.length - 1; q >= 0; q--) { const x = H1[q]; if (x.t >= w0) continue; if (x.t < w0 - 604800000) break; hh = Math.max(hh, x.h); ll = Math.min(ll, x.l); }
@@ -2691,6 +2692,24 @@ export function* simulateSBGen(bars, cfg) {
           runs.push({ open: B[i].o, top: B[i].h, bottom: B[i].l, bias: bull(i) ? 1 : -1, trig: false, bars: 1 }); if (runs.length > 50) runs.shift(); }
         else if (runs.length) { const r = runs[runs.length - 1]; if (!r.trig) { r.bars++; r.top = Math.max(B[i].h, r.top); r.bottom = Math.min(B[i].l, r.bottom); } if (runs.length >= 2) chk(runs[runs.length - 2], i); } } }
     return CISDL.filter(x => x.d === d && x.kn <= T && T - x.kn <= 7 * 86400000).map(x => ({ p: x.p, why: `CISD 4h cél (${V.cisdK ?? 2.5}×)` })); }
+  // kísérlet V.liqTp / V.liqDca (Zsófi, 2026-12-14 – „a belépőt, a DCA-kat, a TP-ket az erősebb likviditású helyekhez, a likvidációs árakhoz, kicsit elé”):
+  //  likviditási medencék az 1h gyertyákból: érintetlen swing-csúcs/alj (5-5 gyertyás pivot, 30 napon belül), V.liqTp = 1 mind, 2 csak az egyenlő
+  //  csúcsok/aljak (0,15 %-on belül), 3 a becsült likvidációs szintek (a swing-aljon nyitott longok / swing-csúcson nyitott shortok 25×/50×/100×-os
+  //  likvidációja, 0,9/tőkeáttét távolságra). TP: a szint ELÉ V.liqElo (alap 0,2 %); DCA (obSnap): a szinten TÚL V.liqTul (alap 0,3 %)
+  var LIQP;
+  function liqLvls(T, d) { if (!LIQP) { const H = agg(3600000), L = 5; LIQP = { H, hi: [], lo: [] };
+      for (let k = L; k < H.length - L; k++) { let ph = true, pl = true;
+        for (let q = k - L; q <= k + L; q++) { if (q === k) continue; if (H[q].h >= H[k].h) ph = false; if (H[q].l <= H[k].l) pl = false; }
+        const kn = H[k + L].t + 3600000; if (ph) LIQP.hi.push({ k, kn, p: H[k].h }); if (pl) LIQP.lo.push({ k, kn, p: H[k].l }); } }
+    const { H } = LIQP, mode = V.liqTp || V.liqDca || 1, out = [];
+    let e = H.length; { let lo = 0, hi = H.length; while (lo < hi) { const m = (lo + hi) >> 1; if (H[m].t + 3600000 <= T) lo = m + 1; else hi = m; } e = lo; }
+    for (const side of [1, -1]) { const P = (side > 0 ? LIQP.hi : LIQP.lo).filter(x => x.kn <= T && x.kn >= T - 30 * 86400000);
+      for (const x of P) { let ok = true; for (let q = x.k + 1; q < e; q++) if (side > 0 ? H[q].h > x.p : H[q].l < x.p) { ok = false; break; } if (!ok) continue;
+        if (mode === 1) out.push({ p: x.p, s: side, why: side > 0 ? "likviditás: érintetlen swing-csúcs" : "likviditás: érintetlen swing-alj" });
+        else if (mode === 2) { if (P.some(y => y !== x && Math.abs(y.k - x.k) >= 3 && Math.abs(y.p - x.p) <= 0.0015 * x.p)) out.push({ p: x.p, s: side, why: side > 0 ? "likviditás: egyenlő csúcsok" : "likviditás: egyenlő aljak" }); }
+        else for (const lev of [25, 50, 100]) { const lp = x.p * (1 + side * 0.9 / lev); let ok2 = true; for (let q = x.k + 1; q < e; q++) if (side > 0 ? H[q].h > lp : H[q].l < lp) { ok2 = false; break; }
+          if (ok2) out.push({ p: lp, s: side, why: `likvidációs szint ${lev}× (becsült)` }); } } }
+    return out.filter(x => x.s === d); }
   var VSR;
   function vsrLvls(T) { if (!VSR) { const ms = V.vsrTf === "1h" ? 3600000 : V.vsrTf === "4h" ? 14400000 : 900000, B = agg(ms), N = 200, K = V.vsrK ?? 2.4;
       const nrm = a => { const o = new Array(a.length).fill(NaN); for (let i = N - 1; i < a.length; i++) { let m = 0; for (let q = i - N + 1; q <= i; q++) m += a[q]; m /= N;
@@ -2703,8 +2722,8 @@ export function* simulateSBGen(bars, cfg) {
       const sup = fl <= T ? o.dir < 0 : o.dir > 0; if (d > 0 && sup) out.push({ p: o.top, nm }); if (d < 0 && !sup) out.push({ p: o.bot, nm }); } return out; }
   // V.gapSnap (2026-12-11, Zsófi: „breaker block / FVG a stratégiában”; JAVÍTVA: eredetileg V.gapDca néven – az a név a „Gapzárás DCA” élő kapcsolója, ütközött): a DCA1-igazításnál a nyitott, támasz-oldali rések széle is jelölt
   //  (long: bikás rés teteje, short: medvés rés alja) a V.gapDca idősíkjain – az OB-törzs mellé
-  function obSnap(dir, e, p) { if (!V.obDca && !V.vsrDca) return null; const W = V.obDcaW ?? 3, c = (V.obDca ? obSupport(tNow, dir) : []).concat(V.gapSnap ? gapEdges(tNow, -dir, V.gapSnap === 1 ? "15m,1h" : V.gapSnap).map(g => ({ p: g.p, nm: g.why })) : [], V.vsrDca ? vsrLvls(tNow).map(x => ({ p: x.p, nm: x.why })) : []).filter(x => dir * (e - x.p) >= 0.03 * e && Math.abs(x.p - p) <= W).sort((x, y) => Math.abs(x.p - p) - Math.abs(y.p - p))[0];
-    return c ? { p: c.p + dir * 2 * tick, why: /^Volumatic/.test(c.nm) ? `${c.nm} ${dir > 0 ? "fölött" : "alatt"}` : `OB-törzs ${c.nm} ${dir > 0 ? "teteje" : "alja"} fölött/alatt` } : null; }
+  function obSnap(dir, e, p) { if (!V.obDca && !V.vsrDca && !V.liqDca) return null; const W = V.obDcaW ?? 3, c = (V.obDca ? obSupport(tNow, dir) : []).concat(V.gapSnap ? gapEdges(tNow, -dir, V.gapSnap === 1 ? "15m,1h" : V.gapSnap).map(g => ({ p: g.p, nm: g.why })) : [], V.vsrDca ? vsrLvls(tNow).map(x => ({ p: x.p, nm: x.why })) : [], V.liqDca ? liqLvls(tNow, -dir).map(x => ({ p: x.p * (1 - dir * (V.liqTul ?? 0.003)) - dir * 2 * tick, nm: x.why })) : []).filter(x => dir * (e - x.p) >= 0.03 * e && Math.abs(x.p - p) <= W).sort((x, y) => Math.abs(x.p - p) - Math.abs(y.p - p))[0];
+    return c ? { p: c.p + dir * 2 * tick, why: /^likvid/.test(c.nm) ? `${c.nm} – túl` : /^Volumatic/.test(c.nm) ? `${c.nm} ${dir > 0 ? "fölött" : "alatt"}` : `OB-törzs ${c.nm} ${dir > 0 ? "teteje" : "alja"} fölött/alatt` } : null; }
   function dynLegs(dir, legs) { const e = legs[0].p, rel = dir > 0 ? (V.dlL || [0.10, 0.374, 0.535]) : (V.dlS || [0.10, 0.45, 0.77]);
     let P = rel.map(r => e * (1 - dir * r));
     if (V.dlAbs) { const fx = (dir > 0 ? (V.dlAbsL || [56.6, 38.8, 28.8]) : (V.dlAbsS || [90, 110, 150])).filter(x => dir * (e - x) >= 0.03 * e).sort((x, y) => dir * (y - x));

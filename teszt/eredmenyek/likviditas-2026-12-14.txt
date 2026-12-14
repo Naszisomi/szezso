@@ -1,0 +1,12 @@
+2026-12-14 este – Zsófi: „a belépőt, a DCA-kat, a TP-ket az erősebb likviditású helyekhez, a likvidációs árakhoz, kicsit elé”
+1) Mágnes-teszt (meres/kepek/likviditas.py, 1h pivot 5/5, 24 óra, kontroll = azonos táv ellenirányban):
+   érintetlen swing-medence, egyenlő csúcs/alj, becsült likvidációs szint (25/50/100×) – egyiket sem éri el gyakrabban az ár (év1/év2/tükör: −1,5…+1,4 pp,
+   kivétel: likvidációs szint év2 +8,8 pp, t 2,2, de év1 és tükör ~0). A TP „elé” tétele ugyanannyit javít, mint egy véletlen szintnél.
+   Független ellenőrzés (pandas): év2 swing 51,2 % / 51,1 % egyezik.
+2) Rendszerteszt v4.93 alapon (alap: 376 551 / 1 036 352 / 1 047 822 / 181 934; vak 2. év 168 115):
+   liqTp 1/2/3 (TP a szint elé 0,2 %): 375 037 / 375 630 / 376 042 (18 hó) – semleges/rosszabb; liqElo 0: 374 692; 0,5 %: 375 081
+   liqDca 1 (swing): 371 555; liqDca 2 (egyenlő): 375 876 (18 hó)
+   liqDca 3 (becsült likvidációs szint, 0,3 %-kal TÚL): 396 683 / 1 097 775 (min 49 %) / 1 114 126 / 168 792 (tükör rosszabb); vak 2. év 181 483 (min eredetihez 97 % vs 89 %)
+   liqDca 3, liqTul 0 (a szinten): 366 348 / 979 075 / 996 874 / 154 444 – mind rosszabb
+   liqDca 3, liqTul 0,6 %: 390 904 / 1 108 627 / 1 122 154 / 165 717
+   Ellenőrzés: a vak 2. év 327 likvidációs DCA-jából 200-at Pythonban újraszámolva mind a 200 pivot megvan.
