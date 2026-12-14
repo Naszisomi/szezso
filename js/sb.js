@@ -957,6 +957,29 @@ export function* simulateSBGen(bars, cfg) {
   //  gyertyáiból; a gyertya volumene egyenletesen a csúcs–mély közötti 0,2 %-os sávokra osztva; csúcs = helyi maximum, legalább V.vpK
   //  (alap 1,5) × az átlagos sáv-volumen. (A valódi order flow szintek csak 2026-12-04 óta vannak – ez a közelítés a teljes múltra.)
   var VPC = {};
+  // kísérlet V.avTp (2026-12-14, a módszer-keresésből – anchored VWAP): a legutóbbi V.avN [6] megerősített 4h csúcshoz/aljhoz (V.avDays [60] napon belül,
+  //  2-2 gyertyás fraktál) horgonyzott VWAP (az azóta belépők átlagos bekerülési ára) mint TP-jelölt a többi kulcsszint mellett. Csak lezárt 5m gyertyák.
+  let AVP = null, AVC = { h: -1, L: [] };
+  let SQZ = null;
+  function sqzEv() { if (SQZ) return SQZ; SQZ = new Map(); const tf = V.sqz === "1h" ? 3600000 : 14400000, B = tf === 3600000 ? (cfg.bars1h || []) : (cfg.bars4h || []), N = 20;
+    const tr = B.map((x, k) => k ? Math.max(x.h - x.l, Math.abs(x.h - B[k - 1].c), Math.abs(x.l - B[k - 1].c)) : x.h - x.l); let run = 0;
+    for (let k = N; k < B.length; k++) { let m = 0; for (let q = k - N + 1; q <= k; q++) m += B[q].c; m /= N; let sd = 0; for (let q = k - N + 1; q <= k; q++) sd += (B[q].c - m) ** 2; sd = Math.sqrt(sd / N);
+      let e = B[k - N + 1].c; for (let q = k - N + 2; q <= k; q++) e += (B[q].c - e) * 2 / (N + 1); let a = 0; for (let q = k - N + 1; q <= k; q++) a += tr[q]; a /= N;
+      const bu = m + 2 * sd, bl = m - 2 * sd, ku = e + (V.sqzK ?? 1.5) * a, kl = e - (V.sqzK ?? 1.5) * a, inK = bu < ku && bl > kl, c = B[k].c;
+      if (inK) { run++; continue; }
+      if (run >= (V.sqzN ?? 6) && (c > bu || c < bl)) { const d = c > bu ? 1 : -1; SQZ.set(B[k].t + tf, { d, why: `${V.sqz || "4h"} squeeze ${run} gyertya után, záró a Bollinger ${d > 0 ? "felső" : "alsó"} szalagja ${d > 0 ? "fölött" : "alatt"}` }); }
+      run = 0; }
+    return SQZ; }
+  function avLvls(T) { const H = Math.floor(T / 3600000) * 3600000; if (AVC.h === H) return AVC.L;
+    if (!AVP) { AVP = { pv: new Float64Array(bars.length + 1), v: new Float64Array(bars.length + 1) }; for (let k = 0; k < bars.length; k++) { const x = bars[k], v = x.v || 0, tp = (x.h + x.l + x.c) / 3; AVP.pv[k + 1] = AVP.pv[k] + tp * v; AVP.v[k + 1] = AVP.v[k] + v; } }
+    const ix = t => { let lo = 0, hi = bars.length; while (lo < hi) { const m = (lo + hi) >> 1; if (bars[m].t < t) lo = m + 1; else hi = m; } return lo; };
+    const H4 = cfg.bars4h || [], P = [], from = H - (V.avDays ?? 60) * 86400000;
+    for (let j = H4.length - 3; j >= 2 && P.length < (V.avN ?? 6); j--) { const x = H4[j]; if (H4[j + 2].t + 14400000 > H) continue; if (x.t < from) break;
+      const hi = x.h > H4[j - 1].h && x.h > H4[j - 2].h && x.h >= H4[j + 1].h && x.h >= H4[j + 2].h, lo = x.l < H4[j - 1].l && x.l < H4[j - 2].l && x.l <= H4[j + 1].l && x.l <= H4[j + 2].l;
+      if (hi || lo) P.push({ t: x.t, k: hi ? "csúcs" : "alj" }); }
+    const e = ix(H), L = [];
+    for (const q of P) { const a = ix(q.t), dv = AVP.v[e] - AVP.v[a]; if (dv > 0) L.push({ p: (AVP.pv[e] - AVP.pv[a]) / dv, why: `anchored VWAP (4h ${q.k}, ${new Date(q.t).toISOString().slice(5, 13).replace("T", " ")})` }); }
+    AVC = { h: H, L }; return L; }
   function vpLvls(T) { const H = Math.floor(T / 3600000) * 3600000; if (VPC.h === H) return VPC.L; const from = H - (V.vpDays ?? 7) * 86400000;
     let lo = 0, hi = bars.length; while (lo < hi) { const m = (lo + hi) >> 1; if (bars[m].t < from) lo = m + 1; else hi = m; }
     const ref = bars[Math.min(lo, bars.length - 1)].c, W = ref * 0.002, M = new Map(); let tot = 0;
@@ -975,7 +998,8 @@ export function* simulateSBGen(bars, cfg) {
     if (cfg.userLines) for (const x of cfg.userLines(t)) c.push({ p: x.p, why: "rajzolt vonal" });
     if (cfg.arrowTips) for (const x of cfg.arrowTips(t)) c.push(x);
     if (V.obTp) for (const q of obEdges(t, d)) c.push(q);
-    if (V.vpTp) for (const q of vpLvls(t)) c.push(q);   // (Zsófi, 2026-12-10) OB-törzs határ mint TP (kicsit elé – a −2 tick lent)
+    if (V.vpTp) for (const q of vpLvls(t)) c.push(q);
+    if (V.avTp) for (const q of avLvls(t)) c.push(q);   // (Zsófi, 2026-12-10) OB-törzs határ mint TP (kicsit elé – a −2 tick lent)
     const cs0 = c.filter(q => d * (q.p - avg) >= MN).sort((p, q) => d * (p.p - q.p)); let x = (opt && opt.skip ? cs0[opt.skip] : null) || cs0[0];
     // kísérlet V.gapTp (Zsófi, 2026-12-11 – „a pozitív rés visszalökdösi az árat … TP szempontjából ilyenkor a pozitív feletti az okos”): ha az átlagár és a
     //  választott TP között nyitott, ellentétes rés van (shortnál bikás rés = támasz, longnál medvés = ellenállás) a V.gapTp idősíkjain, a TP a rés
@@ -1727,6 +1751,10 @@ export function* simulateSBGen(bars, cfg) {
     extStep(i, b, lines);
     if (RK && S4) rkStep(i, b, lines);
     if ((V.cup || V.gapR) && S4) xStep(i, b);
+    // kísérlet V.sqz (2026-12-14, a módszer-keresésből – volatilitás-összehúzódás): a V.sqz idősíkon ("1h"/"4h") a Bollinger (20, 2) legalább
+    //  V.sqzN [6] gyertyán át a Keltner-csatornán (20, V.sqzK [1,5] ATR) belül volt, majd kilép belőle, és a záró a Bollinger-szalagon kívül van →
+    //  belépő a kitörés irányába (a lezárt gyertyán), normál DCA-val és TP-vel; V.sqzX: méretarány
+    if (V.sqz && S4) { const o = sqzEv().get(b.t + 300000); if (o) openRk(o.d, b, b.c, null, V.sqzX ?? 1, "Squeeze kitörés", o.why, atr[i], TAKER_, curLines); }
     if (V.cupGap && S4) cgStep(i, b);
     if (V.vob && S4) vobStep(i, b);
     if (V.cme && S4) cmeStep(i, b);
