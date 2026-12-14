@@ -1161,6 +1161,9 @@ export function* simulateSBGen(bars, cfg) {
   const r15 = rsi(b15.map(x => x.c)), J15 = kdj(b15).J, r1h = rsi(b1h.map(x => x.c));
   const at15 = []; { let a = 0; for (let k = 0; k < b15.length; k++) { const x = b15[k], p = b15[k - 1] || x, tr = Math.max(x.h - x.l, Math.abs(x.h - p.c), Math.abs(x.l - p.c)); a = k < 14 ? (a * k + tr) / (k + 1) : (a * 13 + tr) / 14; at15.push(a); } }
   const i15 = new Map(b15.map((x, k) => [x.t, k])), i1h = new Map(b1h.map((x, k) => [x.t, k]));
+  // kísérlet V.sigExit "of" (2026-12-14): 15m order flow (a tesztkörnyezet tölti: globalThis.SZ_OF = { 5m t: [vétel, eladás] }) – 15m delta és összesített delta (CVD)
+  const OF15 = V.sigExit === "of" && globalThis.SZ_OF ? (() => { const O = globalThis.SZ_OF, dl = [], cv = []; let c = 0;
+    for (const x of b15) { let s = 0, n = 0; for (let m = 0; m < 3; m++) { const v = O[x.t + m * 300000]; if (v) { s += v[0] - v[1]; n++; } } dl.push(n ? s : null); c += s; cv.push(n ? c : null); } return { dl, cv }; })() : null;
   const EXT_CAP = cfg.extCap ?? V.extCap ?? 0.10, EXT_SWAN = cfg.extSwan ?? 20, EXT_MIN = cfg.extMin ?? 1, SLIP = 2 * tk;
   let extCool = { 1: 0, [-1]: 0 };
   const winTp = [];                                    // [t, long cél, short cél]: az aktuális ablak FVG-je (a TP-hez, kísérlet)
@@ -1590,6 +1593,13 @@ export function* simulateSBGen(bars, cfg) {
         if (k != null) { const R = r15[k], J = J15[k], hR = V.sigR ?? 70, hJ = V.sigJ ?? 85;
           if ((d > 0 ? R >= hR && J >= hJ : R <= 100 - hR && J <= 100 - hJ) && d * (b.c - t.avg) >= t.avg * (MAKER + TAKER_) * 2 && (trueBe(t, b.t, b.c) == null || d * (b.c - trueBe(t, b.t, b.c)) >= 0)) {
             closePart(t, t.open, b.c, b, `jelre zárás: 15m RSI ${Math.round(R)} · J ${Math.round(J)} (ellenjel)`, TAKER_); continue; } } }
+      //  "of" = order flow delta-divergencia a lezárt 15m-en: az ár új V.sigN [12] gyertyás csúcsa (long) / alja (short), de az összesített delta (CVD)
+      //  nem erősíti meg (alacsonyabb, mint az előző csúcsnál) – nyereségben (≥ a díjak) zárja a maradékot; ahol nincs OF-adat, nincs jel
+      if (V.sigExit === "of" && OF15 && rkScope(t) && t.state === "aktív" && (b.t + 300000) % 900000 === 0) { const k = i15.get(b.t + 300000 - 900000), N = V.sigN ?? 12;
+        if (k != null && k >= N && OF15.cv[k] != null) { let j = -1; for (let q = k - N; q < k; q++) if (j < 0 || d * ((d > 0 ? b15[q].h : b15[q].l) - (d > 0 ? b15[j].h : b15[j].l)) > 0) j = q;
+          const px = x => d > 0 ? x.h : x.l;
+          if (OF15.cv[j] != null && d * (px(b15[k]) - px(b15[j])) > 0 && d * (OF15.cv[k] - OF15.cv[j]) < 0 && (!V.sigDl || d * OF15.dl[k] < 0)
+            && d * (b.c - t.avg) >= t.avg * (MAKER + TAKER_) * 2) { closePart(t, t.open, b.c, b, `jelre zárás: OF delta-divergencia (15m, CVD ${Math.round(OF15.cv[k] - OF15.cv[j])})`, TAKER_); continue; } } }
       //  "mil" = ha a kör a fordulógyertya-küszöbig (V.bnc) nyereségben járt, a maradék célja a következő Milana-szint az ár előtt (lezárt 15m-en kijelölve, előretekintés nélkül)
       if (V.sigExit === "mil" && rkScope(t) && t.state === "aktív") {
         if (t.sigL && b.t > t.sigLT && hit(t.sigL.p)) { closePart(t, t.open, t.sigL.p, b, `jelre zárás: Milana 5m ${t.sigL.n} ${f3(t.sigL.p)}`, MAKER); continue; }
