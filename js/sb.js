@@ -951,7 +951,10 @@ export function* simulateSBGen(bars, cfg) {
     const avg = M.size ? tot / M.size : 0, L = [];
     for (const [q, v] of M) if (v >= (V.vpK ?? 1.5) * avg && v >= (M.get(q - 1) || 0) && v >= (M.get(q + 1) || 0)) L.push({ p: (q + 0.5) * W, why: `volumenprofil-csúcs (${V.vpDays ?? 7} nap)` });
     VPC = { h: H, L }; return L; }
-  const rkTp = (d, avg, lines, t) => {
+  // kísérlet (Zsófi, 2026-12-14 – „a mai tp1ünk illogikusan közel volt a belépőárhoz”): a CME-rés körök TP-minimuma a fix 0,3 $ helyett
+  //  V.cmeTpMin (az ár része, pl. 0.01) vagy V.cmeTpAtr (× ATR); V.cmeTp2: a második legközelebbi jelölt (ha van). Csak a „CME gap” körökre.
+  const cmeOpt = (win, avg, atrv) => !/^CME gap/.test(win || "") ? null : { mn: Math.max(FL(0.3, avg), V.cmeTpMin ? V.cmeTpMin * avg : 0, V.cmeTpAtr ? V.cmeTpAtr * (atrv || 0) : 0), skip: V.cmeTp2 ? 1 : 0 };
+  const rkTp = (d, avg, lines, t, opt) => { const MN = opt && opt.mn != null ? opt.mn : FL(0.3, avg);
     const c = lines.filter(g => g.n >= 5).map(g => ({ p: g.p, why: `EGYEZÉS ${g.n}` }));
     for (const src of [lv, lvPrev]) for (const [k, v] of Object.entries(src)) { if (!v) continue; c.push({ p: v.open, why: k }); if (v.fvg) for (const p of v.fvg) c.push({ p, why: k + " FVG" }); }
     const z = cfg.dailyAt ? cfg.dailyAt(t) : null; if (z && z.h != null) c.push({ p: z.h, why: "PDH" }, { p: z.l, why: "PDL" });
@@ -959,17 +962,17 @@ export function* simulateSBGen(bars, cfg) {
     if (cfg.arrowTips) for (const x of cfg.arrowTips(t)) c.push(x);
     if (V.obTp) for (const q of obEdges(t, d)) c.push(q);
     if (V.vpTp) for (const q of vpLvls(t)) c.push(q);   // (Zsófi, 2026-12-10) OB-törzs határ mint TP (kicsit elé – a −2 tick lent)
-    let x = c.filter(q => d * (q.p - avg) >= FL(0.3, avg)).sort((p, q) => d * (p.p - q.p))[0];
+    const cs0 = c.filter(q => d * (q.p - avg) >= MN).sort((p, q) => d * (p.p - q.p)); let x = (opt && opt.skip ? cs0[opt.skip] : null) || cs0[0];
     // kísérlet V.gapTp (Zsófi, 2026-12-11 – „a pozitív rés visszalökdösi az árat … TP szempontjából ilyenkor a pozitív feletti az okos”): ha az átlagár és a
     //  választott TP között nyitott, ellentétes rés van (shortnál bikás rés = támasz, longnál medvés = ellenállás) a V.gapTp idősíkjain, a TP a rés
     //  közelebbi széle ELÉ kerül (short: a rés teteje fölé, long: az alja alá, 2 tickkel) – feltéve, hogy az is legalább 0,3 $-ra van az átlagártól
-    if (V.gapClTp && x) { const g = strongLvls(t, d).filter(e => d * (e.p - avg) >= FL(0.3, avg) && d * (x.p - e.p) > 0).sort((p, q) => d * (p.p - q.p))[0]; if (g) x = g; }
-    if (V.gapTp && x) { const g = gapEdges(t, d).filter(e => d * (e.p - avg) >= FL(0.3, avg) && d * (x.p - e.p) > 0).sort((p, q) => d * (p.p - q.p))[0];
+    if (V.gapClTp && x) { const g = strongLvls(t, d).filter(e => d * (e.p - avg) >= MN && d * (x.p - e.p) > 0).sort((p, q) => d * (p.p - q.p))[0]; if (g) x = g; }
+    if (V.gapTp && x) { const g = gapEdges(t, d).filter(e => d * (e.p - avg) >= MN && d * (x.p - e.p) > 0).sort((p, q) => d * (p.p - q.p))[0];
       if (g) x = g; }
-    if (V.cupTp) { const cs = cupTgts(t, d).filter(e => d * (e.p - avg) >= FL(0.3, avg));
+    if (V.cupTp) { const cs = cupTgts(t, d).filter(e => d * (e.p - avg) >= MN);
       if (V.cupTp === 1) { const g = cs.filter(e => !x || d * (x.p - e.p) > 0).sort((p, q) => d * (p.p - q.p))[0]; if (g) x = g; }
       else { const g = cs.filter(e => !x || d * (e.p - x.p) > 0).sort((p, q) => d * (q.p - p.p))[0]; if (g) x = g; } }
-    return x ?{ p: x.p - d * 2 * tick, why: `${x.why} (a legközelebbi ≥ 0,3 $-ra)` } : { p: avg + d * FL(1.5, avg), why: "átlagár ± 1,5 $" };
+    return x ?{ p: x.p - d * 2 * tick, why: `${x.why}${opt && opt.mn != null && opt.mn > FL(0.3, avg) + 1e-9 ? ` (a legközelebbi ≥ ${f3(opt.mn)} $-ra${opt.skip ? ", a 2. jelölt" : ""})` : " (a legközelebbi ≥ 0,3 $-ra)"}` } : { p: avg + d * FL(1.5, avg), why: "átlagár ± 1,5 $" };
   };
   // V.patTrSep (2026-12-10, Zsófi: „mérd meg”): a Mintakereskedés körei nem foglalnak helyet a többi kör elől (külön darabszám-keret;
   //  a krach-keret / méretezés változatlanul MINDEN kört számol)
@@ -1430,7 +1433,7 @@ export function* simulateSBGen(bars, cfg) {
       if (t.state !== "aktív") continue;
       if (HG && d > 0 && t.hgT && !t.trig) { const P20 = t.avg - HDROP + 0.1; if (b.l <= P20) { hedgeTrigger(t, P20, b); continue; } }
       if (t.sub && (V.subLiq ?? cfg.subLiq) && subLiqCheck(t.sub, b)) continue;
-      if (t.rk && !t.fixTp) { if (filled) { const x = rkTp(d, t.avg, lines, b.t); setTp(t, x.p, x.why, b); wlog(t, `${side(d)} DCA után a TP → ${f3(x.p)} (${x.why})`); } }
+      if (t.rk && !t.fixTp) { if (filled) { const x = rkTp(d, t.avg, lines, b.t, cmeOpt(t.window, t.avg, t.atr)); setTp(t, x.p, x.why, b); wlog(t, `${side(d)} DCA után a TP → ${f3(x.p)} (${x.why})`); } }
       else if (filled && t.filled >= 2 && t.safe) { const x = safeTp(d, t.avg, lines); setTp(t, x.p, x.why, b); wlog(t, `${side(d)} DCA után a TP → ${f3(x.p)} (${x.why})`); }
       else if (filled && t.filled >= 2) { const be = 0.5 * (t.atr || 0.4); t.noTp1 = true; setTp(t, t.avg + d * be, `DCA után: átlagár + ½ ATR (${f3(be)} $)`, b); wlog(t, `${side(d)} DCA után a TP → ${f3(t.tp.p)} (átlagár ${f3(t.avg)} + ½ ATR)`); }
       if (filled && V.rescueSB && t.filled >= 4) setTp(t, t.avg * (1 + d * 0.0006), "mentőöv (minden láb kitelt)", b);
@@ -2513,7 +2516,7 @@ export function* simulateSBGen(bars, cfg) {
     if (!(unit > 0)) return null;
     const t = { id: ++id, acc: "SB", sub, rk: true, dir, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window,
       wkey: "rx" + b.t + dir + window, fvg: null, target: null, L: null, atr: atrv, fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true, why };
-    const x0 = rkTp(dir, e, lines || [], T); setTp(t, x0.p, x0.why, b);
+    const x0 = rkTp(dir, e, lines || [], T, cmeOpt(window, e, atrv)); setTp(t, x0.p, x0.why, b);
     wApply(t, b);
     trades.push(htfAdj(t, b)); logs.push({ key: t.wkey, idx: -2, t: b.t, fvg: null, placed: {}, miss: {}, log: [`${window} ${side(dir)} → ${sub} (${why}), belépő ${f3(e)}, TP ${f3(t.tp.p)}`] });
     if (fee === "LIMIT") { t.limExp = b.t + (V.liqLimH ?? 4) * 3600000; t.liqLim = true; return t; }   // előre kitett limit: a láb-kitöltő tölti, ha az ár odaér
