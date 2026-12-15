@@ -191,6 +191,15 @@ log("indulás", `szezso robot, mód: ${cfg.mode}, OKX: ${REST}, szabályok v${RU
 if (ONE && +cfg.indulo > 0) { const cur = S.oneBal ? Object.values(S.oneBal).reduce((x, y) => x + y, 0) : 0;
   if (Math.abs(cur - +cfg.indulo) > 1) { S.oneBal = Object.fromEntries(VIRT.map(v => [v, +cfg.indulo / VIRT.length])); S.oneSince = Date.now(); saveState();
     log("indulás", `új induló tőke a config.json-ból: ${(+cfg.indulo).toFixed(2)} USDC (eddig ${cur.toFixed(2)}) – a méretezés alapja ${(+cfg.indulo * (REAL_V.tkX || 1)).toFixed(0)} USDC`); } }
+// v4.95 (Zsófi: „Igen”): egyszeri próba-átvezetés induláskor – 1 USDC Funding → Trading a saját alszámlán belül, hogy már most kiderüljön,
+//  engedi-e az OKX a kulccsal (a löketnél ugyanez a kérés megy ki). Siker után többet nem próbálja; hiba esetén minden indításkor szól.
+if (ONE && ex[ONE] && ex[ONE].f2t && !(S.loketTeszt && S.loketTeszt.ok)) {
+  try { await ex[ONE].fundToTrade(LOKET_CCY, 1); S.loketTeszt = { ok: true, t: Date.now() }; saveState();
+    log("tőkeinjekció", `próba-átvezetés sikerült: 1 ${LOKET_CCY} Funding → Trading – az automatikus löket működni fog`);
+    notify("✅ szezso – a löket próbája sikerült", `${ONE}: 1 ${LOKET_CCY} átvezetve a Funding részből a cross számlára. Az automatikus tőkeinjekció működni fog.`, "lokettesztok"); }
+  catch (e) { S.loketTeszt = { ok: false, t: Date.now(), err: e.message }; saveState();
+    log("figyelmeztetés", `a löket próba-átvezetése NEM sikerült: ${e.message}`);
+    notify("⚠️ szezso – a löket próbája nem sikerült", `${ONE}: az 1 ${LOKET_CCY}-s Funding → Trading átvezetés hibát adott (${e.message}). Ha a likvidáció közel kerül, a robot csak szólni tud – a löketet kézzel kell áttenni.`, "loketteszthiba"); } }
 const eng = await makeEngine({ instId: cfg.instId, start: cfg.start, bal: ONE && S.oneBal ? S.oneBal : cfg.accounts });
 // order flow napló (2026-12-10, Zsófi: „Naplózd”): a jelek 0–24-ben a robot gépén, nyers 5 perces adattal – csak napló, nem kereskedik belőle
 let OFL = null; try { const { startOfLog } = await import("./oflog.mjs"); OFL = await startOfLog({ dataDir: DATA_DIR, root: path.join(path.dirname(fileURLToPath(import.meta.url)), ".."), log, onBdd: e => { if (e.tf === "5m") return;   // Zsófi (2026-12-12): „az 5m medvés divergencia felesleges, 15m kellene. Így csak szemetel.”
