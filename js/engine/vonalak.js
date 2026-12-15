@@ -26,14 +26,17 @@ function linesOf(B, A, P, side, n) {
   for (let x = 0; x < P.length; x++) for (let y = x + 1; y < P.length; y++) {
     const i1 = P[x], i2 = P[y]; if (i2 - i1 < 4) continue;
     const s = (val(i2) - val(i1)) / (i2 - i1), at = i => val(i1) + s * (i - i1);
-    let tch = [], bad = 0;
-    for (const i of P) { if (i < i1) continue; const d = side * (val(i) - at(i)); if (Math.abs(d) <= 0.3 * A[i]) tch.push(i); }
-    if (tch.length < 3) continue;
+    // érintés (2026-12-15, Zsófi rajzai alapján lazítva): fraktál-pivot 0,3 ATR-en belül, VAGY bármely gyertya kanóca 0,2 ATR-en belül / 0,3 ATR-rel
+    //  túl (kanócérintés) – egymástól legalább 3 gyertyára; legalább 2 pivot és összesen legalább 3 érintés
+    let tch = [], bad = 0, pv = 0;
+    for (let i = i1; i < n; i++) { const d = side * (val(i) - at(i)), isP = P.includes(i);
+      if (isP ? Math.abs(d) <= 0.3 * A[i] : d >= -0.2 * A[i] && d <= 0.3 * A[i]) { if (tch.length && i - tch[tch.length - 1] < 3) { if (isP && !P.includes(tch[tch.length - 1])) { tch[tch.length - 1] = i; pv++; } continue; } tch.push(i); if (isP) pv++; } }
+    if (tch.length < 3 || pv < 2) continue;
     const last = tch[tch.length - 1];
     for (let i = i1; i <= last; i++) if (side * (B[i].c - at(i)) > 0.5 * A[i]) bad++;
-    if (bad > 1) continue;
-    // a pivot sem lóghat ki 0,3 ATR-nél jobban a két szélső érintés között (különben nem érintő, hanem metsző vonal)
-    if (P.some(i => i > i1 && i < last && side * (val(i) - at(i)) > 0.3 * A[i])) continue;
+    if (bad > (last - i1 > 60 ? 2 : 1)) continue;
+    // a pivot legfeljebb 0,5 ATR-rel lóghat ki a két szélső érintés között (különben nem érintő, hanem metsző vonal)
+    if (P.some(i => i > i1 && i < last && side * (val(i) - at(i)) > 0.5 * A[i])) continue;
     // csak a mai árhoz közeli, nem régen érintett vonal számít (az utolsó érintés a vizsgált szakasz második felében, a mostani értéke ±15 %-on belül)
     const pNow = val(i1) + s * (n - 1 - i1); if (last < n - 1 - (n - 1 - P[0]) / 2 || !(pNow > 0) || Math.abs(pNow / B[n - 1].c - 1) > 0.15) continue;
     out.push({ side, i1, p1: val(i1), s, tch, last, n: tch.length, span: last - i1 }); }
@@ -42,7 +45,7 @@ function linesOf(B, A, P, side, n) {
   const keep = [];
   for (const l of out) { const at = (q, i) => q.p1 + q.s * (i - q.i1);
     if (keep.some(q => [l.i1, l.last, n - 1].every(i => Math.abs(at(q, i) - at(l, i)) <= 0.4 * A[Math.min(i, n - 1)]))) continue;
-    keep.push(l); if (keep.length >= 8) break; }
+    keep.push(l); if (keep.length >= 10) break; }
   return keep; }
 
 const FORMS = (us, ls, flatTol) => {   // us, ls: a felső / alsó vonal emelkedése a forma hosszán, ATR-ben
@@ -86,8 +89,10 @@ export function bigShapes(B, barSec, opts = {}) {
     forms.push({ name, dir, up, dn, tUp: bU + d2, tDn: bD - d2, tUp1: bU + d1, tDn1: bD - d1, tUpF: bU + hgt, tDnF: bD - hgt, bo, h: hgt, diag: dg, t0: B[s0].t, state, apex, nT: u.n + d.n, u: lines[all.indexOf(u)], d: lines[all.indexOf(d)] }); }
   forms.sort((x, y) => y.nT - x.nT);
   // egy vonalpár csak egyszer: a legtöbb érintésű forma marad egy felső vagy alsó vonalra
-  const usedU = new Set(), usedD = new Set(), F = [];
-  for (const f of forms) { if (usedU.has(f.u) || usedD.has(f.d)) continue; usedU.add(f.u); usedD.add(f.d); F.push(f); }
+  // egy vonal legfeljebb két formában szerepelhet (Zsófi rajzán is több forma osztozik egy vonalon)
+  const use = new Map(), F = [];
+  for (const f of forms) { if ((use.get(f.u) || 0) >= 2 || (use.get(f.d) || 0) >= 2) continue;
+    if (F.some(g => g.name === f.name && Math.abs(g.up - f.up) <= a && Math.abs(g.dn - f.dn) <= a)) continue;   /* azonos forma kétszer nem */ use.set(f.u, (use.get(f.u) || 0) + 1); use.set(f.d, (use.get(f.d) || 0) + 1); F.push(f); }
   // metszésidők: bármely két vonal kereszteződése a múlt 3 és a jövő 14 gyertyáján belül (a jövőbe mutató a figyelmeztetés)
   const cross = [];
   for (let x = 0; x < all.length; x++) for (let y = x + 1; y < all.length; y++) { const p = all[x], q = all[y]; if (p.s === q.s) continue;
@@ -98,14 +103,14 @@ export function bigShapes(B, barSec, opts = {}) {
   // sűrűség: a vonalak mostani értéke, csoportosítva (0,5 ATR-en belül egy csoport)
   const vals = lines.map(l => l.p2).filter(v => Math.abs(v / P - 1) < 0.2).sort((x, y) => x - y), grp = [];
   for (const v of vals) { const g = grp[grp.length - 1]; if (g && v - g.hi <= 0.5 * a) { g.hi = v; g.n++; } else grp.push({ lo: v, hi: v, n: 1 }); }
-  return { lines, forms: F.slice(0, opts.maxForms ?? 8), cross, dens: { P, above: grp.filter(g => g.lo > P), below: grp.filter(g => g.hi < P) }, atr: a }; }
+  return { lines, forms: F.slice(0, opts.maxForms ?? 10), cross, dens: { P, above: grp.filter(g => g.lo > P), below: grp.filter(g => g.hi < P) }, atr: a }; }
 
 // összesítés több idősíkra: [{ tf, w, r }] → szöveg és számok
 export function bigSummary(rs) {
   let up = 0, dn = 0, wu = 0, wd = 0; const parts = [];
   for (const { tf, w, r } of rs) { if (!r) { parts.push(tf); continue; } const u = r.forms.filter(f => f.dir > 0).length, d = r.forms.filter(f => f.dir < 0).length;
     up += u; dn += d; wu += u * w; wd += d * w; parts.push(`${tf}: ${u} fel / ${d} le / ${r.forms.length - u - d} semleges`); }
-  return { up, dn, wu, wd, text: `Nagy formák – ${parts.join(" · ")} · súlyozva (4h×4, 1D×8): fel ${wu}, le ${wd}` }; }
+  return { up, dn, wu, wd, text: `Nagy formák – ${parts.join(" · ")} · súlyozva (1h×2, 4h×4, 1D×8): fel ${wu}, le ${wd}` }; }
 
 // rajzréteg: vonalak, formacímkék, célnyilak, metszésidők, sűrűségcsoportok
 export function bigLayer(bars, barSec, rs) {
@@ -121,9 +126,13 @@ export function bigLayer(bars, barSec, rs) {
       if (f.apex) items.push({ type: "label", t: f.apex.t, p: f.apex.p, text: `◆ ${tf} csúcspont`, color: col, size: 10, align: "center", vAlign: "above" }); }
     for (const c of r.cross.filter(c => c.t > last)) items.push({ type: "label", t: c.t, p: c.p, text: `✕ ${tf} vonalkereszteződés`, color: "#FF9800", size: 10, align: "center", vAlign: "below" });
     if (r.dens) for (const g of [...r.dens.above, ...r.dens.below]) if (g.n >= 2) { items.push({ type: "box", t1: last, p1: g.lo - r.atr * 0.1, t2: ext, p2: g.hi + r.atr * 0.1, bg: "rgba(255,152,0,0.15)", border: "rgba(255,152,0,0.6)" }); items.push({ type: "label", t: ext, p: g.hi, text: `${tf}: ${g.n} vonal ${f2(g.lo)}–${f2(g.hi)}`, color: "#FF9800", size: 10, align: "right", vAlign: "above" }); } }
+  const CF = bigConfluence(rs, bars[bars.length - 1].c);
+  for (const z of CF.zones.slice(0, 6)) { const col = z.d > 0 ? "#089981" : "#F23645";
+    items.push({ type: "box", t1: last, p1: z.hi, t2: ext, p2: z.lo, bg: z.d > 0 ? "rgba(8,153,129,0.18)" : "rgba(242,54,69,0.18)", border: col });
+    items.push({ type: "label", t: ext, p: z.d > 0 ? z.hi : z.lo, text: `célegyezés ${z.d > 0 ? "fel" : "le"}: ${f2(z.lo)}–${f2(z.hi)} · ${z.n} forma (${z.tfs.join(", ")}), súly ${z.w}`, color: col, size: 10, align: "right", vAlign: z.d > 0 ? "above" : "below" }); }
   const nx = rs.flatMap(({ tf, r }) => (r ? r.cross : []).filter(c => c.t > last).map(c => ({ ...c, tf }))).sort((x, y) => x.t - y.t)[0];
   const hu = t => new Intl.DateTimeFormat("hu-HU", { timeZone: "Europe/Budapest", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).format(t);
-  items.push({ type: "label", t: last, p: bars[bars.length - 1].h, text: S.text + (nx ? ` · következő vonalkereszteződés: ${hu(nx.t)} (${nx.tf}, ${f2(nx.p)}) – a 2 éves mérésben csak gyenge, nem biztos fordulójel` : ""), color: "#FF9800", size: 11, align: "right", vAlign: "above" });
+  items.push({ type: "label", t: last, p: bars[bars.length - 1].h, text: S.text + ` · irány a kitörés / a forma iránya szerint: fel ${CF.dirs.fel} (súly ${CF.dirs.wFel}), le ${CF.dirs.le} (súly ${CF.dirs.wLe})` + (nx ? ` · következő vonalkereszteződés: ${hu(nx.t)} (${nx.tf}, ${f2(nx.p)}) – a 2 éves mérésben csak gyenge, nem biztos fordulójel` : ""), color: "#FF9800", size: 11, align: "right", vAlign: "above" });
   return items; }
 
 // idősík-átalakítás (a chart gyertyáiból 4h)
@@ -131,3 +140,17 @@ export function resample(bars, ms) { const out = []; let cur = null;
   for (const b of bars) { const k = Math.floor(b.t / ms) * ms; if (!cur || cur.t !== k) { if (cur) out.push(cur); cur = { t: k, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v || 0 }; }
     else { cur.h = Math.max(cur.h, b.h); cur.l = Math.min(cur.l, b.l); cur.c = b.c; cur.v += b.v || 0; } }
   if (cur) out.push(cur); return out; }
+
+// célegyezés (konfluencia): a formák céljai (TP1, TP2) a kitörés irányában – benne lévő formánál a forma szokásos iránya felé –
+//  csoportosítva; egy csoport = a 4h ATR felén belüli célok. Súly: 1h×2, 4h×4, 1D×8.
+export function bigConfluence(rs, P) {
+  const T = [], ref = (rs.find(x => x.r && x.tf.startsWith("4h")) || rs.find(x => x.r) || {}).r, a = ref ? ref.atr : P * 0.02;
+  for (const { tf, w, r } of rs) { if (!r) continue;
+    for (const f of r.forms) { const d = f.state === "kitört felfelé" ? 1 : f.state === "kitört lefelé" ? -1 : f.dir; if (!d) continue;
+      for (const [k, p] of [["TP1", d > 0 ? f.tUp1 : f.tDn1], ["TP2", d > 0 ? f.tUp : f.tDn]]) if (d * (p - P) > 0) T.push({ p, d, w, tf, nm: `${tf} ${f.name} ${k}` }); } }
+  T.sort((x, y) => x.p - y.p); const Z = [];
+  for (const t of T) { const z = Z[Z.length - 1]; if (z && t.p - z.hi <= 0.5 * a && z.d === t.d) { z.hi = t.p; z.it.push(t); } else Z.push({ lo: t.p, hi: t.p, d: t.d, it: [t] }); }
+  for (const z of Z) { z.n = new Set(z.it.map(t => t.nm.replace(/ TP[12]$/, ""))).size; z.w = z.it.reduce((x, t) => x + t.w, 0); z.tfs = [...new Set(z.it.map(t => t.tf))]; }
+  const dirs = { fel: 0, le: 0, wFel: 0, wLe: 0 };
+  for (const { w, r } of rs) if (r) for (const f of r.forms) { const d = f.state === "kitört felfelé" ? 1 : f.state === "kitört lefelé" ? -1 : f.dir; if (d > 0) { dirs.fel++; dirs.wFel += w; } else if (d < 0) { dirs.le++; dirs.wLe += w; } }
+  return { zones: Z.filter(z => z.n >= 2).sort((x, y) => y.w - x.w), dirs }; }

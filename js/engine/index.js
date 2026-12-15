@@ -144,7 +144,8 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
   if (layers.vob) { try { items.push(...vobLayer(bars, daily)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.vsr) { try { items.push(...vsrLayer(bars)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.bm) { try { items.push(...bizLayer(bars, barSec)); } catch (e) { /* ne állítsa meg a motort */ } }
-  if (layers.vt) { try { const rs = [], B4 = barSec === 14400 ? bars : barSec < 14400 ? rs4(bars, 14400000) : null;
+  if (layers.vt) { try { const rs = [], B1 = barSec === 3600 ? bars : barSec < 3600 ? rs4(bars, 3600000) : null, B4 = barSec === 14400 ? bars : barSec < 14400 ? rs4(bars, 14400000) : null;
+      if (B1 && B1.length >= 60) rs.push({ tf: "1h", w: 2, r: bigShapes(B1, 3600) });
       if (B4 && B4.length >= 60) rs.push({ tf: "4h", w: 4, r: bigShapes(B4, 14400) }); else rs.push({ tf: "4h (ehhez a nézethez kevés a gyertya – 1h vagy 4h nézetben látszik)", w: 0, r: null });
       if (daily && daily.length >= 60) rs.push({ tf: "1D", w: 8, r: bigShapes(daily, 86400) });
       ctx.big = bigSummary(rs); items.push(...bigLayer(bars, barSec, rs)); } catch (e) { /* ne állítsa meg a motort */ } }
