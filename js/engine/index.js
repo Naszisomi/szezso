@@ -227,7 +227,7 @@ export function ctxInfo(ctx, bars) {
     weekRest: ctx.week ? { days: ctx.week.days, dir: ctx.week.dir, restPath: ctx.week.restPath, top: ctx.week.list && ctx.week.list[0] } : null,
     gannWeek: ctx.gann ? gannDays(ctx.gann, now, 8).map(d => ({ t: d.t, w: d.w, strong: d.strong, why: d.why })) : [],
     big: bigInfo(bars, ctx.daily),
-    mk: ctx.mk ? ctx.mk.map(({ tf, r }) => ({ tf, r: r.slice(0, 3).map(x => ({ name: x.name, dir: x.dir, sim: x.sim, done: x.done, k: x.k, K: x.K, zones: x.zones, next: x.next, rest: x.rest })) })) : [],
+    mk: ctx.mk ? ctx.mk.map(({ tf, r }) => ({ tf, r: r.slice(0, 4).map(x => ({ id: x.id, name: x.name, dir: x.dir, sim: x.sim, done: x.done, k: x.k, K: x.K, zones: x.zones, next: x.next, rest: x.rest, t0: x.pts[0].t, t1: x.pts[x.pts.length - 1].t })) })) : [],
     ew2: ctx.ew2 ? ctx.ew2.counts.slice(0, 2).map(c => ({ type: c.type, dir: c.dir, sc: c.sc, notes: c.notes, pts: c.pts, path: c.path, inval: c.inval, next: c.next })) : [],
     gpz: (ctx.gpz || []).map(z => ({ upper: z.upper, lower: z.lower, strength: z.strength })),
     poi: (ctx.poi || []).map(q => q.lvl),

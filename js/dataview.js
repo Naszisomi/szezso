@@ -2,6 +2,7 @@
 // -értékelések, az indikátorok és a Gann-naptár – szövegesen, hogy a chart tiszta maradhasson.
 import { arrowPlans } from "./drawings.js";
 import { hetiTerv, tervMent, tervErtekel, tervHtml } from "./terv.js";
+import { valasztasHtml, valasztasKot } from "./valasztas.js";
 import { kovetkezo as NAPK, adatSzoveg as NAPA, datumSzoveg as NAPD } from "./naptar.js";
 import { riskPerUnit } from "./grid.js";
 import { SWAN, DEFAULT_BAL } from "./plans.js";
@@ -34,7 +35,7 @@ export function renderData(el, key, inst, plans) {
   let TERV = null;
   try { const bk = [...plans.data.keys()].find(k => /BTC/.test(k) && k !== key), bd = bk && plans.data.get(bk);
     TERV = info && d.bars.length ? hetiTerv(info, d.bars, bd && bd.bars) : null; if (TERV) tervMent(key, TERV);
-    out.push(tervHtml(TERV, f, d && d.bars.length ? tervErtekel(key, d.bars) : [])); } catch (e) { out.push(`<p class="muted">Heti terv: hiba – ${esc(e.message)}</p>`); }
+    out.push(tervHtml(TERV, f, d && d.bars.length ? tervErtekel(key, d.bars) : [])); if (info && /HYPE/.test(key)) out.push(valasztasHtml(info, last && last.c, f)); } catch (e) { out.push(`<p class="muted">Heti terv: hiba – ${esc(e.message)}</p>`); }
 
   // napi tervek számlánként (a folyamatos rács kereskedései)
   const today = hist.length ? hist.filter(r => r.T === hist[0].T) : [];
@@ -124,6 +125,7 @@ export function renderData(el, key, inst, plans) {
       (typeof Notification === "undefined" ? "ezen az eszközön nem elérhető." : Notification.permission === "granted" ? "<b>engedélyezve</b>." : `<button id="napErt">engedélyezés</button>`) +
       ` Csak jelzés – a stratégia eseménykereskedése a saját szabályai szerint fut.</p>`); } catch (e) { out.push(`<p class="muted">Naptár hiba: ${esc(String(e.message || e))}</p>`); }
   el.innerHTML = out.join("");
+  if (info && /HYPE/.test(key)) try { valasztasKot(el, info, last && last.c); } catch (e) { /* nem baj */ }
   { const b = el.querySelector("#tervMent"); if (b) b.onclick = () => { b.textContent = tervMent(key, TERV, true) ? "elmentve" : "nem sikerült"; b.disabled = true; }; }
   { const b = el.querySelector("#napErt"); if (b) b.onclick = () => Notification.requestPermission().then(p => { b.textContent = p === "granted" ? "engedélyezve" : "nincs engedély"; b.disabled = true; }); }
   // saját Gann-dátumok: a motor a következő számolásnál (élő adatnál pár másodpercen belül) már figyelembe veszi
