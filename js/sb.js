@@ -2761,6 +2761,11 @@ export function* simulateSBGen(bars, cfg) {
         let lo3 = 0, hi3 = PG4.B.length - 1, k4 = -1; while (lo3 <= hi3) { const m = (lo3 + hi3) >> 1; if (PG4.B[m].t + 14400000 <= T) { k4 = m; lo3 = m + 1; } else hi3 = m - 1; }
         if (k4 >= 50) { let H4 = -Infinity, L4 = Infinity; for (let q = k4 - 49; q <= k4; q++) { H4 = Math.max(H4, PG4.B[q].h); L4 = Math.min(L4, PG4.B[q].l); }
           const ps = H4 > L4 ? (e - L4) / (H4 - L4) : 0.5; if (d < 0 ? ps < 0.5 : ps > 0.5) { if (!V.pgLowX) continue; pgF *= V.pgLowX; } } }
+      // kísérlet V.pgMin / V.pgAtD2 (Zsófi, 2026-12-15 – „a második grid akkor nyisson, ha 4 százalék a táv minimum, illetve az első második dcajával egy áron”):
+      //  ha már fut azonos irányú „Minta + rés” kör, új csak akkor nyílik, ha a belépő legalább V.pgMin aránnyal jobb a legközelebbi futó kör belépőjénél,
+      //  illetve (V.pgAtD2) ha az ár elérte a futó kör DCA2-jének szintjét
+      if (V.pgMin != null || V.pgAtD2) { const run = trades.filter(q => q.state === "aktív" && q.dir === d && /^Minta \+ rés/.test(q.window || "") && q.filled > 0);
+        if (run.length && !run.every(q => (V.pgMin == null || d * (q.fills[0].p - e) >= V.pgMin * q.fills[0].p) && (!V.pgAtD2 || (q.legs[2] && d * (q.legs[2].p - e) >= 0)))) continue; }
       const t = openRk(d, b, e, null, pgF, d > 0 ? "Minta + rés long" : "Minta + rés short", `${x.name} – a mozgást egy rés állította meg (${f3(gp[0].lo)}–${f3(gp[0].hi)})`, atr[i], TAKER_, curLines);
       if (!t) continue; const S = d > 0 ? Math.min(x.stop, e * 0.99) : Math.max(x.stop, e * 1.01);
       t.legs = [{ p: e, why: "minta + rés belépő", units: 1 }, { p: S, why: "DCA1 (a minta érvénytelenítési szintje)", units: 1 }, { p: S * (1 - d * 0.04), why: "DCA2 (+4 %)", units: 2 }, { p: S * (1 - d * 0.08), why: "DCA3 (+8 %)", units: 4 }];
