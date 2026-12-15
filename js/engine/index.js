@@ -35,7 +35,7 @@ import { candleLayer } from "./candles2.js";
 import { scenarioLayer } from "./scenario.js";
 import { vsrLayer } from "./vsr.js";
 import { bizLayer } from "./bizmintak.js";
-import { bigShapes, bigLayer, bigSummary, resample as rs4 } from "./vonalak.js";
+import { bigShapes, bigLayer, bigSummary, bigConfluence, resample as rs4 } from "./vonalak.js";
 
 export const LAYERS = [
   { key: "kz",     label: "Killzone",  def: true },
@@ -110,6 +110,7 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
   const milItems = milana(bars, barSec, MILANA_DEFAULTS).items;
   ctx.cf = confluence(bars, ctx, milItems);
   ctx.n = bars.length;
+  ctx.daily = daily;   // (2026-12-15) a Heti terv nagy vonalaihoz (ctxInfo)
   ctx.milanaTargets = milItems.flatMap(it => it.type === "line" && it.p1 === it.p2 ? [it.p1] : it.type === "box" ? [it.p1, it.p2] : []);
   const nr = narrativeLayer(bars, barSec, ny, ctx);
   ctx.nr = nr.info;
@@ -204,6 +205,9 @@ export function ctxInfo(ctx, bars) {
     voldiv: (ctx.voldiv || []).slice(-1).map(v => ({ bear: v.bear, t: bars[v.b] ? bars[v.b].t : null })),
     cf: ((ctx.cf && ctx.cf.all) || []).map(g => ({ p: g.p, n: g.n, codes: g.codes })),
     nyrev: nyReversal(ctx, bars),
+    weekRest: ctx.week ? { days: ctx.week.days, dir: ctx.week.dir, restPath: ctx.week.restPath, top: ctx.week.list && ctx.week.list[0] } : null,
+    gannWeek: ctx.gann ? gannDays(ctx.gann, now, 8).map(d => ({ t: d.t, w: d.w, strong: d.strong, why: d.why })) : [],
+    big: bigInfo(bars, ctx.daily),
     gpz: (ctx.gpz || []).map(z => ({ upper: z.upper, lower: z.lower, strength: z.strength })),
     poi: (ctx.poi || []).map(q => q.lvl),
     pat: ((ctx.pat && ctx.pat.chart) || []).filter(x => x.target != null && isFinite(x.target)).map(x => ({ name: x.name, dir: x.dir, target: x.target })),
@@ -233,3 +237,19 @@ function nyReversal(ctx, bars) {
   return null;
 }
 
+
+// (2026-12-15, Heti terv) nagy vonalak 1h / 4h / 1D: célegyezés, irány, kereszteződések, a vonalak dinamikus szintje előre (most, +12, +24, +48 óra)
+function bigInfo(bars, daily) {
+  try { const sec = bars.length > 1 ? (bars[bars.length - 1].t - bars[bars.length - 2].t) / 1000 : 3600; if (sec > 3600) return null;
+    const B1 = sec === 3600 ? bars : rs4(bars, 3600000), rs = [];
+    if (B1.length >= 60) rs.push({ tf: "1h", w: 2, r: bigShapes(B1, 3600) });
+    const B4 = rs4(B1, 14400000); if (B4.length >= 60) rs.push({ tf: "4h", w: 4, r: bigShapes(B4, 14400) });
+    if (daily && daily.length >= 60) rs.push({ tf: "1D", w: 8, r: bigShapes(daily, 86400) });
+    const now = bars[bars.length - 1].t, P = bars[bars.length - 1].c, cf = bigConfluence(rs, P);
+    const lines = rs.flatMap(({ tf, w, r }) => r.lines.map(l => { const k = (l.p2 - l.p1) / Math.max(1, l.t2 - l.t1);
+      return { tf, w, side: l.side, n: l.n, broken: l.broken, at: [0, 12, 24, 48].map(h => l.p2 + k * (now + h * 3600000 - l.t2)) }; }))
+      .filter(l => Math.abs(l.at[0] / P - 1) < 0.1);
+    const cross = rs.flatMap(({ tf, r }) => r.cross.filter(c => c.t > now && c.t < now + 72 * 3600000).map(c => ({ tf, t: c.t, p: c.p, n: c.n }))).sort((a, b) => a.t - b.t);
+    return { sum: bigSummary(rs).text, zones: cf.zones.slice(0, 8).map(z => ({ lo: z.lo, hi: z.hi, d: z.d, n: z.n, w: z.w, tfs: z.tfs })), dirs: cf.dirs, lines, cross,
+      forms: rs.flatMap(({ tf, r }) => r.forms.map(f => ({ tf, name: f.name, dir: f.dir, state: f.state, up: f.up, dn: f.dn, tUp: f.tUp, tDn: f.tDn }))) }; }
+  catch (e) { return null; } }

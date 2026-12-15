@@ -1,6 +1,7 @@
 // Adatfül (HYPE / BTC / BNB adatok): a napi tervek számlánként, az előző napok, az ICT-forgatókönyvek és
 // -értékelések, az indikátorok és a Gann-naptár – szövegesen, hogy a chart tiszta maradhasson.
 import { arrowPlans } from "./drawings.js";
+import { hetiTerv, tervMent, tervErtekel, tervHtml } from "./terv.js";
 import { kovetkezo as NAPK, adatSzoveg as NAPA, datumSzoveg as NAPD } from "./naptar.js";
 import { riskPerUnit } from "./grid.js";
 import { SWAN, DEFAULT_BAL } from "./plans.js";
@@ -28,6 +29,12 @@ export function renderData(el, key, inst, plans) {
   const last = d && d.bars.length ? d.bars[d.bars.length - 1] : null;
   out.push(`<h2>${esc(inst.name)}</h2>`);
   out.push(`<p class="big">${last ? "Ár: <b>" + f(last.c) + "</b>" : "Adatok betöltése…"}${info && info.bias.dir ? ` · <b class="${info.bias.dir > 0 ? "up" : "dn"}">${esc(biasText(info, f))}</b> <span class="muted">(${esc(info.bias.src)})</span>` : ""}</p>`);
+
+  // (2026-12-15) Heti terv: idő + ár + BTC előre, napokra bontva; naponta egyszer magától menti, a régieket kiértékeli
+  let TERV = null;
+  try { const bk = [...plans.data.keys()].find(k => /BTC/.test(k) && k !== key), bd = bk && plans.data.get(bk);
+    TERV = info && d.bars.length ? hetiTerv(info, d.bars, bd && bd.bars) : null; if (TERV) tervMent(key, TERV);
+    out.push(tervHtml(TERV, f, d && d.bars.length ? tervErtekel(key, d.bars) : [])); } catch (e) { out.push(`<p class="muted">Heti terv: hiba – ${esc(e.message)}</p>`); }
 
   // napi tervek számlánként (a folyamatos rács kereskedései)
   const today = hist.length ? hist.filter(r => r.T === hist[0].T) : [];
@@ -117,6 +124,7 @@ export function renderData(el, key, inst, plans) {
       (typeof Notification === "undefined" ? "ezen az eszközön nem elérhető." : Notification.permission === "granted" ? "<b>engedélyezve</b>." : `<button id="napErt">engedélyezés</button>`) +
       ` Csak jelzés – a stratégia eseménykereskedése a saját szabályai szerint fut.</p>`); } catch (e) { out.push(`<p class="muted">Naptár hiba: ${esc(String(e.message || e))}</p>`); }
   el.innerHTML = out.join("");
+  { const b = el.querySelector("#tervMent"); if (b) b.onclick = () => { b.textContent = tervMent(key, TERV, true) ? "elmentve" : "nem sikerült"; b.disabled = true; }; }
   { const b = el.querySelector("#napErt"); if (b) b.onclick = () => Notification.requestPermission().then(p => { b.textContent = p === "granted" ? "engedélyezve" : "nincs engedély"; b.disabled = true; }); }
   // saját Gann-dátumok: a motor a következő számolásnál (élő adatnál pár másodpercen belül) már figyelembe veszi
   const add = el.querySelector("#gannAdd");
