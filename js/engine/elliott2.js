@@ -113,6 +113,9 @@ export function ewCounts(B, barSec, opts = {}) {
         c.next = dir; }
       c.inval = { p: q0.p, txt: "az impulzus kezdete" }; }
     else continue;
+    // a korrekció célja nem eshet az impulzus kezdete mögé: az ilyen célt elhagyja, és ha nem marad cél, a számolás gyengébb
+    if (c.inval && c.inval.p === q0.p && c.next === cd) { const ok = c.path.filter((q, k) => !k || cd * (q.p - q0.p) < 0);
+      if (ok.length < c.path.length) { c.notes.push("a C = A / 1,618 × A cél az impulzus kezdete mögé esne – onnan már más a számolás"); c.sc -= ok.length > 1 ? 1 : 3; c.path = ok.length > 1 ? ok : c.path; } }
     add(c); }
   // 2) futó impulzus: 1-2, 1-2-3, 1-2-3-4 a végén (az utolsó pont a futó szélső lehet)
   for (const S of SEQ) { const k = S.length; if (k < 3 || k > 5) continue; const Q = S.map(x => P[x]), dir = Math.sign(Q[1].p - Q[0].p), L = (a, b) => dir * (b - a);
