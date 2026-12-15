@@ -71,7 +71,8 @@ const f4 = x => x == null ? "–" : (+x).toFixed(3), sideHu = d => d > 0 ? "LONG
 //  TP1, következő DCA; zárás: ár, méret, profit, várható új belépő. Az árak a stratégia árai (a robot ugyanazt tölti az OKX-en, piacinál pár centtel eltérhet).
 const hu = (x, d = 2) => x == null || !isFinite(x) ? "–" : (+x).toLocaleString("hu-HU", { minimumFractionDigits: d, maximumFractionDigits: d });
 const tpTxt = t => { const a = t.tp1 && t.tp1.p ? t.tp1 : t.tp; return a && a.p ? `${hu(a.p, 3)}${a.why ? " (" + String(a.why).slice(0, 60) + ")" : ""}${t.tp1 && t.tp2 && t.tp2.p && t.tp2 !== t.tp1 ? ` · TP2 ${hu(t.tp2.p, 3)}` : ""}` : "–"; };
-const nextDca = t => { const f = t.filled || 0, L = t.legs && t.legs[f]; return L && L.p > 0 && !L.off ? `${hu(L.p, 3)} · ${hu((L.units || 1) * (t.unit || 0), 1)} HYPE (${String(L.why || "").replace(/\s*\(.*$/, "").slice(0, 40)})` : "nincs több DCA-láb"; };
+// (2026-12-15, Zsófi: „0,0 HYPE” félrevezető) ha a krach-keret miatt a láb mérete 0, azt írja ki, hogy nincs DCA
+const nextDca = t => { const f = t.filled || 0, L = t.legs && t.legs[f]; if (L && L.p > 0 && !L.off && !((L.units || 1) * (t.unit || 0) >= 0.05)) return "nincs DCA (a krach-keret nem enged több lábat)"; return L && L.p > 0 && !L.off ? `${hu(L.p, 3)} · ${hu((L.units || 1) * (t.unit || 0), 1)} HYPE (${String(L.why || "").replace(/\s*\(.*$/, "").slice(0, 40)})` : "nincs több DCA-láb"; };
 let NEXTIN = [], STARTMSG = false;
 // (2026-12-10, Zsófi: „Igen”) az induló üzenet csak valódi újraindulásnál vagy szabályverzió-váltásnál jön, sima automatikus kódfrissítés után nem
 { const U = S.updRestart; S.updRestart = null; if (U && Date.now() - U.t < 15 * 60000 && U.v === RULES.v) STARTMSG = true; }   // a még nem töltött (várakozó) belépők a legutóbbi ciklusból – a zárásüzenet „várható új belépő” sorához
@@ -79,7 +80,9 @@ function tradeNews(trades, price, all) {
   // (2026-12-10) szabályváltáskor a stratégia a múltat újraszámolja – a régi körök új kulccsal jöhetnek: ilyenkor csendben megjelöli őket
   const first = !S.tn || S.tnV !== RULES.v; if (S.tnV !== RULES.v) { S.tnV = RULES.v; S.tn = {}; } S.tn = S.tn || {}; let ch = false; const old = Date.now() - 30 * 60000;
   try { NEXTIN = (all || []).filter(t => t.state === "aktív" && !(t.filled > 0) && t.legs && t.legs[0] && t.legs[0].p > 0).slice(-4).map(t => `${/\b(long|short)\b/i.test(t.window || "") ? t.window : (t.window || "kör") + " " + sideHu(t.dir)} @ ${hu(t.legs[0].p, 3)}`); } catch { NEXTIN = []; }
-  for (const t of trades) { const k = `${t.window || ""}|${t.dir}|${t.fills[0].t}`, was = S.tn[k], closed = t.state !== "aktív" && t.state !== "vár", f = t.filled || 0;
+  // JAVÍTVA 2026-12-15: a kulcsban a számla és a belépő oka is benne van – két azonos nevű, azonos idejű kör (pl. 03:30-kor a 15m eső csatorna a Fő-n és
+  //  a 15m eső ék az Al1-en) eddig egy kulcsot kapott, így a második BELÉPÉS (és később a ZÁRÁS-a) elmaradt
+  for (const t of trades) { const k = `${t.window || ""}|${t.dir}|${t.fills[0].t}|${t.sub || ""}|${String(t.why || "").slice(0, 40)}`, was = S.tn[k], closed = t.state !== "aktív" && t.state !== "vár", f = t.filled || 0;
     const lastT = Math.max(t.fills[t.fills.length - 1].t, ...(t.exits || []).map(e => e.t), 0);
     // JAVÍTVA 2026-12-11: ha egy kör először csak utólag jelenik meg (a belépője 20 percnél régebbi – pl. a CME-rés későn látszott), a robot élőben nem
     //  nyitotta meg: nem küld róla BELÉPÉS-t (a 01:00-s üzenet ilyen volt)
