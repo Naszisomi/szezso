@@ -1658,6 +1658,13 @@ export function* simulateSBGen(bars, cfg) {
       // vagy elnyelő gyertya), és – V.bncJ – a 15m J túlvett (long: > V.bncJ, short: < 100 − V.bncJ); V.bnc5: az 5m gyertya is fordul
       // (az előző 5m alja / csúcsa alatt / fölött zár); V.bncVol: a fordulógyertya volumene ≥ a 20 gyertyás átlag × V.bncVol.
       // V.bncRev: a zárással egyszerre ellenirányú kör (méret-arány); V.revPart: annak részleges TP-je a likviditásnál
+      // kísérlet V.wrs (Zsófi, 2026-12-15 – „pluszban kijön a rosszabbik kör, esetleg poz stoppal”): ha egy később nyílt, azonos irányú, jobb átlagú
+      //  kör fut V.wrsD [4 %]-on belül, a rosszabbik kör kiszáll: 1 = limit az átlag + V.wrsP [0,3 %]-nál; 2 = pozitív stop ott, miután az ár elérte az átlag + V.wrsQ [1 %]-ot
+      if (V.wrs && t.state === "aktív" && t.open > 0 && !t.ext && !t.hg && t.fills.length && trades.some(x => x !== t && !x.ext && !x.hg && x.dir === d && x.state === "aktív" && x.open > 0 && x.fills.length && x.fills[0].t > t.fills[0].t && d * (t.avg - x.avg) > 0 && Math.abs(t.avg - x.avg) / t.avg < (V.wrsD ?? 0.04))) {
+        const lv = t.avg * (1 + d * (V.wrsP ?? 0.003));
+        if (V.wrs === 1) { if (d > 0 ? b.h >= lv : b.l <= lv) { closePart(t, t.open, d > 0 ? Math.max(lv, b.o) : Math.min(lv, b.o), b, "a rosszabbik kör pluszban kiszáll (jobb, újabb kör fut mellette)", MAKER); continue; } }
+        else { const q = t.avg * (1 + d * (V.wrsQ ?? 0.01)); if (d > 0 ? b.h >= q : b.l <= q) t.wrsA = true;
+          else if (t.wrsA && (d > 0 ? b.l <= lv : b.h >= lv)) { closePart(t, t.open, gapPx(lv, d, b), b, "a rosszabbik kör pozitív stopja (jobb, újabb kör fut mellette)", TAKER_); continue; } } }
       // kísérlet V.trend (2026-12-14 – trendkövető ág): a kör csak követő stoppal zár – a lezárt 4h gyertyán, ha a záró a kör óta elért
       //  legjobb ár − V.trM [3] × ATR(14, 4h) alatt van (short tükrözve); TP és DCA nincs, a gyors kilépések nem vonatkoznak rá
       if (t.trF && t.state === "aktív") { t.trX = t.trX == null ? b.c : d > 0 ? Math.max(t.trX, b.h) : Math.min(t.trX, b.l);

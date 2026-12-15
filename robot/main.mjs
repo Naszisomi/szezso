@@ -644,6 +644,15 @@ if (cfg.mode !== "dry") { log("indulás", `életjel: ${DEADMAN} mp-es visszaszá
       const key = `${s.k}:${s.allapot}:${new Date(s.from).getUTCFullYear()}`; S.szezon = S.szezon || {}; if (S.szezon[key]) return;
       S.szezon[key] = Date.now(); saveState(); notify("🎄 szezso – szezonális figyelmeztetés", szezonSor() + "\n(csak jelzés, a robot a szokásos szabályai szerint kereskedik)", "szezon:" + key); } catch (e) { log("figyelmeztetés", "szezon: " + e.message); } };
   sz(); setInterval(sz, 3600000); }
+// (2026-12-15, Zsófi: „az eseménynaptárban legyen bent a várható eredmény is, minimum 2szer figyelmeztessen az adatokkal egyetemben”)
+//  gazdasági naptár Telegramon: eseményenként szakaszonként egyszer – 24 órán belül, 1 órán belül, most – a várható és az előző értékkel; a kereskedést NEM változtatja
+{ const { naptarJel, adatSzoveg, datumSzoveg } = await import("../js/naptar.js");
+  const nj = () => { try { const j = naptarJel(); status.naptar = j ? `${j.szakasz}: ${j.nev} ${datumSzoveg(j.t)}` : null; if (!j) return;
+      const key = `${j.t}|${j.nev}|${j.szakasz}`; S.napJel = S.napJel || {}; if (S.napJel[key]) return;
+      for (const x of Object.keys(S.napJel)) if (Date.now() - S.napJel[x] > 7 * 86400000) delete S.napJel[x];
+      S.napJel[key] = Date.now(); saveState(); const ik = j.szakasz === "most" ? "🔴" : j.szakasz === "1 órán belül" ? "🟠" : "🟡";
+      notify(`${ik} szezso – esemény ${j.szakasz}: ${j.nev}`, `${datumSzoveg(j.t)}\n${adatSzoveg(j)}\n(csak jelzés, a robot a szokásos szabályai szerint kereskedik)`, "naptar:" + key); } catch (e) { log("figyelmeztetés", "naptár: " + e.message); } };
+  nj(); setInterval(nj, 60000); }
 // (2026-12-13) külső életjel-figyelő (node robot/keys.mjs elet): percenként csönget, de CSAK ha az utolsó ciklus 3 percen belül sikeres volt –
 //  így a figyelő akkor is szól, ha a folyamat él, de beragadt vagy folyton hibázik. Vészleállásnál a „/fail” címre csönget (azonnali riasztás).
 if (keys.elet && keys.elet.url) { const U = keys.elet.url; let pErr = null;
