@@ -13,6 +13,7 @@
 // szezso.vesz.log kulcsba kerülnek (a mentéssel együtt mentődik), hogy később kiértékelhető legyen.
 
 import { szezonSor } from "./szezon.js";
+import { naptarSor } from "./naptar.js";
 const BUCKET = 300000, OKX = "https://www.okx.com/api/v5";
 const med = a => { const s = a.filter(x => isFinite(x)).sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : NaN; };
 const ext = { usdc: null, usdcT: 0, fund: null, fundT: 0, err: null, busy: false };
@@ -76,5 +77,7 @@ export function veszHtml() {
     ` <span class="muted">– még nem mért, csak jelzés; a kereskedést nem változtatja</span><div style="font-size:90%;margin-top:4px">` +
     out.map(x => `${dot(x.s)} ${x.k}: ${x.v}`).join(" · ") + (err ? ` · <span class="muted">hiba: ${err}</span>` : "") + `</div>` +
     // (2026-12-13) szezonális figyelmeztetés (santa rally / újév) – csak jelzés, a színt (zöld/sárga/piros) nem befolyásolja
-    (szezonSor() ? `<div style="font-size:90%;margin-top:4px;color:#2962FF">${szezonSor()}</div>` : "") + `</div>`;
+    (szezonSor() ? `<div style="font-size:90%;margin-top:4px;color:#2962FF">${szezonSor()}</div>` : "") +
+    // (2026-12-15) gazdasági naptár: a legközelebbi esemény várható és előző értékével (24 órán belül, 1 órán belül, most)
+    (naptarSor() ? `<div style="font-size:90%;margin-top:4px;color:#E65100">${naptarSor()}</div>` : "") + `</div>`;
 }

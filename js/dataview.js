@@ -1,6 +1,7 @@
 // Adatfül (HYPE / BTC / BNB adatok): a napi tervek számlánként, az előző napok, az ICT-forgatókönyvek és
 // -értékelések, az indikátorok és a Gann-naptár – szövegesen, hogy a chart tiszta maradhasson.
 import { arrowPlans } from "./drawings.js";
+import { kovetkezo as NAPK, adatSzoveg as NAPA, datumSzoveg as NAPD } from "./naptar.js";
 import { riskPerUnit } from "./grid.js";
 import { SWAN, DEFAULT_BAL } from "./plans.js";
 import { getPref, setPref } from "./store.js";
@@ -109,8 +110,14 @@ export function renderData(el, key, inst, plans) {
       `<p><b>Saját Gann-dátumok:</b> ${(getPref("gann.user", [])).map((u, i) => `<span class="chip">${esc(u.d)} ±${u.tol ?? 2}${u.note ? " " + esc(u.note) : ""} <button data-gdel="${i}">✕</button></span>`).join(" ") || "<span class='muted'>nincs</span>"}<br>` +
       `<input type="date" id="gannD"> ± <input type="number" id="gannT" value="2" min="0" max="5" style="width:3em"> nap <input id="gannN" placeholder="megjegyzés" style="width:9em"> <button id="gannAdd">Hozzáad</button></p>`);
   }
-  out.push(`<p class="muted">Gazdasági naptár (FOMC stb.): egy későbbi lépésben kerül ide.</p>`);
+  // (2026-12-15) gazdasági naptár: a következő 12 esemény a várható és az előző értékkel; értesítés engedélyezése
+  try { const ev = NAPK(12);
+    out.push(`<h3>Gazdasági naptár</h3><ul>${ev.map(e => `<li><b>${esc(NAPD(e.t))}</b> · ${esc(NAPA(e))}${e.r && e.r.forras ? ` <span class="muted">(${esc(e.r.forras)})</span>` : ""}</li>`).join("")}</ul>` +
+      `<p class="muted">Figyelmeztetés: a Papír fül vészjelző sávjában 24 órán belül, 1 órán belül és az eseménykor. Rendszerértesítés (amíg az app nyitva van): ` +
+      (typeof Notification === "undefined" ? "ezen az eszközön nem elérhető." : Notification.permission === "granted" ? "<b>engedélyezve</b>." : `<button id="napErt">engedélyezés</button>`) +
+      ` Csak jelzés – a stratégia eseménykereskedése a saját szabályai szerint fut.</p>`); } catch (e) { out.push(`<p class="muted">Naptár hiba: ${esc(String(e.message || e))}</p>`); }
   el.innerHTML = out.join("");
+  { const b = el.querySelector("#napErt"); if (b) b.onclick = () => Notification.requestPermission().then(p => { b.textContent = p === "granted" ? "engedélyezve" : "nincs engedély"; b.disabled = true; }); }
   // saját Gann-dátumok: a motor a következő számolásnál (élő adatnál pár másodpercen belül) már figyelembe veszi
   const add = el.querySelector("#gannAdd");
   if (add) add.onclick = () => { const d0 = el.querySelector("#gannD").value; if (!d0) return;

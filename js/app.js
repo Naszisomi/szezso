@@ -369,6 +369,8 @@ const hub = {
 
 // napi automatikus mentés (ha be van kapcsolva a Papír → Egyenlegek fülön)
 import("./backup.js").then(m => m.autoBackup()).catch(() => {});
+// (2026-12-15) gazdasági naptár: rendszerértesítés szakaszonként (24 órán belül, 1 órán belül, most), ha engedélyezve van
+import("./naptar.js").then(m => m.naptarFigyelo()).catch(e => console.warn("[szezso] naptár:", e));
 import("./cloud.js").then(m => m.startCloud()).catch(e => console.warn("[szezso] felhő:", e));
 // order flow rögzítő (nyilvános kötés-csatorna, kulcs nélkül): HYPE X-Perp, mellé a HYPE perpetual (ha az X-Perpre nincs kötésadat) és a BTC X-Perp
 import("./orderflow.js").then(({ FlowRecorder }) => {
