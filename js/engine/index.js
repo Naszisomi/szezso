@@ -251,5 +251,5 @@ function bigInfo(bars, daily) {
       .filter(l => Math.abs(l.at[0] / P - 1) < 0.1);
     const cross = rs.flatMap(({ tf, r }) => r.cross.filter(c => c.t > now && c.t < now + 72 * 3600000).map(c => ({ tf, t: c.t, p: c.p, n: c.n }))).sort((a, b) => a.t - b.t);
     return { sum: bigSummary(rs).text, zones: cf.zones.slice(0, 8).map(z => ({ lo: z.lo, hi: z.hi, d: z.d, n: z.n, w: z.w, tfs: z.tfs })), dirs: cf.dirs, lines, cross,
-      forms: rs.flatMap(({ tf, r }) => r.forms.map(f => ({ tf, name: f.name, dir: f.dir, state: f.state, up: f.up, dn: f.dn, tUp: f.tUp, tDn: f.tDn }))) }; }
+      forms: rs.flatMap(({ tf, r }) => r.forms.map(f => ({ tf, name: f.name, dir: f.dir, state: f.state, up: f.up, dn: f.dn, tUp: f.tUp, tDn: f.tDn, probe: f.probe, tP1: f.tP1, tP2: f.tP2 }))) }; }
   catch (e) { return null; } }

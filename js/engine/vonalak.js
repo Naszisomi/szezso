@@ -98,7 +98,12 @@ export function bigShapes(B, barSec, opts = {}) {
     let bo = null; if (state !== "benne") { const sd = state === "kitört felfelé" ? 1 : -1, q = sd > 0 ? u : d;
       for (let i = Math.max(u.last, d.last) + 1; i <= now; i++) if (sd * (B[i].c - at(q, i)) > 0) { bo = { i, t: B[i].t, p: at(q, i) }; break; } }
     const bU = bo && state === "kitört felfelé" ? bo.p : up, bD = bo && state === "kitört lefelé" ? bo.p : dn;
-    forms.push({ name, dir, up, dn, tUp: bU + d2, tDn: bD - d2, tUp1: bU + d1, tDn1: bD - d1, tUpF: bU + hgt, tDnF: bD - hgt, bo, h: hgt, diag: dg, t0: B[s0].t, state, apex, nT: u.n + d.n, u: lines[all.indexOf(u)], d: lines[all.indexOf(d)] }); }
+    // (Zsófi, 2026-12-15: „Ha csak átszúr rajta kanóccal, az nem áttörés, viszont a nyilakat ott ki lehet tenni már, mert szándékot jelez”)
+    //  kanócos átszúrás: a két vonal utolsó érintése után a legutóbbi gyertya, amelynek kanóca 0,3 ATR-nél jobban túlment a vonalon, de a záró a formán belül maradt
+    let probe = null; if (state === "benne") for (let i = now; i > Math.max(u.last, d.last); i--) {
+      if (B[i].h > at(u, i) + 0.3 * A[i] && B[i].c <= at(u, i)) { probe = { d: 1, t: B[i].t, p: at(u, i) }; break; }
+      if (B[i].l < at(d, i) - 0.3 * A[i] && B[i].c >= at(d, i)) { probe = { d: -1, t: B[i].t, p: at(d, i) }; break; } }
+    forms.push({ name, dir, up, dn, tUp: bU + d2, tDn: bD - d2, tUp1: bU + d1, tDn1: bD - d1, tUpF: bU + hgt, tDnF: bD - hgt, bo, probe, tP1: probe ? probe.p + probe.d * d1 : null, tP2: probe ? probe.p + probe.d * d2 : null, h: hgt, diag: dg, t0: B[s0].t, state, apex, nT: u.n + d.n, u: lines[all.indexOf(u)], d: lines[all.indexOf(d)] }); }
   forms.sort((x, y) => y.nT - x.nT);
   // egy vonalpár csak egyszer: a legtöbb érintésű forma marad egy felső vagy alsó vonalra
   // egy vonal legfeljebb két formában szerepelhet (Zsófi rajzán is több forma osztozik egy vonalon)
@@ -136,6 +141,10 @@ export function bigLayer(bars, barSec, rs) {
       items.push({ type: "label", t: f.t0, p: f.dir < 0 ? f.up : f.dn, text: `${tf} ${f.name} (${f.state}) · TP2 fel ${f2(f.tUp)} / le ${f2(f.tDn)} · teljes magasság: ${f2(f.tUpF)} / ${f2(f.tDnF)}`, color: col, size: 10, align: "left", vAlign: f.dir < 0 ? "above" : "below" });
       if (f.state !== "benne") { const d = f.state === "kitört felfelé" ? 1 : -1, from = d > 0 ? f.up : f.dn;
         const t1 = f.bo ? f.bo.t : last, p1 = f.bo ? f.bo.p : from; items.push({ type: "line", t1, p1, t2: Math.max(ext, t1 + barSec * 1000 * 12), p2: d > 0 ? f.tUp : f.tDn, color: col, width: 2, style: "solid", arrow: true }); }
+      if (f.probe) { const pc = f.probe.d > 0 ? "#089981" : "#F23645", t2 = Math.max(ext, f.probe.t + barSec * 1000 * 12);
+        items.push({ type: "line", t1: f.probe.t, p1: f.probe.p, t2, p2: f.tP1, color: pc, width: 1.5, style: "dashed", arrow: true });
+        items.push({ type: "line", t1: f.probe.t, p1: f.probe.p, t2, p2: f.tP2, color: pc, width: 1.5, style: "dashed", arrow: true });
+        items.push({ type: "label", t: t2, p: f.tP2, text: `${tf} ${f.name}: kanócos átszúrás ${f.probe.d > 0 ? "felfelé" : "lefelé"} – szándék, nem áttörés · TP1 ${f2(f.tP1)} / TP2 ${f2(f.tP2)}`, color: pc, size: 10, align: "left", vAlign: f.probe.d > 0 ? "above" : "below" }); }
       if (f.apex) items.push({ type: "label", t: f.apex.t, p: f.apex.p, text: `◆ ${tf} csúcspont`, color: col, size: 10, align: "center", vAlign: "above" }); }
     for (const c of r.cross.filter(c => c.t > last)) items.push({ type: "label", t: c.t, p: c.p, text: `✕ ${tf} vonalkereszteződés`, color: "#FF9800", size: 10, align: "center", vAlign: "below" });
     if (r.dens) for (const g of [...r.dens.above, ...r.dens.below]) if (g.n >= 2) { items.push({ type: "box", t1: last, p1: g.lo - r.atr * 0.1, t2: ext, p2: g.hi + r.atr * 0.1, bg: "rgba(255,152,0,0.15)", border: "rgba(255,152,0,0.6)" }); items.push({ type: "label", t: ext, p: g.hi, text: `${tf}: ${g.n} vonal ${f2(g.lo)}–${f2(g.hi)}`, color: "#FF9800", size: 10, align: "right", vAlign: "above" }); } }
