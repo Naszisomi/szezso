@@ -35,6 +35,7 @@ import { candleLayer } from "./candles2.js";
 import { scenarioLayer } from "./scenario.js";
 import { vsrLayer } from "./vsr.js";
 import { bizLayer } from "./bizmintak.js";
+import { bigShapes, bigLayer, bigSummary, resample as rs4 } from "./vonalak.js";
 
 export const LAYERS = [
   { key: "kz",     label: "Killzone",  def: true },
@@ -59,6 +60,7 @@ export const LAYERS = [
   { key: "obbb",   label: "OB·BB·FVG", def: true },   // gyertyatörzs szerinti OB / breaker / FVG (Zsófi, 2026-12-10)
   { key: "vsr",    label: "Volumatic S/R", def: false },   // (Zsófi, 2026-12-14) BigBeluga Volumatic S/R – mérve a legerősebb szintadó
   { key: "bm",     label: "Bizonyított minták", def: true },   // (2026-12-14) a mintaoptimalizálásból megmaradt 3 minta (js/engine/bizmintak.js)
+  { key: "vt",     label: "Vonaltérkép", def: false },   // (Zsófi, 2026-12-15) 4h/1D nagy vonalak, formák, vonalsűrűség, kereszteződések (js/engine/vonalak.js)
   { key: "cme",    label: "CME gap",   def: false },
   { key: "gy",     label: "Gyertyaminták", def: false },   // az app rajzolja a rögzített kötésekből (ofsignals.js), a motor nem
   { key: "cf",     label: "Egyezés",   def: true },
@@ -142,6 +144,10 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
   if (layers.vob) { try { items.push(...vobLayer(bars, daily)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.vsr) { try { items.push(...vsrLayer(bars)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.bm) { try { items.push(...bizLayer(bars, barSec)); } catch (e) { /* ne állítsa meg a motort */ } }
+  if (layers.vt) { try { const rs = [], B4 = barSec === 14400 ? bars : barSec < 14400 ? rs4(bars, 14400000) : null;
+      if (B4 && B4.length >= 60) rs.push({ tf: "4h", w: 4, r: bigShapes(B4, 14400) }); else rs.push({ tf: "4h (ehhez a nézethez kevés a gyertya – 1h vagy 4h nézetben látszik)", w: 0, r: null });
+      if (daily && daily.length >= 60) rs.push({ tf: "1D", w: 8, r: bigShapes(daily, 86400) });
+      ctx.big = bigSummary(rs); items.push(...bigLayer(bars, barSec, rs)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.cf) items.push(...confluenceLayer(bars, barSec, ctx.cf));
   if (layers.ict) items.push(...nr.items);
   const barColors = layers.crt ? crtColors(bars) : null;
