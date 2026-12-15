@@ -35,6 +35,7 @@ import { candleLayer } from "./candles2.js";
 import { scenarioLayer } from "./scenario.js";
 import { vsrLayer } from "./vsr.js";
 import { bizLayer } from "./bizmintak.js";
+import { ewMulti, ewLayer } from "./elliott2.js";
 import { bigShapes, bigLayer, bigSummary, bigConfluence, resample as rs4 } from "./vonalak.js";
 
 export const LAYERS = [
@@ -60,7 +61,8 @@ export const LAYERS = [
   { key: "obbb",   label: "OB·BB·FVG", def: true },   // gyertyatörzs szerinti OB / breaker / FVG (Zsófi, 2026-12-10)
   { key: "vsr",    label: "Volumatic S/R", def: false },   // (Zsófi, 2026-12-14) BigBeluga Volumatic S/R – mérve a legerősebb szintadó
   { key: "bm",     label: "Bizonyított minták", def: true },   // (2026-12-14) a mintaoptimalizálásból megmaradt 3 minta (js/engine/bizmintak.js)
-  { key: "vt",     label: "Vonaltérkép", def: false },   // (Zsófi, 2026-12-15) 4h/1D nagy vonalak, formák, vonalsűrűség, kereszteződések (js/engine/vonalak.js)
+  { key: "vt",     label: "Vonaltérkép", def: false },
+  { key: "ew2",    label: "Elliott-útvonal", def: false },   // (Zsófi, 2026-12-15) teljes Elliott-szabályrendszer, fokok, útvonal (js/engine/elliott2.js)   // (Zsófi, 2026-12-15) 4h/1D nagy vonalak, formák, vonalsűrűség, kereszteződések (js/engine/vonalak.js)
   { key: "cme",    label: "CME gap",   def: false },
   { key: "gy",     label: "Gyertyaminták", def: false },   // az app rajzolja a rögzített kötésekből (ofsignals.js), a motor nem
   { key: "cf",     label: "Egyezés",   def: true },
@@ -145,6 +147,10 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
   if (layers.vob) { try { items.push(...vobLayer(bars, daily)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.vsr) { try { items.push(...vsrLayer(bars)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.bm) { try { items.push(...bizLayer(bars, barSec)); } catch (e) { /* ne állítsa meg a motort */ } }
+  // Elliott-útvonal: a Wyckoff-irány és a napi ICT-forgatókönyv iránya pontosítja (+2 pont annak a számolásnak, amelynek a következő lába arra mutat)
+  try { const top = ctx.nr && ctx.nr.scenarios && ctx.nr.scenarios[0], wyd = ctx.wy && ctx.wy.dir, ictd = top && top.dir && top.id !== 4 ? top.dir : 0;
+    const bias = (wyd || 0) + (ictd || 0); ctx.ew2 = ewMulti(bars, barSec, { bias: Math.sign(bias), biasSrc: [wyd ? "Wyckoff" : "", ictd ? "napi ICT" : ""].filter(Boolean).join(" + ") || "" }); } catch (e) { ctx.ew2 = null; }
+  if (layers.ew2 && ctx.ew2) items.push(...ewLayer(bars, barSec, ctx.ew2));
   if (layers.vt) { try { const rs = [];
       // (Zsófi, 2026-12-15 – a sárga 5m-es forma: a kis formák átlói adják a közeli célt) 5m / 15m nézetben a kis idősík is
       if (barSec === 300 && bars.length >= 60) rs.push({ tf: "5m", w: 0.5, r: bigShapes(bars, 300, { look: 96, k: 2 }) });
@@ -212,6 +218,7 @@ export function ctxInfo(ctx, bars) {
     weekRest: ctx.week ? { days: ctx.week.days, dir: ctx.week.dir, restPath: ctx.week.restPath, top: ctx.week.list && ctx.week.list[0] } : null,
     gannWeek: ctx.gann ? gannDays(ctx.gann, now, 8).map(d => ({ t: d.t, w: d.w, strong: d.strong, why: d.why })) : [],
     big: bigInfo(bars, ctx.daily),
+    ew2: ctx.ew2 ? ctx.ew2.counts.slice(0, 2).map(c => ({ type: c.type, dir: c.dir, sc: c.sc, notes: c.notes, pts: c.pts, path: c.path, inval: c.inval, next: c.next })) : [],
     gpz: (ctx.gpz || []).map(z => ({ upper: z.upper, lower: z.lower, strength: z.strength })),
     poi: (ctx.poi || []).map(q => q.lvl),
     pat: ((ctx.pat && ctx.pat.chart) || []).filter(x => x.target != null && isFinite(x.target)).map(x => ({ name: x.name, dir: x.dir, target: x.target })),
