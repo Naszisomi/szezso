@@ -145,7 +145,11 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
   if (layers.vob) { try { items.push(...vobLayer(bars, daily)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.vsr) { try { items.push(...vsrLayer(bars)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.bm) { try { items.push(...bizLayer(bars, barSec)); } catch (e) { /* ne állítsa meg a motort */ } }
-  if (layers.vt) { try { const rs = [], B1 = barSec === 3600 ? bars : barSec < 3600 ? rs4(bars, 3600000) : null, B4 = barSec === 14400 ? bars : barSec < 14400 ? rs4(bars, 14400000) : null;
+  if (layers.vt) { try { const rs = [];
+      // (Zsófi, 2026-12-15 – a sárga 5m-es forma: a kis formák átlói adják a közeli célt) 5m / 15m nézetben a kis idősík is
+      if (barSec === 300 && bars.length >= 60) rs.push({ tf: "5m", w: 0.5, r: bigShapes(bars, 300, { look: 96, k: 2 }) });
+      if (barSec <= 900) { const B15 = barSec === 900 ? bars : rs4(bars, 900000); if (B15.length >= 60) rs.push({ tf: "15m", w: 1, r: bigShapes(B15, 900, { look: 160, k: 2 }) }); }
+      const B1 = barSec === 3600 ? bars : barSec < 3600 ? rs4(bars, 3600000) : null, B4 = barSec === 14400 ? bars : barSec < 14400 ? rs4(bars, 14400000) : null;
       if (B1 && B1.length >= 60) rs.push({ tf: "1h", w: 2, r: bigShapes(B1, 3600) });
       if (B4 && B4.length >= 60) rs.push({ tf: "4h", w: 4, r: bigShapes(B4, 14400) }); else rs.push({ tf: "4h (ehhez a nézethez kevés a gyertya – 1h vagy 4h nézetben látszik)", w: 0, r: null });
       if (daily && daily.length >= 60) rs.push({ tf: "1D", w: 8, r: bigShapes(daily, 86400) });
@@ -251,5 +255,5 @@ function bigInfo(bars, daily) {
       .filter(l => Math.abs(l.at[0] / P - 1) < 0.1);
     const cross = rs.flatMap(({ tf, r }) => r.cross.filter(c => c.t > now && c.t < now + 72 * 3600000).map(c => ({ tf, t: c.t, p: c.p, n: c.n }))).sort((a, b) => a.t - b.t);
     return { sum: bigSummary(rs).text, zones: cf.zones.slice(0, 8).map(z => ({ lo: z.lo, hi: z.hi, d: z.d, n: z.n, w: z.w, tfs: z.tfs })), dirs: cf.dirs, lines, cross,
-      forms: rs.flatMap(({ tf, r }) => r.forms.map(f => ({ tf, name: f.name, dir: f.dir, state: f.state, up: f.up, dn: f.dn, tUp: f.tUp, tDn: f.tDn, probe: f.probe, tP1: f.tP1, tP2: f.tP2 }))) }; }
+      forms: rs.flatMap(({ tf, r }) => r.forms.map(f => ({ tf, name: f.name, dir: f.dir, state: f.state, up: f.up, dn: f.dn, tUp: f.tUp, tDn: f.tDn, probe: f.probe, tP1: f.tP1, tP2: f.tP2, bo: f.bo, dec: f.dec }))) }; }
   catch (e) { return null; } }
