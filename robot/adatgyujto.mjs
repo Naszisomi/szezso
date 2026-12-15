@@ -55,19 +55,25 @@ async function balna() { const t = Date.now();
   out("balna", { t, szamlak: n, hibak: err, long: Math.round(L), short: Math.round(S), nagy: pos.sort((x, y) => y.ntl - x.ntl) }); }
 
 // 3) könyv: élő falak, eltűnt falak, jéghegyek
+// (2026-12-15) szigorítás az első éjszaka után: 5 óra alatt 7219 „eltűnt fal” jött, a medián fal 7,8 HYPE (~470 $), élettartama 1,1 mp – ez a
+//  piacjegyzők szokásos villogása, nem spoofing. Most: fal = a top-50 szint mediánjának legalább 10-szerese ÉS legalább MIN_USD névérték; eltűnt fal
+//  csak akkor, ha legalább 3 mp-ig állt. Jéghegy: 60 mp-es ablakban az adott áron kötött mennyiség legalább 3-szorosa a valaha látható méretnek,
+//  és legalább MIN_USD (előtte órákon át gyűlt, így bármi jéghegynek látszott).
+const CT = 0.1, MIN_USD = 25000;   // HYPE-USD X-Perp: 1 szerződés = 0,1 HYPE
 const B = { bid: new Map(), ask: new Map() }, WALL = new Map(), ICE = new Map(); let thr = Infinity, best = { bid: null, ask: null }, wsOk = 0;
 function threshold() { const s = []; for (const side of ["bid", "ask"]) { const ks = [...B[side].keys()].sort((x, y) => side === "bid" ? y - x : x - y).slice(0, 50); for (const k of ks) s.push(B[side].get(k)); }
-  if (s.length < 20) return; s.sort((x, y) => x - y); thr = Math.max(5 * s[s.length >> 1], 1e-9); }
+  if (s.length < 20) return; s.sort((x, y) => x - y); const mid = best.bid && best.ask ? (best.bid + best.ask) / 2 : null; thr = Math.max(10 * s[s.length >> 1], mid ? MIN_USD / (mid * CT) : Infinity); }
 function bestPx() { let bb = -Infinity, aa = Infinity; for (const k of B.bid.keys()) if (k > bb) bb = k; for (const k of B.ask.keys()) if (k < aa) aa = k; best = { bid: isFinite(bb) ? bb : null, ask: isFinite(aa) ? aa : null }; }
 function onLevel(side, px, sz, t) { const key = side + px, w = WALL.get(key);
   if (sz > 0) B[side].set(px, sz); else B[side].delete(px);
   if (sz >= thr) { if (!w) WALL.set(key, { side, px, t0: t, max: sz, traded: 0 }); else w.max = Math.max(w.max, sz); }
   else if (w && sz < 0.2 * w.max) { WALL.delete(key); const life = (t - w.t0) / 1000, ref = side === "bid" ? best.bid : best.ask, dist = ref ? Math.abs(px - ref) / ref : 1;
-    if (w.traded < 0.2 * w.max && life < 120 && dist < 0.003) out("konyv", { t, jel: "eltűnt fal", oldal: side === "bid" ? "vétel" : "eladás", ar: px, max: w.max, kotott: +w.traded.toFixed(4), elettartam_s: +life.toFixed(1), tav_pct: +(dist * 100).toFixed(3) }); } }
+    if (w.traded < 0.2 * w.max && life >= 3 && life < 120 && dist < 0.003) out("konyv", { t, jel: "eltűnt fal", oldal: side === "bid" ? "vétel" : "eladás", ar: px, max: w.max, max_usd: Math.round(w.max * px * CT), kotott: +w.traded.toFixed(4), elettartam_s: +life.toFixed(1), tav_pct: +(dist * 100).toFixed(3) }); } }
 function onTrade(px, sz, t) { for (const side of ["bid", "ask"]) { const w = WALL.get(side + px); if (w) w.traded += sz; }
-  const k = String(px), vis = Math.max(B.bid.get(px) || 0, B.ask.get(px) || 0), x = ICE.get(k) || { traded: 0, vmax: 0, t0: t, done: false };
+  const k = String(px), vis = Math.max(B.bid.get(px) || 0, B.ask.get(px) || 0); let x = ICE.get(k);
+  if (!x || t - x.t0 > 60000) x = { traded: 0, vmax: 0, t0: t, done: false };   // 60 mp-es ablak
   x.traded += sz; x.vmax = Math.max(x.vmax, vis); ICE.set(k, x);
-  if (!x.done && vis > 0 && x.vmax > 0 && x.traded >= 2 * x.vmax && x.traded >= thr) { x.done = true; out("konyv", { t, jel: "jéghegy", ar: px, kotott: +x.traded.toFixed(4), latszo_max: x.vmax, ido_s: +((t - x.t0) / 1000).toFixed(0) }); } }
+  if (!x.done && vis > 0 && x.vmax > 0 && x.traded >= 3 * x.vmax && x.traded * px * CT >= MIN_USD) { x.done = true; out("konyv", { t, jel: "jéghegy", ar: px, kotott: +x.traded.toFixed(4), latszo_max: x.vmax, kotott_usd: Math.round(x.traded * px * CT), ido_s: +((t - x.t0) / 1000).toFixed(0) }); } }
 function konyv() { let ws; try { ws = new WebSocket(WS); } catch (e) { log("WebSocket hiba: " + e.message); setTimeout(konyv, 30000); return; }
   let ping = null;
   ws.onopen = () => { ws.send(JSON.stringify({ op: "subscribe", args: [{ channel: "books", instId: INST }, { channel: "trades", instId: INST }] })); ping = setInterval(() => { try { ws.send("ping"); } catch {} }, 20000); log("könyv: kapcsolódva (" + INST + ")"); };
