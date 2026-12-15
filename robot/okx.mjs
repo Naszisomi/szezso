@@ -1,6 +1,6 @@
 // OKX v5 REST – aláírt kérések a robotnak (Node 18+, függőség nélkül).
 // Biztonság (Zsófi szabályai): a kulcs csak „olvasás + kereskedés” lehet – induláskor ellenőrizzük, és ha kivonási (withdraw)
-//  jog is van rajta, a robot NEM indul. Kivonási, átutalási végpontot ez a modul nem is ismer.
+//  jog is van rajta, a robot NEM indul. Kivonási végpontot ez a modul nem ismer; átvezetést csak a saját alszámlán belül, Fundingból Tradingbe (v4.95, löket).
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
@@ -20,7 +20,13 @@ export class OkxError extends Error { constructor(msg, code, data) { super(msg);
 //  (kivonás, átutalás, kölcsön, earn …) tiltott – élesben akkor is, ha a kulcs engedné. Kivétel: demóban a demo-trim.mjs belső átvezetése.
 const POST_OK = new Set(["/api/v5/trade/order", "/api/v5/trade/amend-order", "/api/v5/trade/cancel-order", "/api/v5/trade/order-algo", "/api/v5/trade/cancel-algos",
   "/api/v5/trade/cancel-all-after", "/api/v5/account/set-leverage", "/api/v5/account/set-position-mode"]);
+// v4.95 (Zsófi, 2026-12-15 – „ha éjjel kell a tőkeinjekció, és alszom”): az EGYETLEN kivétel élesben a saját alszámlán BELÜLI átvezetés
+//  a finanszírozási (Funding, 6) számláról a kereskedésire (Trading, 18) – kivonás nem, másik számlára nem, legfeljebb a config.json „loket” összegéig.
+//  Ezt az OKX a „Trade” jog alatt engedi (kivonási jog nem kell). Csak akkor él, ha a robot induláskor bekapcsolja (allowFundToTrade).
+function xferOk(o, body) { const b = body || {}, keys = Object.keys(b).sort().join(",");
+  return !!o.f2t && keys === "amt,ccy,from,to,type" && b.from === "6" && b.to === "18" && b.type === "0" && b.ccy === o.f2t.ccy && +b.amt > 0 && +b.amt <= o.f2t.max + 1e-9; }
 function guardPost(o, path, body) {
+  if (path === "/api/v5/asset/transfer" && !o.demo) { if (!xferOk(o, body)) throw new OkxError(`TILTOTT átvezetés (${JSON.stringify(body)}) – csak Funding → Trading, a saját alszámlán belül, a löket összegéig`, "GUARD"); return; }
   if (!POST_OK.has(path) && !(o.demo && path === "/api/v5/asset/transfer")) throw new OkxError(`TILTOTT kérés (${path}) – a robot csak kereskedhet`, "GUARD");
   if (!o.lock) return; const L = Array.isArray(body) ? body : [body || {}];
   for (const x of L) if (x && x.instId !== undefined && !o.lock.has(x.instId)) throw new OkxError(`TILTOTT termék (${x.instId}) – a robot csak ezzel kereskedhet: ${[...o.lock].join(", ")}`, "GUARD");
@@ -33,6 +39,10 @@ export class Okx {
   // (2026-12-13, Zsófi: „csak hypeusdc-vel kereskedhessen”) termékzár: induláskor a robot ide írja az egyetlen kereskedett terméket;
   //  ezután MINDEN író (POST) kérés, amelyben más instId van, kivételt dob – a tőzsdéhez el sem jut. (Az OKX-kulcs termékre nem korlátozható.)
   lockInst(ids) { this.lock = new Set(ids); }
+  // v4.95: a Funding → Trading átvezetés engedélyezése (egyszer, induláskor) – ccy: a fedezet pénzneme, max: egy átvezetés legnagyobb összege
+  allowFundToTrade(ccy, max) { this.f2t = { ccy: String(ccy), max: +max }; }
+  fundingBal(ccy) { return this.get(`/api/v5/asset/balances?ccy=${encodeURIComponent(ccy)}`); }
+  fundToTrade(ccy, amt) { return this.post("/api/v5/asset/transfer", { amt: String(amt), ccy: String(ccy), from: "6", to: "18", type: "0" }); }
   async req(method, path, body) {
     if (method !== "GET") guardPost(this, path, body);
     const ts = new Date().toISOString(), b = body ? JSON.stringify(body) : "";

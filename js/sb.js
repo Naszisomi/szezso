@@ -179,10 +179,13 @@ export function* simulateSBGen(bars, cfg) {
   var RESV = {}, RD0 = {}, RDAY = null, GRP = new Map(), VZ = null;   // v5: napi tartalék, körkörös csoportok, vészjelző (var: TDZ)
   // V.eqFrac (2026-12-10, Zsófi: „Mehet” – egy számla): a kör a tőke ennyi részéhez méreteződik (0,5 = mint a két 51 ezres virtuális számla);
   //  a krach-keret a teljes tőkét nézi (sizeEq0)
+  // V.szCap (2026-12-15, tőketerv): a méretezés alapja egy rögzített teljes tőke ($, a számlák között egyenlően), nem a ténylegesen befizetett;
+  //  V.tkX (v4.95, „tőketerv”): ugyanez arányként – a méretezés alapja az INDULÓ tőke (a be- és kifizetések nélkül) × V.tkX (23/12: 12 millió a számlán, 23-hoz méretezve);
+  //  a befizetések (V.dep, V.depS, kézi átvezetés) így csak a fedezetet növelik, a méretet nem
   const sizeEq = (a, t) => sizeEq0(a, t) * (V.eqFrac ?? 1);
   // kísérlet V.keep (Zsófi, 2026-12-13 – „mindig félreteszünk valamennyit a nyereségből”): a realizált nyereség V.keep-része (pl. 0,5) nem számít
   //  bele a méretezésbe (és így a krach-keretbe sem) – félretett puffer, ami az eredeti tőkét védi
-  const sizeEq0 = (a, t) => { const r = base(a, t) + (realSub[a] || 0) - (V.keep ? V.keep * Math.max(0, realSub[a] || 0) : 0) - (V.reserve && a !== V.stink ? (RESV[a] || 0) : 0); if (!V.eqMark) return r; const u = trades.filter(x => !x.ext && x.sub === a && x.state === "aktív" && x.open > 0).reduce((y, x) => y + x.dir * (lastPx - x.avg) * x.open, 0); return r + Math.min(0, u); };
+  const sizeEq0 = (a, t) => { const r = (V.szCap ? V.szCap / ((cfg.sbAccs || []).length || 1) : V.tkX ? (cfg.subBal ? cfg.subBal(a) : 17000) * V.tkX : base(a, t)) + (realSub[a] || 0) - (V.keep ? V.keep * Math.max(0, realSub[a] || 0) : 0) - (V.reserve && a !== V.stink ? (RESV[a] || 0) : 0); if (!V.eqMark) return r; const u = trades.filter(x => !x.ext && x.sub === a && x.state === "aktív" && x.open > 0).reduce((y, x) => y + x.dir * (lastPx - x.avg) * x.open, 0); return r + Math.min(0, u); };
   let lastPx = bars[0] ? bars[0].c : 0;
   // kísérlet (V.gpDca; Zsófi, 2026-12-02): DCA a friss 10/10-es golden pocketre – amikor egy DCA-láb tölt, és az ár és az
   // átlagár között (legfeljebb 3 ATR-re a töltés fölött / alatt) van friss 10/10-es golden pocket, a láb mérete akkora, hogy az
@@ -813,6 +816,40 @@ export function* simulateSBGen(bars, cfg) {
   //  Szünet: gazdasági adat előtt 1, utána 2 órával nincs új belépő. A függő megbízás V.nyhH [12] óráig él.
   const NYH = { k15: -1, k1: -1, seen: new Set(), pend: [] }, EVT = NAPTAR.map(x => x[0]);
   const nyhCool = T => EVT.some(e => T > e - 3600000 && T < e + 7200000);
+  // tőkeinjekció (V.depS) – egy közös helyen: a következő adag a számlák között egyenlően; a naplóba a tőke előtte/utána és a nyitott pozíció
+  function depIn(b, px, eqBefore, pos, why) { if (!V.depS || (DEP.k || 0) >= V.depS.amts.length || DEP.lastT === b.t) return 0; const S1 = SUBS1(), amt = V.depS.amts[DEP.k || 0];
+    DEP.k = (DEP.k || 0) + 1; DEP.lastT = b.t; for (const x of S1) DEP.a[x] = (DEP.a[x] || 0) + amt / S1.length; DEP.tot += amt;
+    const rec = { t: b.t, px, amt, before: eqBefore, after: eqBefore + amt, pos, why }; DEP.log.push(rec); (globalThis.__dep = globalThis.__dep || []).push(rec); return amt; }
+  // mentő DCA (Zsófi, 2026-12-15): a beragadt kör (a létrája elfogyott, vesztes) a mozgás irányában új lépcsőt kap – limit a következő nyílhegy előtt
+  //  (a beragadt iránnyal szembe mutató, már ismert kitörés hegye, ugyanúgy V.nyhF·ATR-rel elé), ha nincs, a létra folytatása (az utolsó töltéstől DP-vel tovább).
+  //  Töltéskor: ha a lépcső után a likvidációs ár a töltési ártól V.depS.dl-nél közelebb lenne, előbb jön a következő tőkeinjekció (ha van);
+  //  ha így sem fér bele, a lépcső addig kisebb, amíg belefér. Körönként legfeljebb V.depS.n [2] mentő lépcső; a 2. injekció után a számlán összesen
+  //  legfeljebb V.depS.n2 [2] mentő lépcső (a 2. adag puffer). Méret: V.depS.x [0,5] × a kör nyitott mennyisége. TP: a régi TP, vagy az új átlag + V.depS.tp [1 %], ha az közelebb.
+  const RSC = { tips: [], after2: 0 };
+  function rscStep(i, b) { const a = atr[i] || 0; RSC.tips = RSC.tips.filter(x => x.exp >= b.t);
+    const S1 = SUBS1(), act = trades.filter(t => !t.ext && !t.hg && t.sub && t.state === "aktív" && t.open > 0);
+    for (const t of act) { const d = t.dir; if (!(t.filled >= t.legs.length) || (!t.rscP && d * (b.o - t.avg) >= 0) || (t.rscN || 0) >= (V.depS.n ?? 2)) continue;
+      // a lépcső szintje a beragadás pillanatában (vagy az előző mentő töltés után) rögzül, a mostani árnál és az utolsó töltésnél is tovább – így sosem a mostani áron tölt;
+      //  egy később megjelenő, közelebbi (de a referencián túli) nyílhegy felülírhatja
+      const lastP = t.fills.length ? t.fills[t.fills.length - 1].p : t.avg;
+      if (!t.rscP) { const ref = d > 0 ? Math.min(lastP, b.o) : Math.max(lastP, b.o); t.rscP = { ref, lvl: ref * (1 - d * (DP || 0.06)), src: "létra", t: b.t }; }
+      { const ref = t.rscP.ref, tp0 = RSC.tips.filter(x => x.d === -d && x.t <= b.t && x.t >= t.rscP.t).map(x => x.e).filter(e => -d * (e - ref) >= 0.03 * ref && -d * (e - ref) <= 2 * (DP || 0.06) * ref && -d * (e - (d > 0 ? b.o : b.o)) > 0).sort((x, y) => d * (y - x))[0];
+        if (tp0 != null && (t.rscP.src === "létra" || d * (tp0 - t.rscP.lvl) > 0)) { t.rscP.lvl = tp0; t.rscP.src = "nyílhegy"; } }
+      const lvl = t.rscP.lvl, tip = t.rscP.src === "nyílhegy" ? lvl : null; if (!(-d * ((d > 0 ? b.l : b.h) - lvl) >= 0)) continue;   // nem érte el
+      if ((DEP.k || 0) >= 2 && RSC.after2 >= (V.depS.n2 ?? 2)) continue;
+      const liqOk = (q, e0) => { const N = act.reduce((x, y) => x + y.dir * y.open, 0) + d * q, K = act.reduce((x, y) => x + y.dir * y.avg * y.open, 0) + d * lvl * q; if (Math.abs(N) < 1e-9) return true; const P = (K - e0) / N; if (N > 0 && P <= 0) return true; if (N < 0 && P <= lvl) return false; return Math.abs(lvl - P) / lvl >= (V.depS.dl ?? 0.25); };
+      const eqNow = () => S1.reduce((x, s) => x + base(s, b.t) + (realSub[s] || 0), 0);
+      let q = (V.depS.x ?? 0.5) * t.open;
+      if (!liqOk(q, eqNow())) { const pos = act.reduce((x, y) => x + y.dir * y.open, 0), e1 = eqNow() + act.reduce((x, y) => x + y.dir * (lvl - y.avg) * y.open, 0); depIn(b, lvl, e1, pos, "a mentő DCA nem fér bele"); }
+      if (!liqOk(q, eqNow())) { let lo = 0, hi = q; for (let it = 0; it < 40; it++) { const m = (lo + hi) / 2; if (liqOk(m, eqNow())) lo = m; else hi = m; } q = lo; }
+      q = Math.floor(q * 10) / 10; t.rscN = (t.rscN || 0) + 1; t.rscP = null; if (q < 0.1) { wlog(t, `${side(d)} mentő DCA kimarad – nem fér bele a tőkébe (${f3(lvl)})`); continue; }
+      if ((DEP.k || 0) >= 2) RSC.after2++;
+      const fee = q * lvl * MAKER; realSub[t.sub] = (realSub[t.sub] || 0) - fee; const na = (t.avg * t.open + q * lvl) / (t.open + q);
+      t.qty += q; t.open += q; t.avg = na; t.cost = na * t.qty; t.fees += fee; t.lastFill = b.t; t.fills.push({ t: b.t, p: lvl, qty: q, why: "mentő DCA", fee });
+      real -= fee; events.push({ t: b.t, acc: "SB", sub: t.sub, pnl: -fee, trade: t.id, why: `SB ${side(d)} mentő DCA díj` });
+      (globalThis.__rsc = globalThis.__rsc || []).push({ t: b.t, id: t.id, d, p: lvl, q, avg: na, src: tip != null ? "nyílhegy" : "létra", dep: DEP.k || 0 });
+      wlog(t, `${side(d)} mentő DCA ${f3(q)} db ${f3(lvl)}-en (${tip != null ? "nyílhegy előtt" : "a létra folytatása"}; új átlag ${f3(na)})`);
+      const tp2 = na * (1 + d * (V.depS.tp ?? 0.01)); if (!t.tp || d * (t.tp.p - tp2) > 0) setTp(t, tp2, "mentő DCA után: átlag + " + Math.round((V.depS.tp ?? 0.01) * 1000) / 10 + " %", b); } }
   function nyhArrows(F, tf, T) { const out = []; if (!F) return out;
     for (const f of F.forms) { if (!f.bo || T - f.bo.t > (tf === "15m" ? 1800000 : 7200000)) continue; const key = tf + "|" + f.bo.t + "|" + f.bo.d + "|" + f.up.toFixed(3) + "|" + f.dn.toFixed(3); if (NYH.seen.has(key)) continue; NYH.seen.add(key);
       const dg = f.diag && f.diag.length ? f.diag : [f.h], d = f.bo.d, o = f.bo.p, tips = [...dg.slice(0, 3), f.h].map(x => o + d * x).sort((x, y) => d * (x - y));
@@ -822,6 +859,7 @@ export function* simulateSBGen(bars, cfg) {
       if (k15 != null && k15 >= 160 && (T % 3600000 === 0 || V.nyh === 2)) { try { arrows.push(...nyhArrows(bigShapes(b15.slice(k15 - 159, k15 + 1), 900, { look: 160, k: 2 }), "15m", T)); } catch (e) { } }
       if (k1 != null && k1 >= 240 && T % 14400000 === 0) { try { arrows.push(...nyhArrows(bigShapes(b1h.slice(k1 - 239, k1 + 1), 3600), "1h", T)); } catch (e) { } }
       for (const A of arrows) {
+        if (V.depS && V.depS.dl) for (const tp of A.tips.slice(0, 3)) RSC.tips.push({ d: A.d, e: tp - A.d * (V.nyhF ?? 0.15) * a, t: T, exp: T + (V.nyhH ?? 12) * 3600000 });
         // a futó, A irányú nyílhegy-kör TP-je a következő nyíl (ennek a kitörésnek a V.nyhK. hegye)
         for (const t of trades) if (t.nyh && t.dir === A.d && t.state === "aktív" && t.open > 0) { const p = A.tips[(V.nyhK ?? 2) - 1] ?? A.tips[A.tips.length - 1]; if (A.d * (p - b.c) > 0.5 * a) setTp(t, p, `a következő nyíl: ${A.tf} ${A.name} kitörése, ${f3(p)}`, b); }
         if (nyhCool(T)) continue; const K = (V.nyhK ?? 2) - 1, tip = A.tips[Math.min(K, A.tips.length - 1)];
@@ -943,7 +981,15 @@ export function* simulateSBGen(bars, cfg) {
       return true;
     }
     if (V.oneAcct) { const ts1 = trades.filter(t => !t.ext && t.sub && t.state === "aktív" && t.open > 0), w1 = t => t.dir > 0 ? b.l : b.h; if (!ts1.length) return false;
-      const S1 = SUBS1(), e0 = S1.reduce((x, s) => x + base(s, b.t) + (realSub[s] || 0), 0), e1 = e0 + ts1.reduce((x, t) => x + t.dir * (w1(t) - t.avg) * t.open, 0);
+      const S1 = SUBS1(); let e0 = S1.reduce((x, s) => x + base(s, b.t) + (realSub[s] || 0), 0), e1 = e0 + ts1.reduce((x, t) => x + t.dir * (w1(t) - t.avg) * t.open, 0);
+      // kísérlet V.depS (Zsófi, 2026-12-15 – tőketerv, „b” változat): a tartalék befizetését nem árszint, hanem a cross állapota indítja, mindkét irányban
+      //  (beragadt long esésben, beragadt short emelkedésben): ha a gyertya legrosszabb árán a számla tőkéje a befizetett tőke V.depS.r-része alá esne,
+      //  vagy a likvidációig a pozíció értékének V.depS.l-részénél kevesebb van hátra, megérkezik a következő adag (V.depS.amts sorrendben), egy gyertyán legfeljebb egy
+      if (V.depS && DEP.lastT !== b.t && (DEP.k || 0) < V.depS.amts.length) { const W0 = S1.reduce((x, s) => x + (WD[s] || 0), 0), Bo = S1.reduce((x, s) => x + base(s, b.t), 0) + W0;
+        const notl = Math.abs(ts1.reduce((x, t) => x + t.dir * t.open * w1(t), 0)),   // a likvidációig hátralévő út a NETTÓ pozíción mérve (a long és short egymást fedezi)
+           mmv = ts1.reduce((x, t) => x + (V.mm ?? 0.01) * t.open * w1(t), 0);
+        if (e1 < (V.depS.r ?? 0) * Bo || (notl > 0 && (e1 - mmv) / notl < (V.depS.l ?? 0))) { const pos = ts1.reduce((x, t) => x + t.dir * t.open, 0);
+          const amt = depIn(b, pos >= 0 ? b.l : b.h, e1, pos, e1 < (V.depS.r ?? 0) * Bo ? "tőke" : "likvidáció közel"); e0 += amt; e1 += amt; } }
       const r1 = e0 > 0 ? e1 / e0 : 1;
       // kísérlet V.eqFloor1 (Zsófi, 2026-12-13 – „nem likvidálódhat semmi”, a krach-keret lyuka): a közös cross számla vészféke – ha a számla tőkéje
       //  a gyertyán a realizált tőke V.eqFloor1-részére esne, minden kör ott zárul piaci áron (+csúszás); így likvidáció nem lehet (valódi veszteség marad)
@@ -1905,10 +1951,13 @@ export function* simulateSBGen(bars, cfg) {
     // kísérlet V.trend (2026-12-14): Donchian-kitörés – a lezárt V.trend idősíkú gyertya ("1d" / "4h") zárója a megelőző V.trN [20] gyertya
     //  csúcsa fölött (long) / alja alatt (short) → trendkövető kör V.trX [0,5] mérettel, DCA nélkül, csak követő stoppal zár
     if (V.dep) V.dep.forEach((q, k) => { if (DEP.done[k]) return; if (b.h > q.px) DEP.armed[k] = true;
-      if (DEP.armed[k] && b.l <= q.px) { DEP.done[k] = true; const A = cfg.sbAccs.length ? cfg.sbAccs : ["Fő"]; for (const x of A) DEP.a[x] = (DEP.a[x] || 0) + q.amt / A.length; DEP.tot += q.amt; DEP.log.push({ t: b.t, px: q.px, amt: q.amt }); (globalThis.__dep = globalThis.__dep || []).push({ t: b.t, px: q.px, amt: q.amt }); } });
+      if (DEP.armed[k] && b.l <= q.px) { DEP.done[k] = true; const A = cfg.sbAccs.length ? cfg.sbAccs : ["Fő"]; for (const x of A) DEP.a[x] = (DEP.a[x] || 0) + q.amt / A.length; DEP.tot += q.amt; let eqx = real, pos = 0; for (const t of [...live(), ...liveExt()]) if (t.state === "aktív") { eqx += t.dir * (q.px - t.avg) * t.open; pos += t.dir * t.open; }
+        const rec = { t: b.t, px: q.px, amt: q.amt, before: START + DEP.tot - q.amt + eqx, after: START + DEP.tot + eqx, pos };
+        DEP.log.push(rec); (globalThis.__dep = globalThis.__dep || []).push(rec); } });
     if (V.ut && S4) utStep(i, b);
     if (V.utRef && S4) utQStep(i, b);
     if (V.nyh && S4 && !halted && !V.noSB && !sbDead) nyhStep(i, b);
+    if (V.depS && V.depS.dl && S4) rscStep(i, b);
     if (V.trend && S4) { const tf = V.trend === "4h" ? 14400000 : 86400000; if ((b.t + 300000) % tf === 0) { const B = tf === 14400000 ? (cfg.bars4h || []) : d1From4h();
       let k = B.length - 1; while (k >= 0 && B[k].t + tf > b.t + 300000) k--; const N = V.trN ?? 20;
       if (k > N && B[k].t + tf === b.t + 300000) { let hh = -Infinity, ll = Infinity; for (let q = k - N; q < k; q++) { hh = Math.max(hh, B[q].h); ll = Math.min(ll, B[q].l); }

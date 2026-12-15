@@ -29,7 +29,7 @@ const run = ([label, env]) => new Promise(res => { let o = ''; const dump = proc
   p.stdout.on('data', d => o += d); p.stderr.on('data', d => o += d);
   p.on('close', () => { const g = re => (o.match(re) || [])[1];
     const r = { label, net: +g(/^nettó (-?\d+)/m), liqs: JSON.parse(g(/^likvidációk (.*)$/m) || '[]').length, floors: JSON.parse(g(/^vészfék (.*)$/m) || '[]'),
-      minEq: g(/legkisebb tőkéje[^:]*: (.*)$/m), types: g(/^típusonként (.*)$/m) };
+      minEq: g(/legkisebb tőkéje[^:]*: (.*)$/m), dep: JSON.parse(g(/^befizetések (.*)$/m) || '[]'), types: g(/^típusonként (.*)$/m) };
     out.push(r); console.log(`${label.padEnd(32)} nettó ${String(r.net).padStart(9)} $  likvidáció ${r.liqs}  vészfék ${r.floors.length}  ${r.minEq || o.slice(-300)}`); res(); }); });
 const q = [...S]; await Promise.all([0, 1].map(async () => { while (q.length) await run(q.shift()); }));
 fs.writeFileSync(`/tmp/csomag-${name}.json`, JSON.stringify(out, null, 1));

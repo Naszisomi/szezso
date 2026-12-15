@@ -27,6 +27,13 @@ node robot/keys.mjs check            # jogok ellenőrzése
 - `accounts`: számla → kezdő tőke (pl. `{"Fő": 51000, "Al1": 51000}`)
 - `start`: ettől az időponttól (ms) nyit új kört (a korábbi papír-körökkel nem foglalkozik)
 - `warnPct` 0.70 (figyelmeztetés a csúcs 70 %-ánál, utána minden 1 %-nál), `pausePct` 0.50 (szünet)
+- v4.95 – tőketerv (egy cross számlánál):
+  - `indulo`: az induló tőke USDC-ben (a számla Trading részén ennyi legyen induláskor). A méretezés ennek a 23/12-szerese.
+    Ha eltér a tárolttól, a robot induláskor átveszi (új mérési szakasz). A löket UTÁN ne írd át.
+  - `loket`: a löket összege USDC-ben – ugyanezen az alszámlán a **Funding** részben vár (nem fedezet, nem likvidálható).
+    Ha a likvidációs ár 15 %-on belül van, a robot egyszer magától átvezeti Fundingból Tradingbe (ehhez a „Trade” jog elég,
+    kivonási jog nem kell; más átvezetést a robot nem tud). 25 %-nál előre szól Telegramon.
+  - `loketAuto`: `false` = ne vezessen át magától, csak szóljon.
 
 ## 4. Indítás
 ```

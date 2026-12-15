@@ -143,6 +143,10 @@ if (!ONE && REAL_V.oneAcct) { REAL_V.oneAcct = 0; console.error("figyelmeztetés
 if (ONE && ex[ONE] && !S.oneBal) { try { const [b0] = await ex[ONE].balance(), MC0 = [].concat(cfg.marginCcy || ["USDC", "USD"]);
     const e0 = (b0.details || []).filter(d => MC0.includes(d.ccy)).reduce((t, d) => t + (+d.eqUsd || +d.eq || 0), 0);
     if (e0 > 0) { S.oneBal = Object.fromEntries(VIRT.map(v => [v, e0 / VIRT.length])); S.oneSince = Date.now(); saveState(); } } catch (e) { console.error("egy számla: tőke nem olvasható – " + e.message); } }
+// v4.95: automatikus tőkeinjekció – a löket a robot alszámláján belül a Funding részben vár (nem fedezet, nem likvidálható); ha a likvidáció 15 %-on belül van,
+//  a robot átvezeti a Tradingbe (egyszer; a config.json „loket” összegéig). Az átvezetést a számlakivonat (scanFlows) könyveli befizetésként.
+const LOKET_CCY = [].concat(cfg.marginCcy || ["USDC"])[0];
+if (ONE && ex[ONE] && +cfg.loket > 0 && cfg.loketAuto !== false) ex[ONE].allowFundToTrade(LOKET_CCY, +cfg.loket);
 const engFlows = () => !ONE ? S.flows : S.flows.filter(f => f.t >= (S.oneSince || 0)).flatMap(f => VIRT.map(v => ({ ...f, from: f.from === ONE ? v : f.from, to: f.to === ONE ? v : f.to, amt: f.amt / VIRT.length })));
 // a kereskedett szerződés (2026-12-05): élesben a beállított (cfg.instId). DEMÓBAN az OKX demó saját, AZONOS CSALÁDÚ
 //  szerződése – a demóban más a lejárati kód (pl. HYPE-USD_UM_XPERP-310801 a valós …-310523 helyett), a valós azonosító ott
@@ -180,8 +184,13 @@ if (!inst) {
   if (cfg.mode !== "dry") { log("hiba", `Nincs érvényes termékadat (${cfg.instId}) – a robot NEM indul, mert nem tudja biztosan a kontraktusméretet. Ellenőrizd az internetet, és indítsd újra.`); process.exit(1); }
   inst = { ctVal: NaN, lotSz: NaN, minSz: NaN, tickSz: NaN }; log("figyelmeztetés", "száraz futás termékadat nélkül (megbízás úgysem megy ki)");
 }
-log("indulás", `szezso robot, mód: ${cfg.mode}, OKX: ${REST}, szabályok v${RULES.v.toFixed(2)}, számlák: ${Object.keys(cfg.accounts).join(", ")}, termék ${TRADE_ID}${TRADE_ID !== cfg.instId ? ` (árak: ${cfg.instId})` : ""} (kontraktus ${inst.ctVal} HYPE)`);
+log("indulás", `szezso robot, mód: ${cfg.mode}, OKX: ${REST}, szabályok v${RULES.v.toFixed(2)}${RULES.name ? " – " + RULES.name : ""}, számlák: ${Object.keys(cfg.accounts).join(", ")}, termék ${TRADE_ID}${TRADE_ID !== cfg.instId ? ` (árak: ${cfg.instId})` : ""} (kontraktus ${inst.ctVal} HYPE)`);
 
+// v4.95 (tőketerv): a config.json „indulo” mezője = az induló tőke USDC-ben (a méretezés ennek a 23/12-szerese). Ha meg van adva, és eltér a tárolt
+//  induló tőkétől, a robot átveszi (új mérési szakasz indul). A löket UTÁN ne írd át – a befizetés a fedezetet növeli, a méretet nem.
+if (ONE && +cfg.indulo > 0) { const cur = S.oneBal ? Object.values(S.oneBal).reduce((x, y) => x + y, 0) : 0;
+  if (Math.abs(cur - +cfg.indulo) > 1) { S.oneBal = Object.fromEntries(VIRT.map(v => [v, +cfg.indulo / VIRT.length])); S.oneSince = Date.now(); saveState();
+    log("indulás", `új induló tőke a config.json-ból: ${(+cfg.indulo).toFixed(2)} USDC (eddig ${cur.toFixed(2)}) – a méretezés alapja ${(+cfg.indulo * (REAL_V.tkX || 1)).toFixed(0)} USDC`); } }
 const eng = await makeEngine({ instId: cfg.instId, start: cfg.start, bal: ONE && S.oneBal ? S.oneBal : cfg.accounts });
 // order flow napló (2026-12-10, Zsófi: „Naplózd”): a jelek 0–24-ben a robot gépén, nyers 5 perces adattal – csak napló, nem kereskedik belőle
 let OFL = null; try { const { startOfLog } = await import("./oflog.mjs"); OFL = await startOfLog({ dataDir: DATA_DIR, root: path.join(path.dirname(fileURLToPath(import.meta.url)), ".."), log, onBdd: e => { if (e.tf === "5m") return;   // Zsófi (2026-12-12): „az 5m medvés divergencia felesleges, 15m kellene. Így csak szemetel.”
@@ -536,6 +545,19 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
     for (const [sub, x] of Object.entries(status.accounts)) { if (!x || !x.pnl || !(x.eq > 0)) continue;
       const fl = -Math.min(0, x.pnl.upl || 0) / x.eq;
       if (fl >= 0.4) baj(fl >= 0.55 ? "🔴 szezso – RIASZTÁS: nagy lebegő mínusz" : "⚠️ szezso – lebegő mínusz", `${sub}: a lebegő mínusz a tőke ${Math.round(fl * 100)} %-a (határ: 65 %) – ár ${price}`, "upl:" + sub + ":" + (fl >= 0.55 ? 2 : 1), fl >= 0.55 ? "a krach-keret (60 %) védi a számlát; ha a padlóhoz (35 %) közelít vagy likvidációs ár közel van, Vészleállító, és szólj" : "nem kell beavatkozni – a stratégia ezt a mélységet kibírja; figyeld a 55 %-ot");
+      // v4.95 (Zsófi tőketerve, 2026-12-15): a méretezés az induló tőke 23/12-szerese – ha a likvidációs ár 15 %-on belül van, jöhet az első löket
+      //  (a config.json „loket” mezője: az összeg USDC-ben; ha nincs megadva, csak a távolságot írja); 25 %-nál előzetes figyelmeztetés
+      { const ld = (x.pnl.open || []).filter(o => o.liqPx > 0 && o.markPx > 0).map(o => Math.abs(o.markPx - o.liqPx) / o.markPx);
+        if (ld.length) { const m = Math.min(...ld), amt = cfg.loket ? `${Math.round(cfg.loket).toLocaleString("hu-HU")} USDC` : "a tőketerv szerinti első löketet";
+          if (m < 0.15 && ex[sub] && ex[sub].f2t && !S.loketDone) {   // automatikus átvezetés Fundingból Tradingbe – egyszer
+            try { const [fb] = await ex[sub].fundingBal(LOKET_CCY), av = +((fb && fb.availBal) || 0), q = Math.floor(Math.min(+cfg.loket, av) * 100) / 100;
+              if (q >= 1) { await ex[sub].fundToTrade(LOKET_CCY, q); S.loketDone = { t: Date.now(), amt: q, dist: m, price }; saveState();
+                log("tőkeinjekció", `${sub}: ${q} ${LOKET_CCY} átvezetve Funding → Trading (a likvidáció ${Math.round(m * 1000) / 10} %-ra volt, ár ${price})`);
+                notify("💰 szezso – TŐKEINJEKCIÓ MEGTÖRTÉNT", `${sub}: a robot ${q} ${LOKET_CCY}-t átvezetett a Funding részből a cross számlára (a likvidáció ${Math.round(m * 1000) / 10} %-ra volt, ár ${price}). Befizetésként könyveli, a méret nem nő.`, "loketok"); }
+              else baj("💰 szezso – TŐKEINJEKCIÓ KELL", `${sub}: a likvidáció ${Math.round(m * 1000) / 10} %-ra van, de a Funding részben nincs elég ${LOKET_CCY} (${av})`, "loket:" + sub + ":nincs", `tedd át ${amt} a robot cross számlájára most`); }
+            catch (e) { baj("💰 szezso – TŐKEINJEKCIÓ KELL", `${sub}: az automatikus átvezetés nem sikerült (${e.message})`, "loket:" + sub + ":hiba", `tedd át ${amt} a robot cross számlájára kézzel, most`); } }
+          else if (m < 0.15) baj("💰 szezso – TŐKEINJEKCIÓ KELL", `${sub}: a likvidációs ár ${Math.round(m * 1000) / 10} %-ra van (határ: 15 %) – ár ${price}`, "loket:" + sub + ":2", S.loketDone ? `a robot már átvezette a löketet (${S.loketDone.amt}) – ha még kell, a tartalékról te döntesz` : `tedd át ${amt} a robot cross számlájára (az alszámláról USDC-ben)`);
+          else if (m < 0.25) baj("⚠️ szezso – közeledik a tőkeinjekció", `${sub}: a likvidációs ár ${Math.round(m * 1000) / 10} %-ra van (15 %-nál kell a löket) – ár ${price}`, "loket:" + sub + ":1", `készítsd elő ${amt} átvezetését`); } }
       for (const c of x.pnl.closed || []) if (c.liq && !S.liqSeen?.[c.id || c.t]) { S.liqSeen = S.liqSeen || {}; S.liqSeen[c.id || c.t] = 1; baj("🔴 szezso – LIKVIDÁLÁS", `${sub}: ${c.side} ${c.hype} HYPE likvidálva @ ${c.closePx}`, null, "azonnal: Vészleállító a Robot fülön, nézd meg az OKX-számlát, és szólj – a stratégia szerint ez nem fordulhatna elő"); saveState(); }
       const dW = Math.abs((x.want?.long || 0) - (x.haveHype?.long || 0)) + Math.abs((x.want?.short || 0) - (x.haveHype?.short || 0));
       // 2026-12-09: 1 kontraktus (0,1 HYPE) kerekítési különbség és a 2 %-os igazítási tűrés nem eltérés (óránként jött a 360,6 vs 360,7 figyelmeztetés)
