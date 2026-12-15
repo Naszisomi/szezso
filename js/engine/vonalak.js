@@ -161,7 +161,7 @@ export function bigLayer(bars, barSec, rs) {
     items.push({ type: "label", t: ext, p: z.d > 0 ? z.hi : z.lo, text: `célegyezés ${z.d > 0 ? "fel" : "le"}: ${f2(z.lo)}–${f2(z.hi)} · ${z.n} forma (${z.tfs.join(", ")}), súly ${z.w}`, color: col, size: 10, align: "right", vAlign: z.d > 0 ? "above" : "below" }); }
   const nx = rs.flatMap(({ tf, r }) => (r ? r.cross : []).filter(c => c.t > last).map(c => ({ ...c, tf }))).sort((x, y) => x.t - y.t)[0];
   const hu = t => new Intl.DateTimeFormat("hu-HU", { timeZone: "Europe/Budapest", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).format(t);
-  items.push({ type: "label", t: last, p: bars[bars.length - 1].h, text: S.text + ` · irány a kitörés / a forma iránya szerint: fel ${CF.dirs.fel} (súly ${CF.dirs.wFel}), le ${CF.dirs.le} (súly ${CF.dirs.wLe})` + (nx ? ` · következő vonalkereszteződés: ${hu(nx.t)} (${nx.tf}, ${f2(nx.p)}) – a 2 éves mérésben csak gyenge, nem biztos fordulójel` : ""), color: "#FF9800", size: 11, align: "right", vAlign: "above" });
+  items.push({ type: "label", t: last, p: bars[bars.length - 1].h, text: S.text + ` · VEZETŐ IRÁNY: ${CF.lead.d > 0 ? "↑" : CF.lead.d < 0 ? "↓" : "↔"}${CF.lead.src === "áttörés" ? ` (${CF.lead.tf} ${CF.lead.name} ${CF.lead.d > 0 ? "felfelé" : "lefelé"} tört ${hu(CF.lead.t)}, ${f2(CF.lead.p)})` : " (" + CF.lead.src + ")"}` + ` · irány a kitörés / a forma iránya szerint: fel ${CF.dirs.fel} (súly ${CF.dirs.wFel}), le ${CF.dirs.le} (súly ${CF.dirs.wLe})` + (nx ? ` · következő vonalkereszteződés: ${hu(nx.t)} (${nx.tf}, ${f2(nx.p)}) – a 2 éves mérésben csak gyenge, nem biztos fordulójel` : ""), color: "#FF9800", size: 11, align: "right", vAlign: "above" });
   return items; }
 
 // idősík-átalakítás (a chart gyertyáiból 4h)
@@ -182,4 +182,10 @@ export function bigConfluence(rs, P) {
   for (const z of Z) { z.n = new Set(z.it.map(t => t.nm.replace(/ TP[12]$/, ""))).size; z.w = z.it.reduce((x, t) => x + t.w, 0); z.tfs = [...new Set(z.it.map(t => t.tf))]; }
   const dirs = { fel: 0, le: 0, wFel: 0, wLe: 0 };
   for (const { w, r } of rs) if (r) for (const f of r.forms) { const d = f.bo ? f.bo.d : f.dir; if (d > 0) { dirs.fel++; dirs.wFel += w; } else if (d < 0) { dirs.le++; dirs.wLe += w; } }
-  return { zones: Z.filter(z => z.n >= 2).sort((x, y) => y.w - x.w), dirs }; }
+  // vezető irány (Zsófi, 2026-12-15: „Amelyiknek a trendvonalát áttöri. Amúgy általánosságban a nagyobb természetesen.”): a legutóbbi záróáras
+  //  áttörés iránya (azonos időn – a nagyobb idősík gyertyáján belül – a nagyobb idősíké); ha nincs áttörés, a súlyozott formairány
+  let lead = null;
+  for (const { tf, w, r } of rs) if (r) for (const f of r.forms) if (f.bo) { const c = { d: f.bo.d, t: f.bo.t, w, tf, name: f.name, p: f.bo.p };
+    if (!lead || c.t > lead.t + 3600000 * (lead.w >= c.w ? 0 : 1) || (Math.abs(c.t - lead.t) <= 3600000 && c.w > lead.w)) lead = c; }
+  const lead2 = lead ? { ...lead, src: "áttörés" } : { d: Math.sign(dirs.wFel - dirs.wLe), src: "súlyozás (nagyobb idősík)" };
+  return { zones: Z.filter(z => z.n >= 2).sort((x, y) => y.w - x.w), dirs, lead: lead2 }; }
