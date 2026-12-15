@@ -52,7 +52,7 @@ export class Okx {
     const r = await fetch(REST + path, { method, headers: h, body: b || undefined });
     const j = await r.json().catch(() => ({ code: String(r.status), msg: r.statusText }));
     // (2026-12-13) az OKX az API-kulcsot utasította el (501xx: kulcs, aláírás, jog, IP-cím) – a robot riaszt (main.mjs: okxHooks.onAuth)
-    if (j.code !== "0" && (/^501\d\d$/.test(String(j.code)) || r.status === 401) && okxHooks.onAuth) { try { okxHooks.onAuth(this.name, j.code, j.msg || r.statusText || ""); } catch {} }
+    if (j.code !== "0" && (/^501\d\d$/.test(String(j.code)) || r.status === 401) && path !== "/api/v5/asset/transfer" && okxHooks.onAuth) { try { okxHooks.onAuth(this.name, j.code, j.msg || r.statusText || ""); } catch {} }
     if (j.code !== "0") throw new OkxError(`OKX ${method} ${path}: ${j.code} ${j.msg || ""} ${JSON.stringify(j.data || "").slice(0, 300)}`, j.code, j.data);
     return j.data;
   }
