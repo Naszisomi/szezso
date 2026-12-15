@@ -45,6 +45,8 @@ import { volumeProfile } from "./engine/vp.js";
 import { liquidityPools } from "./engine/liqmap.js";
 import { ipaScan } from "./engine/ipa.js";
 import { volumaticOB } from "./engine/vob.js";
+import { ewCounts } from "./engine/elliott2.js";
+import { bigShapes, bigConfluence } from "./engine/vonalak.js";
 import { revOk, revOk1, contOk } from "./engine/patcel.js";
 
 const V0 = {};
@@ -758,6 +760,62 @@ export function* simulateSBGen(bars, cfg) {
       for (let q = 19; q < H4.length; q++) { let m = 0; for (let z = q - 19; z <= q; z++) m += c[z]; m /= 20; let sd = 0; for (let z = q - 19; z <= q; z++) sd += (c[z] - m) ** 2; sd = Math.sqrt(sd / 20);
         BBM.set(H4[q].t + 14400000, sd > 0 ? (c[q] - (m - 2 * sd)) / (4 * sd) : 0.5); } }
     const k = T - T % 14400000; return BBM.get(k) ?? BBM.get(k - 14400000) ?? null; };
+  // kísérlet V.ut (Zsófi, 2026-12-15 – „kereskedési szabály, csak a különböző elméletek rajzai pontosítják az útvonalat együtt; a kdj/rsi, a rések
+  //  pedig az árat pontosítják a trendvonalak, a nyilak alapján”): ÚTVONAL-KERESKEDÉS. 4 óránként (V.utEvery, 1h gyertyában) az addigi 240 db 1h
+  //  gyertyából Elliott-számolás (V.utM ATR-cikkcakk) és nagy vonalak / formák; a fő számolás (≥ V.utSc pont) következő lábának iránya –
+  //  V.ut 1: egyezzen a vezető iránnyal (legutóbbi formaáttörés), ha van; 2: csak Elliott; 3: csak a vezető irány. Belépő a 15m záráson, ha
+  //  a 15m J < V.utJ [20] vagy RSI < V.utR [35] (short tükrözve) ÉS a gyertya egy vonalat érint (long: alulról támasz, 0,4 ATR) – V.utNoLine: vonal nélkül is.
+  //  TP: az Elliott-útvonal első célja az irányban (≥ 1 ATR); V.utStop: zárás az Elliott-érvénytelenítésen túl. Méret V.utX [1], normál létra.
+  const UTC = { k: -1, P: null }, UTQ = [];
+  function utPath(T) {   // az útvonal (Elliott + 1h vonalak, vezető irány) az utolsó lezárt 1h gyertyáig – 4 óránként frissül
+    const h = Math.floor(T / 3600000) * 3600000 - 3600000, k1 = i1h.get(h); if (k1 == null || k1 < 120) return null;
+    if (UTC.k < 0 || k1 - UTC.k >= (V.utEvery ?? 4)) { UTC.k = k1; const B = b1h.slice(Math.max(0, k1 - 239), k1 + 1); let E = null, F = null;
+      try { E = ewCounts(B, 3600, { m: V.utM ?? 2, look: 200 }).counts[0] || null; } catch (e) { E = null; }
+      try { F = bigShapes(B, 3600); } catch (e) { F = null; }
+      const lead = F ? bigConfluence([{ tf: "1h", w: 2, r: F }], B[B.length - 1].c).lead : null; UTC.P = { E, F, lead }; }
+    return UTC.P; }
+  // megerősítés a lezárt 15m gyertyán (Zsófi: „társítani kell a gyertyadinamikát, a medvés/bikás voldivergenciát”): elutasító kanóc
+  //  (a kanóc ≥ a gyertya 50 %-a, a záró a gyertya túlsó felében), elnyelő gyertya, vagy volumendivergencia (új mélypont / csúcs a
+  //  12 gyertyás előzőhöz képest kisebb volumennel)
+  function utConf(d, k) { if (k == null || k < 13) return null; const x = b15[k], p = b15[k - 1], r = x.h - x.l; if (!(r > 0)) return null;
+    const wick = d > 0 ? Math.min(x.o, x.c) - x.l : x.h - Math.max(x.o, x.c), half = d > 0 ? x.c >= x.l + r / 2 : x.c <= x.h - r / 2;
+    if (wick >= 0.5 * r && half) return "elutasító kanóc";
+    if (d > 0 ? x.c > x.o && p.c < p.o && x.c >= p.o && x.o <= p.c : x.c < x.o && p.c > p.o && x.c <= p.o && x.o >= p.c) return "elnyelő gyertya";
+    let j = -1; for (let q = k - 12; q < k - 1; q++) if (j < 0 || (d > 0 ? b15[q].l < b15[j].l : b15[q].h > b15[j].h)) j = q;
+    if (j >= 0 && (d > 0 ? x.l < b15[j].l : x.h > b15[j].h) && (x.v || 0) < 0.8 * (b15[j].v || 0)) return `${d > 0 ? "bikás" : "medvés"} volumendivergencia`;
+    return null; }
+  // kísérlet V.utRef (Zsófi, 2026-12-15 – „a duplázás helyett mehetett volna az eredeti körnél egy adag, a másik pedig az útvonal szerint”):
+  //  ha egy új kör egy V.utRefD [4 %]-on belüli, azonos irányú futó kör mellé nyílna, nem nyílik ott – az útvonal következő zónáján
+  //  (a legközelebbi 1h vonal az irányban, legalább 0,5 ATR-re; vagy az Elliott-útvonal pontja) vár V.utRefH [48] óráig, és csak a zóna
+  //  érintésekor, 15m KDJ/RSI szélsőérték + gyertyadinamika / volumendivergencia mellett nyílik
+  function utRefZone(d, e, T, a) { const P = utPath(T); if (!P) return null; const c = [];
+    if (P.F) for (const l of P.F.lines) { const v = l.p2 + (l.p2 - l.p1) / Math.max(1, l.t2 - l.t1) * (T - l.t2); if (d * (e - v) >= 0.5 * a && Math.abs(v / e - 1) <= 0.06) c.push({ p: v, why: `${l.base ? "alapvonal" : "vonal"} (${l.n} érintés)` }); }
+    if (P.E) for (const q of P.E.path.slice(1)) if (d * (e - q.p) >= 0.5 * a && Math.abs(q.p / e - 1) <= 0.06) c.push({ p: q.p, why: `Elliott ${q.txt}` });
+    c.sort((x, y) => d * (y.p - x.p)); return c[0] || null; }
+  function utQStep(i, b) { const T = b.t + 300000; if (T % 900000 || !UTQ.length) return; const k15 = i15.get(T - 900000), a = atr[i] || 0;
+    for (let q = UTQ.length - 1; q >= 0; q--) { const o = UTQ[q]; if (T > o.exp) { UTQ.splice(q, 1); continue; }
+      const x = k15 != null ? b15[k15] : null; if (!x || !(o.d > 0 ? x.l <= o.p + 0.2 * a : x.h >= o.p - 0.2 * a)) continue;
+      const J = J15[k15], R = r15[k15]; if (!(o.d > 0 ? (J < 25 || R < 40) : (J > 75 || R > 60))) continue;
+      const cf = utConf(o.d, k15); if (!cf) continue;
+      UTQ.splice(q, 1); UTREF = true; const t = openRk(o.d, b, b.c, null, o.frac, `${o.window} (útvonal szerint)`, `${o.why} · a zóna ${f3(o.p)} (${o.zw}) · ${cf}, 15m J ${J.toFixed(0)} / RSI ${R.toFixed(0)}`, a, TAKER_, curLines); UTREF = false;
+      if (t && o.tp != null && o.d * (o.tp - b.c) > a) setTp(t, o.tp, o.tpWhy, b); } }
+  let UTREF = false;
+  function utStep(i, b) {
+    if (halted || V.noSB || sbDead) return; const T = b.t + 300000; if (T % 900000) return; utPath(T);
+    const P = UTC.P; if (!P || !P.E || P.E.sc < (V.utSc ?? 6) || !P.E.next) return;
+    let d = P.E.next; const ld = P.lead && P.lead.src === "áttörés" ? P.lead.d : 0;
+    if (V.ut === 1 && ld && ld !== d) return; if (V.ut === 3) { if (!ld) return; d = ld; }
+    if (trades.some(t => t.ut && t.dir === d && (t.state === "aktív" || t.state === "vár"))) return;
+    const k15 = i15.get(T - 900000); if (k15 == null) return; const J = J15[k15], R = r15[k15], jj = V.utJ ?? 20, rr = V.utR ?? 35;
+    if (!(d > 0 ? (J < jj || R < rr) : (J > 100 - jj || R > 100 - rr))) return;
+    const a = atr[i] || 0; let hit = null;
+    if (P.F) for (const l of P.F.lines) { const v = l.p2 + (l.p2 - l.p1) / Math.max(1, l.t2 - l.t1) * (T - l.t2);
+      if (d > 0 ? (b.l <= v + 0.4 * a && b.c >= v - 0.1 * a) : (b.h >= v - 0.4 * a && b.c <= v + 0.1 * a)) { hit = v; break; } }
+    if (hit == null && !V.utNoLine) return;
+    const cfm = V.utNoConf ? "" : utConf(d, k15); if (!V.utNoConf && !cfm) return;
+    const tgt = P.E.path.slice(1).map(q => q.p).find(p => d * (p - b.c) > a); if (tgt == null) return;
+    const t = openRk(d, b, b.c, null, V.utX ?? 1, `Útvonal ${d > 0 ? "long" : "short"}`, `${P.E.type}${hit != null ? ` · vonal ${f3(hit)}` : ""} · 15m J ${J.toFixed(0)} / RSI ${R.toFixed(0)}`, a, TAKER_, curLines);
+    if (t) { t.ut = true; setTp(t, tgt, `Elliott-útvonal cél ${f3(tgt)}`, b); if ((V.utStop ?? 1) && P.E.inval) t.utInv = P.E.inval.p; if (V.utNoDca) t.legs.forEach((l, k) => { if (k) l.units = 0; }); if (cfm) t.why += ` · ${cfm}`; } }
   function xStep(i, b) { const L = XEV.get(b.t + 300000); if (!L || halted || V.noSB || sbDead) return;
     for (const o of L) { const t = openRk(o.d, b, b.c, null, 1, o.k === "cup" ? `Csésze ${/perem/.test(o.why) ? "perem" : "fül"} ${o.d > 0 ? "long" : "short"}` : "Rés-érintés DCA", o.why, o.a, TAKER_, curLines);
       if (t && o.k === "cup" && o.d * (o.tgt - b.c) >= 0.5 * o.a) setTp(t, o.tgt, `mintacél (${o.why})`, b); } }
@@ -1658,6 +1716,7 @@ export function* simulateSBGen(bars, cfg) {
       // vagy elnyelő gyertya), és – V.bncJ – a 15m J túlvett (long: > V.bncJ, short: < 100 − V.bncJ); V.bnc5: az 5m gyertya is fordul
       // (az előző 5m alja / csúcsa alatt / fölött zár); V.bncVol: a fordulógyertya volumene ≥ a 20 gyertyás átlag × V.bncVol.
       // V.bncRev: a zárással egyszerre ellenirányú kör (méret-arány); V.revPart: annak részleges TP-je a likviditásnál
+      if (t.utInv != null && t.state === "aktív" && t.open > 0 && (b.t + 300000) % 900000 === 0 && d * (b.c - t.utInv) < 0) { closePart(t, t.open, b.c, b, `Elliott-érvénytelenítés (${f3(t.utInv)}) – záró túl rajta`, TAKER_); continue; }
       // kísérlet V.wrs (Zsófi, 2026-12-15 – „pluszban kijön a rosszabbik kör, esetleg poz stoppal”): ha egy később nyílt, azonos irányú, jobb átlagú
       //  kör fut V.wrsD [4 %]-on belül, a rosszabbik kör kiszáll: 1 = limit az átlag + V.wrsP [0,3 %]-nál; 2 = pozitív stop ott, miután az ár elérte az átlag + V.wrsQ [1 %]-ot
       if (V.wrs && t.state === "aktív" && t.open > 0 && !t.ext && !t.hg && t.fills.length && trades.some(x => x !== t && !x.ext && !x.hg && x.dir === d && x.state === "aktív" && x.open > 0 && x.fills.length && x.fills[0].t > t.fills[0].t && d * (t.avg - x.avg) > 0 && Math.abs(t.avg - x.avg) / t.avg < (V.wrsD ?? 0.04))) {
@@ -1801,6 +1860,8 @@ export function* simulateSBGen(bars, cfg) {
     //  belépő a kitörés irányába (a lezárt gyertyán), normál DCA-val és TP-vel; V.sqzX: méretarány
     // kísérlet V.trend (2026-12-14): Donchian-kitörés – a lezárt V.trend idősíkú gyertya ("1d" / "4h") zárója a megelőző V.trN [20] gyertya
     //  csúcsa fölött (long) / alja alatt (short) → trendkövető kör V.trX [0,5] mérettel, DCA nélkül, csak követő stoppal zár
+    if (V.ut && S4) utStep(i, b);
+    if (V.utRef && S4) utQStep(i, b);
     if (V.trend && S4) { const tf = V.trend === "4h" ? 14400000 : 86400000; if ((b.t + 300000) % tf === 0) { const B = tf === 14400000 ? (cfg.bars4h || []) : d1From4h();
       let k = B.length - 1; while (k >= 0 && B[k].t + tf > b.t + 300000) k--; const N = V.trN ?? 20;
       if (k > N && B[k].t + tf === b.t + 300000) { let hh = -Infinity, ll = Infinity; for (let q = k - N; q < k; q++) { hh = Math.max(hh, B[q].h); ll = Math.min(ll, B[q].l); }
@@ -2600,6 +2661,12 @@ export function* simulateSBGen(bars, cfg) {
     const T2c = T2o ?? T2k ?? T2; if (hit(T2c) && d * (T2c - t.avg) > 0) closePart(t, t.open, T2c, b, `eseménykereskedés: TP ${T2o != null ? "a trendvonal előtt (kézi, Zsófi)" : st === 0 ? "a sáv túloldala" : st === 1 ? "a sáv közepe" : "az eredeti belépő"}`, MAKER); }
   function openRk(dir, b, e, sub, frac, window, why, atrv, fee, lines) {
     if (halted || V.noSB || sbDead || (cfg.startT && b.t < cfg.startT)) return null;
+    if (V.utRef && !UTREF && !/^Útvonal/.test(window) && !(cfg.startT && b.t < cfg.startT)) { const T0 = b.t + 300000, D = V.utRefD ?? 0.04;
+      const near0 = trades.some(x => !x.ext && !x.hg && x.dir === dir && x.state === "aktív" && x.open > 0 && Math.abs(x.avg / e - 1) < D);
+      if (near0) { const z = utRefZone(dir, e, T0, atrv || 0);
+        if (z) { if (!UTQ.some(o => o.d === dir && Math.abs(o.p / z.p - 1) < 0.003)) UTQ.push({ d: dir, p: z.p, zw: z.why, frac, window, why, exp: T0 + (V.utRefH ?? 48) * 3600000, tp: null });
+          return null; }
+        if (V.utRef === 2) return null; } }
     // kísérlet V.friL (Zsófi, 2026-12-11 – „péntek van, fognak valahonnan lepakolni”): pénteken (NY idő) a long mérete × V.friL (0 = nincs pénteki long)
     // kísérlet V.wkS (Zsófi, 2026-12-11 – „a hétvégén csak retail lesz, péntek után általában feljebb viszik”): szombaton–vasárnap (UTC) nyíló short mérete × V.wkS (0 = nincs)
     if (V.wkS != null && dir < 0 && new Date(b.t).getUTCDay() % 6 === 0) { if (!V.wkS) return null; frac *= V.wkS; }

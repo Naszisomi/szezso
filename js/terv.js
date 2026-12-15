@@ -30,6 +30,11 @@ function zonesOf(info, P, atr) {
     // (Zsófi, 2026-12-15) 2 érintésű, képződő vonal: a 3. érintésnél a nagyobb idősíkú (4h / 1D) valószínűleg megtart, a kisebb (1h) inkább áttörik
     for (const l of B.lines) Z.push({ lo: l.at[0], hi: l.at[0], sc: l.third === "tart" ? l.w / 2 + 1 : l.third === "áttöri" ? l.w / 4 : l.w / 2,
       why: [`${l.tf} ${l.side > 0 ? "felső" : "alsó"} ${l.base ? "alapvonal" : "vonal"} (${l.n} érintés${l.broken ? ", áttört – visszateszt" : ""}${l.third ? ", 3. érintés: valószínűleg " + l.third : ""})`] }); }
+  // Mintakép: a kész minták belépő zónája erős zóna, a TP-k célzónák (Zsófi: „A minták adják meg a belépő, dca, tp zónáját”)
+  const TFW = { "1D": 8, "4h": 4, "1h": 2, "15m": 1, "5m": 0.5 };
+  for (const { tf, r } of info.mk || []) for (const m of r) { if (!m.done && m.k < m.K - 1) continue; const w = TFW[tf] || 1;
+    Z.push({ lo: m.zones.entry[0], hi: m.zones.entry[1], sc: 2 + w, why: [`${tf} ${m.name} belépő zóna (${m.done ? "kész" : "képződik"}, ${Math.round(m.sim * 100)} %)`] });
+    for (const [k, p] of m.zones.tp.entries()) Z.push({ lo: p, hi: p, sc: w / 2, why: [`${tf} ${m.name} TP${k + 1}`] }); }
   // Elliott-útvonal céljai (a fő számolás): az útvonal pontjai is zónák
   const E = (info.ew2 || [])[0]; if (E) for (const q of E.path.slice(1)) Z.push({ lo: q.p, hi: q.p, sc: 3, why: [`Elliott ${q.txt}`] });
   Z.sort((a, b) => a.lo - b.lo); const M = [];
@@ -53,7 +58,7 @@ export function hetiTerv(info, bars, btcBars) {
   const bias = (W && W.dir) || (info.bias && info.bias.dir) || 0, bdir = (info.big && info.big.dirs) ? Math.sign(info.big.dirs.wFel - info.big.dirs.wLe) : 0;
   const longZ = Z.below[0] || null, shortZ = Z.above[0] || null;
   return { t: now, dk: dayKey(now), P, atr, bias, bdir, week: W && W.top ? { name: W.top.name, p: W.top.p, dir: W.top.dir } : null,
-    btc, Z, longZ, shortZ, days, lead, ew: (info.ew2 || []).slice(0, 2), cross: (info.big && info.big.cross) || [], sum: info.big && info.big.sum, wy: info.wy ? { type: info.wy.type, phase: info.wy.phase } : null };
+    btc, Z, longZ, shortZ, days, lead, ew: (info.ew2 || []).slice(0, 2), mk: info.mk || [], cross: (info.big && info.big.cross) || [], sum: info.big && info.big.sum, wy: info.wy ? { type: info.wy.type, phase: info.wy.phase } : null };
 }
 
 // mentés naponta egyszer magától (az első számításkor), gombbal bármikor
@@ -85,6 +90,7 @@ export function tervHtml(T, f, evals) {
   o.push(`<p>Ár most <b>${f(T.P)}</b> · heti profil: ${T.week ? `<b class="${cl(T.week.dir)}">${esc(T.week.name)}</b> ${Math.round(T.week.p * 100)} %` : "–"}` +
     ` · nagy formák iránya: <b class="${cl(T.bdir)}">${ar(T.bdir)}</b> · BTC: <b class="${cl(T.btc && T.btc.dir)}">${T.btc ? esc(T.btc.txt) : "–"}</b>${T.wy ? ` · Wyckoff: ${esc(T.wy.type)} (${esc(T.wy.phase)})` : ""}</p>`);
   if (T.lead) o.push(`<p><b>Vezető irány: <span class="${cl(T.lead.d)}">${ar(T.lead.d)}</span></b> – ${T.lead.src === "áttörés" ? `${esc(T.lead.tf)} ${esc(T.lead.name)} záróval ${T.lead.d > 0 ? "felfelé" : "lefelé"} tört (${esc(HUT.format(T.lead.t))}, ${f(T.lead.p)}); az áttört forma dönt` : "nincs friss áttörés, a nagyobb idősík dönt"}</p>`);
+  for (const { tf, r } of (T.mk || [])) for (const m of r.slice(0, 2)) o.push(`<p class="muted"><b>Mintakép ${esc(tf)}:</b> ${esc(m.name)} · ${Math.round(m.sim * 100)} % · ${m.done ? "kész" : `képződik (${m.k}/${m.K})`} · belépő ${f(m.zones.entry[0])}–${f(m.zones.entry[1])} · TP ${m.zones.tp.map(f).join(" / ")} · érvénytelen ${f(m.zones.inval)} · utána: ${esc(m.next)}</p>`);
   for (const [k, e] of (T.ew || []).entries()) o.push(`<p${k ? ' class="muted"' : ""}><b>${k ? "Alternatív Elliott" : "Elliott-útvonal"}</b> (pont ${e.sc}): ${esc(e.type)} · ${e.pts.filter(q => q.txt).map(q => `${esc(q.txt)} ${f(q.p)}`).join(" → ")} ⇒ ${e.path.slice(1).map(q => `${esc(q.txt)} ${f(q.p)}`).join(" → ")}${e.inval ? ` · érvénytelen: ${f(e.inval.p)}` : ""}</p>`);
   o.push(`<p>🟢 <b>Long-zóna</b> (legközelebbi erős támasz): ${zt(T.longZ)}<br>🔴 <b>Short / kilépő zóna</b> (legközelebbi erős ellenállás): ${zt(T.shortZ)}</p>`);
   if (T.Z.below.length > 1 || T.Z.above.length > 1) o.push(`<p class="muted">További zónák – fölötte: ${T.Z.above.slice(1).map(z => f(z.lo) + (z.hi !== z.lo ? "–" + f(z.hi) : "") + ` (${Math.round(z.sc)})`).join(", ") || "–"} · alatta: ${T.Z.below.slice(1).map(z => f(z.lo) + (z.hi !== z.lo ? "–" + f(z.hi) : "") + ` (${Math.round(z.sc)})`).join(", ") || "–"}</p>`);
