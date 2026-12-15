@@ -134,7 +134,11 @@ export function* simulateSBGen(bars, cfg) {
   }
   const needLog = V.needLog ? {} : null;
   // a számla alaptőkéje t-kor: a beállított kezdőegyenleg + az addig rögzített átpakolások
-  const base = (a, t) => (cfg.subBal ? cfg.subBal(a) : 17000) + (cfg.xfer ? cfg.xfer(a, t) : 0) - (WD[a] || 0);
+  // kísérlet V.dep (Zsófi, 2026-12-15 – tőketerv: „12 millával kezdünk … 38 dolláros árnál … a maradék 11 milliót 15 dolláros árnál”): árhoz kötött
+  //  befizetés – a V.dep [{ px, amt }] szint alá (az ár előbb fölötte járt, majd a gyertya alja eléri) a teljes összeg a számlákra kerül, egyenlően
+  //  elosztva; a nettó eredménybe nem számít bele, a méretezésbe és a vészfék alapjába igen
+  const DEP = { tot: 0, a: {}, armed: (V.dep || []).map(() => false), done: (V.dep || []).map(() => false), log: [] };
+  const base = (a, t) => (cfg.subBal ? cfg.subBal(a) : 17000) + (cfg.xfer ? cfg.xfer(a, t) : 0) - (WD[a] || 0) + (DEP.a[a] || 0);
   // kísérlet V.wdr (Zsófi, 2026-12-13 – „félreteszünk a nyereségből … a kivett pénz is benne van?”): havi kivét – minden hónap elején az előző hónap
   //  realizált nyereségének V.wdr-része (ha pozitív) lekerül a számláról (WD); így sem a méretezésben, sem fedezetként nem szerepel (likvidáció nem viheti).
   //  A nettó eredmény a kivett pénzt is tartalmazza; wdSum = összesen kivett összeg.
@@ -813,7 +817,7 @@ export function* simulateSBGen(bars, cfg) {
     for (const f of F.forms) { if (!f.bo || T - f.bo.t > (tf === "15m" ? 1800000 : 7200000)) continue; const key = tf + "|" + f.bo.t + "|" + f.bo.d + "|" + f.up.toFixed(3) + "|" + f.dn.toFixed(3); if (NYH.seen.has(key)) continue; NYH.seen.add(key);
       const dg = f.diag && f.diag.length ? f.diag : [f.h], d = f.bo.d, o = f.bo.p, tips = [...dg.slice(0, 3), f.h].map(x => o + d * x).sort((x, y) => d * (x - y));
       out.push({ tf, d, o, tips, name: f.name, t: f.bo.t }); } return out; }
-  function nyhStep(i, b) { const T = b.t + 300000, a = atr[i] || 0;
+  function nyhStep(i, b) { const T = b.t + 300000, a = atr[i] || 0; if (cfg.startT && T < cfg.startT - 86400000) return;   // a papírban csak az élő kezdés előtti naptól (gyorsabb)
     if (T % 900000 === 0) { const k15 = i15.get(T - 900000), h = Math.floor(T / 3600000) * 3600000 - 3600000, k1 = i1h.get(h), arrows = [];
       if (k15 != null && k15 >= 160 && (T % 3600000 === 0 || V.nyh === 2)) { try { arrows.push(...nyhArrows(bigShapes(b15.slice(k15 - 159, k15 + 1), 900, { look: 160, k: 2 }), "15m", T)); } catch (e) { } }
       if (k1 != null && k1 >= 240 && T % 14400000 === 0) { try { arrows.push(...nyhArrows(bigShapes(b1h.slice(k1 - 239, k1 + 1), 3600), "1h", T)); } catch (e) { } }
@@ -1465,7 +1469,7 @@ export function* simulateSBGen(bars, cfg) {
     { const pc = bars[i - 1].c; let eq = real; for (const t of [...live(), ...liveExt()]) if (t.state === "aktív") eq += t.dir * (pc - t.avg) * t.open;
       curve.push([bars[i - 1].t, eq]);
       // (2026-12-05) be- és kifizetés: a vészfék alapja a kezdőtőke + az addigi külső pénzmozgás (cfg.xferExt), így egy kivét nem „esés”
-      const st0 = START + (cfg.xferExt ? cfg.xferExt(bars[i - 1].t) : 0), tot = st0 + eq + (cfg.extEq ? cfg.extEq(bars[i - 1].t) : 0), h = tot < st0 * (1 - (cfg.halt ?? 0.2));
+      const st0 = START + DEP.tot + (cfg.xferExt ? cfg.xferExt(bars[i - 1].t) : 0), tot = st0 + eq + (cfg.extEq ? cfg.extEq(bars[i - 1].t) : 0), h = tot < st0 * (1 - (cfg.halt ?? 0.2));
       if (h !== halted) { halted = h; halts.push({ t: b.t, on: h, eq: tot }); } }
     for (const [k, mm, monday] of OPENS) if (m === mm && (!monday || wd === 0)) lv[k] = (lvPrev[k] = lv[k] || lvPrev[k], { open: b.o, t: b.t, i15: m15.length + (c15 && c15.t !== Math.floor(b.t / 900000) * 900000 ? 1 : 0), fvg: null });
     // 15m gyertyák az 5m-ből; a nyitások első 15m FVG-je (a Milana szerint: a nyitógyertyával kezdődő is számít)
@@ -1900,6 +1904,8 @@ export function* simulateSBGen(bars, cfg) {
     //  belépő a kitörés irányába (a lezárt gyertyán), normál DCA-val és TP-vel; V.sqzX: méretarány
     // kísérlet V.trend (2026-12-14): Donchian-kitörés – a lezárt V.trend idősíkú gyertya ("1d" / "4h") zárója a megelőző V.trN [20] gyertya
     //  csúcsa fölött (long) / alja alatt (short) → trendkövető kör V.trX [0,5] mérettel, DCA nélkül, csak követő stoppal zár
+    if (V.dep) V.dep.forEach((q, k) => { if (DEP.done[k]) return; if (b.h > q.px) DEP.armed[k] = true;
+      if (DEP.armed[k] && b.l <= q.px) { DEP.done[k] = true; const A = cfg.sbAccs.length ? cfg.sbAccs : ["Fő"]; for (const x of A) DEP.a[x] = (DEP.a[x] || 0) + q.amt / A.length; DEP.tot += q.amt; DEP.log.push({ t: b.t, px: q.px, amt: q.amt }); (globalThis.__dep = globalThis.__dep || []).push({ t: b.t, px: q.px, amt: q.amt }); } });
     if (V.ut && S4) utStep(i, b);
     if (V.utRef && S4) utQStep(i, b);
     if (V.nyh && S4 && !halted && !V.noSB && !sbDead) nyhStep(i, b);
