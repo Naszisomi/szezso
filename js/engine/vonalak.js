@@ -90,20 +90,22 @@ export function bigShapes(B, barSec, opts = {}) {
     const hgt = Math.max(w0, w1), up = at(u, now), dn = at(d, now);
     // Zsófi mérési módja: átlók az egymást követő (felső ↔ alsó) érintések között; TP1 = a legkisebb, TP2 = a második legkisebb átló
     const T2 = [...u.tch.map(i => [i, B[i].h]), ...d.tch.map(i => [i, -B[i].l])].sort((x, y) => x[0] - y[0]), dg = [];
-    for (let q = 1; q < T2.length; q++) if (Math.sign(T2[q][1]) !== Math.sign(T2[q - 1][1])) dg.push(Math.abs(Math.abs(T2[q][1]) - Math.abs(T2[q - 1][1])));
-    dg.sort((x, y) => x - y); const d1 = dg[0] ?? hgt, d2 = dg[1] ?? d1;
+    const dgE = [];
+    for (let q = 1; q < T2.length; q++) if (Math.sign(T2[q][1]) !== Math.sign(T2[q - 1][1])) { const v = Math.abs(Math.abs(T2[q][1]) - Math.abs(T2[q - 1][1])); dg.push(v); dgE.push({ v, a: [B[T2[q - 1][0]].t, Math.abs(T2[q - 1][1])], b: [B[T2[q][0]].t, Math.abs(T2[q][1])] }); }
+    dg.sort((x, y) => x - y); dgE.sort((x, y) => x.v - y.v); const d1 = dg[0] ?? hgt, d2 = dg[1] ?? d1;
     let apex = null; if (u.s !== d.s) { const ix = (d.p1 - d.s * d.i1 - u.p1 + u.s * u.i1) / (u.s - d.s); if (ix > now && ix < now + 3 * len) apex = { t: tAt(Math.round(ix)), p: at(u, ix) }; }
-    const state = P > up ? "kitört felfelé" : P < dn ? "kitört lefelé" : "benne";
-    // kitörés: az első záró a vonalon túl a két vonal utolsó érintése után; a cél onnan mérve (nem a vonal mostani értékétől)
-    let bo = null; if (state !== "benne") { const sd = state === "kitört felfelé" ? 1 : -1, q = sd > 0 ? u : d;
-      for (let i = Math.max(u.last, d.last) + 1; i <= now; i++) if (sd * (B[i].c - at(q, i)) > 0) { bo = { i, t: B[i].t, p: at(q, i) }; break; } }
-    const bU = bo && state === "kitört felfelé" ? bo.p : up, bD = bo && state === "kitört lefelé" ? bo.p : dn;
+    // kitörés (zóróval) a két vonal utolsó érintése után – a legutóbbi számít; ha az ár azóta visszazárt a formába: „visszatért” (bukott kitörés / visszateszt)
+    let bo = null, inside = true;
+    for (let i = Math.max(u.last, d.last) + 1; i <= now; i++) { const cu = B[i].c > at(u, i), cd = B[i].c < at(d, i);
+      if (inside && (cu || cd)) { bo = { d: cu ? 1 : -1, i, t: B[i].t, p: at(cu ? u : d, i) }; inside = false; } else if (!cu && !cd) inside = true; }
+    const state = !bo ? "benne" : (bo.d > 0 ? "kitört felfelé" : "kitört lefelé") + (inside ? ", visszatért a formába" : "");
+    const bU = bo && bo.d > 0 ? bo.p : up, bD = bo && bo.d < 0 ? bo.p : dn;
     // (Zsófi, 2026-12-15: „Ha csak átszúr rajta kanóccal, az nem áttörés, viszont a nyilakat ott ki lehet tenni már, mert szándékot jelez”)
     //  kanócos átszúrás: a két vonal utolsó érintése után a legutóbbi gyertya, amelynek kanóca 0,3 ATR-nél jobban túlment a vonalon, de a záró a formán belül maradt
-    let probe = null; if (state === "benne") for (let i = now; i > Math.max(u.last, d.last); i--) {
+    let probe = null; if (!bo) for (let i = now; i > Math.max(u.last, d.last); i--) {
       if (B[i].h > at(u, i) + 0.3 * A[i] && B[i].c <= at(u, i)) { probe = { d: 1, t: B[i].t, p: at(u, i) }; break; }
       if (B[i].l < at(d, i) - 0.3 * A[i] && B[i].c >= at(d, i)) { probe = { d: -1, t: B[i].t, p: at(d, i) }; break; } }
-    forms.push({ name, dir, up, dn, tUp: bU + d2, tDn: bD - d2, tUp1: bU + d1, tDn1: bD - d1, tUpF: bU + hgt, tDnF: bD - hgt, bo, probe, tP1: probe ? probe.p + probe.d * d1 : null, tP2: probe ? probe.p + probe.d * d2 : null, h: hgt, diag: dg, t0: B[s0].t, state, apex, nT: u.n + d.n, u: lines[all.indexOf(u)], d: lines[all.indexOf(d)] }); }
+    forms.push({ name, dir, up, dn, tUp: bU + d2, tDn: bD - d2, tUp1: bU + d1, tDn1: bD - d1, tUpF: bU + hgt, tDnF: bD - hgt, bo, probe, tP1: probe ? probe.p + probe.d * d1 : null, tP2: probe ? probe.p + probe.d * d2 : null, h: hgt, diag: dg, diagE: dgE, t0: B[s0].t, state, apex, nT: u.n + d.n, u: lines[all.indexOf(u)], d: lines[all.indexOf(d)] }); }
   forms.sort((x, y) => y.nT - x.nT);
   // egy vonalpár csak egyszer: a legtöbb érintésű forma marad egy felső vagy alsó vonalra
   // egy vonal legfeljebb két formában szerepelhet (Zsófi rajzán is több forma osztozik egy vonalon)
@@ -139,7 +141,7 @@ export function bigLayer(bars, barSec, rs) {
     for (const l of r.lines) items.push({ type: "line", t1: l.t1, p1: l.p1, t2: ext, p2: l.p2 + (l.p2 - l.p1) * (ext - l.t2) / Math.max(1, l.t2 - l.t1), color: l.side > 0 ? "#E91E63" : "#00897B", width: wid, style: l.broken ? "dashed" : "solid" });
     for (const f of r.forms.slice(0, 5)) { const col = f.dir > 0 ? "#089981" : f.dir < 0 ? "#F23645" : "#787B86";
       items.push({ type: "label", t: f.t0, p: f.dir < 0 ? f.up : f.dn, text: `${tf} ${f.name} (${f.state}) · TP2 fel ${f2(f.tUp)} / le ${f2(f.tDn)} · teljes magasság: ${f2(f.tUpF)} / ${f2(f.tDnF)}`, color: col, size: 10, align: "left", vAlign: f.dir < 0 ? "above" : "below" });
-      if (f.state !== "benne") { const d = f.state === "kitört felfelé" ? 1 : -1, from = d > 0 ? f.up : f.dn;
+      if (f.bo) { const d = f.bo.d, from = d > 0 ? f.up : f.dn;
         const t1 = f.bo ? f.bo.t : last, p1 = f.bo ? f.bo.p : from; items.push({ type: "line", t1, p1, t2: Math.max(ext, t1 + barSec * 1000 * 12), p2: d > 0 ? f.tUp : f.tDn, color: col, width: 2, style: "solid", arrow: true }); }
       if (f.probe) { const pc = f.probe.d > 0 ? "#089981" : "#F23645", t2 = Math.max(ext, f.probe.t + barSec * 1000 * 12);
         items.push({ type: "line", t1: f.probe.t, p1: f.probe.p, t2, p2: f.tP1, color: pc, width: 1.5, style: "dashed", arrow: true });
