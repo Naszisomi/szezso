@@ -247,7 +247,7 @@ function bigInfo(bars, daily) {
     if (daily && daily.length >= 60) rs.push({ tf: "1D", w: 8, r: bigShapes(daily, 86400) });
     const now = bars[bars.length - 1].t, P = bars[bars.length - 1].c, cf = bigConfluence(rs, P);
     const lines = rs.flatMap(({ tf, w, r }) => r.lines.map(l => { const k = (l.p2 - l.p1) / Math.max(1, l.t2 - l.t1);
-      return { tf, w, side: l.side, n: l.n, broken: l.broken, at: [0, 12, 24, 48].map(h => l.p2 + k * (now + h * 3600000 - l.t2)) }; }))
+      return { tf, w, side: l.side, n: l.n, broken: l.broken, third: l.third, base: l.base, at: [0, 12, 24, 48].map(h => l.p2 + k * (now + h * 3600000 - l.t2)) }; }))
       .filter(l => Math.abs(l.at[0] / P - 1) < 0.1);
     const cross = rs.flatMap(({ tf, r }) => r.cross.filter(c => c.t > now && c.t < now + 72 * 3600000).map(c => ({ tf, t: c.t, p: c.p, n: c.n }))).sort((a, b) => a.t - b.t);
     return { sum: bigSummary(rs).text, zones: cf.zones.slice(0, 8).map(z => ({ lo: z.lo, hi: z.hi, d: z.d, n: z.n, w: z.w, tfs: z.tfs })), dirs: cf.dirs, lines, cross,

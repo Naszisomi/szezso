@@ -27,7 +27,9 @@ function zonesOf(info, P, atr) {
   for (const g of info.cf || []) Z.push({ lo: g.p, hi: g.p, sc: g.n, why: [`Egyezés ${g.n} tényező (${(g.codes || []).slice(0, 6).join(", ")})`] });
   const B = info.big;
   if (B) { for (const z of B.zones) Z.push({ lo: z.lo, hi: z.hi, sc: z.n * 2, why: [`célegyezés ${z.n} forma (${z.tfs.join(", ")})`] });
-    for (const l of B.lines) Z.push({ lo: l.at[0], hi: l.at[0], sc: l.w / 2, why: [`${l.tf} ${l.side > 0 ? "felső" : "alsó"} vonal (${l.n} érintés${l.broken ? ", áttört – visszateszt" : ""})`] }); }
+    // (Zsófi, 2026-12-15) 2 érintésű, képződő vonal: a 3. érintésnél a nagyobb idősíkú (4h / 1D) valószínűleg megtart, a kisebb (1h) inkább áttörik
+    for (const l of B.lines) Z.push({ lo: l.at[0], hi: l.at[0], sc: l.third === "tart" ? l.w / 2 + 1 : l.third === "áttöri" ? l.w / 4 : l.w / 2,
+      why: [`${l.tf} ${l.side > 0 ? "felső" : "alsó"} ${l.base ? "alapvonal" : "vonal"} (${l.n} érintés${l.broken ? ", áttört – visszateszt" : ""}${l.third ? ", 3. érintés: valószínűleg " + l.third : ""})`] }); }
   Z.sort((a, b) => a.lo - b.lo); const M = [];
   for (const z of Z) { const m = M[M.length - 1]; if (m && z.lo - m.hi <= 0.35 * atr && z.hi - m.lo <= 0.8 * atr && (m.hi < P) === (z.lo < P)) { m.hi = Math.max(m.hi, z.hi); m.sc += z.sc; m.why.push(...z.why); } else M.push({ ...z, why: [...z.why] }); }
   const pick = (arr) => arr.filter(z => z.sc >= 5).slice(0, 3);

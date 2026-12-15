@@ -31,7 +31,7 @@ function linesOf(B, A, P, side, n) {
     let tch = [], bad = 0, pv = 0;
     for (let i = i1; i < n; i++) { const d = side * (val(i) - at(i)), isP = P.includes(i);
       if (isP ? Math.abs(d) <= 0.3 * A[i] : d >= -0.2 * A[i] && d <= 0.3 * A[i]) { if (tch.length && i - tch[tch.length - 1] < 3) { if (isP && !P.includes(tch[tch.length - 1])) { tch[tch.length - 1] = i; pv++; } continue; } tch.push(i); if (isP) pv++; } }
-    if (tch.length < 3 || pv < 2) continue;
+    if (tch.length < 2 || pv < 2) continue;   // (Zsófi, 2026-12-15: „Mindegyik képződőnél 2 érintéssel számoljon”)
     const last = tch[tch.length - 1];
     for (let i = i1; i <= last; i++) if (side * (B[i].c - at(i)) > 0.5 * A[i]) bad++;
     if (bad > (last - i1 > 60 ? 2 : 1)) continue;
@@ -45,7 +45,7 @@ function linesOf(B, A, P, side, n) {
   const keep = [];
   for (const l of out) { const at = (q, i) => q.p1 + q.s * (i - q.i1);
     if (keep.some(q => [l.i1, l.last, n - 1].every(i => Math.abs(at(q, i) - at(l, i)) <= 0.4 * A[Math.min(i, n - 1)]))) continue;
-    keep.push(l); if (keep.length >= 10) break; }
+    keep.push(l); if (keep.length >= 12) break; }
   return keep; }
 
 const FORMS = (us, ls, flatTol) => {   // us, ls: a felső / alsó vonal emelkedése a forma hosszán, ATR-ben
@@ -57,10 +57,22 @@ export function bigShapes(B, barSec, opts = {}) {
   const n = B.length, look = opts.look ?? (barSec >= 86400 ? 120 : 240), k = opts.k ?? (barSec >= 86400 ? 2 : 3);
   if (n < 60) return { lines: [], forms: [], cross: [], dens: null };
   const A = atrOf(B), from = Math.max(0, n - look), { H, L } = pivots(B, k, from);
-  const U = linesOf(B, A, H, 1, n), D = linesOf(B, A, L, -1, n), all = [...U, ...D];
+  const U = linesOf(B, A, H, 1, n), D = linesOf(B, A, L, -1, n);
+  // alapvonalak (2026-12-15, Zsófi: „kvázi ez a nagyobb timeframe egyik alapvető trendvonala 2 érintéssel”): két fő fordulópont
+  //  (a ±2k gyertyás környezet legnagyobb csúcsa / legkisebb alja) között húzott vonal 2 érintéssel is számít, ha közben záró nem törte át
+  for (const [side, arr] of [[1, U], [-1, D]]) { const K = 4 * k, val = i => side > 0 ? B[i].h : B[i].l, M = [];
+    for (let i = Math.max(K, from); i < n - k; i++) { let ok = true; for (let j = Math.max(0, i - K); j <= Math.min(n - 1, i + K); j++) if (j !== i && side * (val(j) - val(i)) > 0) { ok = false; break; } if (ok) M.push(i); }
+    for (let x = 0; x < M.length; x++) for (let y = x + 1; y < M.length; y++) { const i1 = M[x], i2 = M[y]; if (i2 - i1 < 2 * k) continue;
+      const sl = (val(i2) - val(i1)) / (i2 - i1), at = i => val(i1) + sl * (i - i1);
+      let bad = 0; for (let i = i1; i <= i2; i++) if (side * (B[i].c - at(i)) > 0.5 * A[i]) bad++; if (bad) continue;
+      if (M.some(i => i > i1 && i < i2 && side * (val(i) - at(i)) > 0.3 * A[i])) continue;   // köztes fő fordulópont nem lóghat túl rajta
+      const pNow = at(n - 1); if (!(pNow > 0) || Math.abs(pNow / B[n - 1].c - 1) > 0.15 || i2 < n - 1 - (n - 1 - from) / 2) continue;
+      if (arr.some(q => [i1, i2, n - 1].every(i => Math.abs(q.p1 + q.s * (i - q.i1) - at(i)) <= 0.4 * A[Math.min(i, n - 1)]))) continue;
+      arr.push({ side, i1, p1: val(i1), s: sl, tch: [i1, i2], last: i2, n: 2, span: i2 - i1, base: true }); } }
+  const all = [...U, ...D];
   const tAt = i => i < n ? B[i].t : B[n - 1].t + (i - n + 1) * barSec * 1000;
   const at = (q, i) => q.p1 + q.s * (i - q.i1), now = n - 1, P = B[n - 1].c, a = A[n - 1];
-  const lines = all.map(q => ({ side: q.side, n: q.n, t1: B[q.i1].t, p1: q.p1, t2: tAt(now), p2: at(q, now), tLast: B[q.last].t,
+  const big = barSec >= 14400, lines = all.map(q => ({ side: q.side, n: q.n, base: !!q.base, third: q.n === 2 ? (big ? "tart" : "áttöri") : null, t1: B[q.i1].t, p1: q.p1, t2: tAt(now), p2: at(q, now), tLast: B[q.last].t,
     broken: q.side > 0 ? P > at(q, now) : P < at(q, now), i1: q.i1, s: q.s }));
   // formák: felső + alsó vonal, a két vonal érintései legalább a rövidebb felénél átfednek
   const forms = [];
@@ -118,6 +130,7 @@ export function bigLayer(bars, barSec, rs) {
   const S = bigSummary(rs);
   for (const { tf, r } of rs) { if (!r) continue;
     const wid = tf === "1D" ? 2 : 1.5;
+    for (const l of r.lines) if (l.third && Math.abs(l.p2 / bars[bars.length - 1].c - 1) < 0.03) items.push({ type: "label", t: ext, p: l.p2 + (l.p2 - l.p1) * (ext - l.t2) / Math.max(1, l.t2 - l.t1), text: `${tf} ${l.base ? "alapvonal" : "vonal"}, 2 érintés – 3.: valószínűleg ${l.third}`, color: l.side > 0 ? "#E91E63" : "#00897B", size: 10, align: "left", vAlign: "middle" });
     for (const l of r.lines) items.push({ type: "line", t1: l.t1, p1: l.p1, t2: ext, p2: l.p2 + (l.p2 - l.p1) * (ext - l.t2) / Math.max(1, l.t2 - l.t1), color: l.side > 0 ? "#E91E63" : "#00897B", width: wid, style: l.broken ? "dashed" : "solid" });
     for (const f of r.forms.slice(0, 5)) { const col = f.dir > 0 ? "#089981" : f.dir < 0 ? "#F23645" : "#787B86";
       items.push({ type: "label", t: f.t0, p: f.dir < 0 ? f.up : f.dn, text: `${tf} ${f.name} (${f.state}) · TP2 fel ${f2(f.tUp)} / le ${f2(f.tDn)} · teljes magasság: ${f2(f.tUpF)} / ${f2(f.tDnF)}`, color: col, size: 10, align: "left", vAlign: f.dir < 0 ? "above" : "below" });
