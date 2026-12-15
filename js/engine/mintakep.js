@@ -47,15 +47,15 @@ const LIB = [
     v: [[[0, 0, ""], [0.2, 0.55, "1. hajtás"], [0.3, 0.35, ""], [0.5, 0.78, "2. hajtás"], [0.6, 0.58, ""], [0.82, 1, "3. hajtás"]]],
     z: { entry: [0.94, 1.04], dca: [1.08, 1.15], tp: [0.58, 0.35], inval: 1.2 }, next: "fordulat lefelé a 2. hajtás aljáig" },
   { id: "wd1", name: "Wyckoff disztribúció (1. séma, UTAD)", dir: -1, mirror: "Wyckoff akkumuláció (1. séma, Spring)",
-    v: [[[0, 0, "felfutás"], [0.2, 1, "BC"], [0.35, 0.35, "AR"], [0.5, 0.9, "ST"], [0.6, 0.4, "B fázis"], [0.75, 1.06, "UTAD"], [0.85, 0.25, "SOW"], [0.93, 0.55, "LPSY"]],
+    v: [[[0, 0, "felfutás"], [0.2, 1, "BC (A)"], [0.35, 0.35, "AR (A)"], [0.5, 0.9, "ST (B)"], [0.6, 0.4, "B fázis"], [0.75, 1.06, "UTAD (C)"], [0.85, 0.25, "SOW (D)"], [0.93, 0.55, "LPSY (D)"]],
         [[0, 0, "felfutás"], [0.2, 1, "BC"], [0.35, 0.35, "AR"], [0.48, 0.92, "ST"], [0.58, 0.42, ""], [0.66, 0.88, "ST"], [0.74, 0.38, ""], [0.82, 1.05, "UTAD"], [0.9, 0.22, "SOW"], [0.96, 0.52, "LPSY"]]],
-    z: { entry: [0.48, 0.62], dca: [0.72, 0.84], tp: [0.0, -0.3], inval: 1.1 }, next: "markdown (lefelé), útközben medve zászlók" },
+    z: { entry: [0.48, 0.62], dca: [0.72, 0.84], tp: [0.0, -0.3], inval: 1.1 }, proj: [[1.0, 0.18, "E: a tartomány alja"], [1.08, 0.4, "visszateszt (LPSY)"], [1.2, -0.3, "markdown cél"]], next: "markdown (lefelé), útközben medve zászlók" },
   { id: "wd2", name: "Wyckoff disztribúció (2. séma, UTAD nélkül)", dir: -1, mirror: "Wyckoff akkumuláció (2. séma, Spring nélkül)",
     v: [[[0, 0, "felfutás"], [0.2, 1, "BC"], [0.35, 0.35, "AR"], [0.5, 0.95, "ST"], [0.65, 0.4, ""], [0.75, 0.82, "LPSY (alacsonyabb csúcs)"], [0.85, 0.2, "SOW"], [0.93, 0.48, "LPSY"]]],
-    z: { entry: [0.42, 0.55], dca: [0.66, 0.78], tp: [0.0, -0.3], inval: 0.9 }, next: "markdown (lefelé)" },
+    z: { entry: [0.42, 0.55], dca: [0.66, 0.78], tp: [0.0, -0.3], inval: 0.9 }, proj: [[1.0, 0.15, "E: a tartomány alja"], [1.08, 0.35, "visszateszt"], [1.2, -0.3, "markdown cél"]], next: "markdown (lefelé)" },
   { id: "rd", name: "redisztribúció", dir: -1, mirror: "re-akkumuláció",
     v: [[[0, 1, ""], [0.2, 0.15, "esés alja"], [0.32, 0.6, "AR"], [0.48, 0.2, "ST"], [0.62, 0.68, "UT"], [0.75, 0.1, "SOW"], [0.85, 0.4, "LPSY"]]],
-    z: { entry: [0.35, 0.48], dca: [0.55, 0.65], tp: [0.0, -0.3], inval: 0.72 }, next: "a lefelé tartó trend folytatása" },
+    z: { entry: [0.35, 0.48], dca: [0.55, 0.65], tp: [0.0, -0.3], inval: 0.72 }, proj: [[1.0, 0.05, "a tartomány alja"], [1.1, 0.3, "visszateszt"], [1.25, -0.3, "cél"]], next: "a lefelé tartó trend folytatása" },
   { id: "amd", name: "ICT AMD (power of 3) – lefelé", dir: -1, mirror: "ICT AMD (power of 3) – felfelé",
     v: [[[0, 0.62, "nyitás"], [0.12, 0.74, "akkumuláció"], [0.25, 0.55, ""], [0.38, 0.95, "manipuláció (söprés)"], [0.55, 0.4, "elosztás indul"]]],
     z: { entry: [0.55, 0.7], dca: [0.75, 0.85], tp: [0.2, 0.0], inval: 1.0 }, next: "kiterjedés lefelé (elosztás), a nap / hét alja felé" },
@@ -81,13 +81,14 @@ const LIB = [
 const MIRL = { HH: "LL", LL: "HH", HL: "LH", LH: "HL", High: "Low", Low: "High", H: "L", L: "H", BC: "SC", SC: "BC", UTAD: "Spring", SOW: "SOS", LPSY: "LPS", UT: "Spring",
   "LL – szintsértés": "HH – szintsértés", "LH – visszateszt": "HL – visszateszt", "rúd alja": "rúd teteje", "zászló teteje": "zászló alja", "felfutás": "esés", "esés alja": "felfutás teteje",
   "LPSY (alacsonyabb csúcs)": "LPS (magasabb alj)", "csésze alja": "csésze teteje", "Ádám (V)": "Ádám (Λ)", "Éva (U)": "Éva (∩)", "támasz": "ellenállás", "alacsonyabb csúcs": "magasabb alj",
-  "manipuláció (söprés)": "manipuláció (söprés)", "elosztás indul": "elosztás indul" };
+  "manipuláció (söprés)": "manipuláció (söprés)", "elosztás indul": "elosztás indul", "BC (A)": "SC (A)", "AR (A)": "AR (A)", "ST (B)": "ST (B)", "UTAD (C)": "Spring (C)", "SOW (D)": "SOS (D)", "LPSY (D)": "LPS (D)", "E: a tartomány alja": "E: a tartomány teteje", "visszateszt (LPSY)": "visszateszt (BU / LPS)", "markdown cél": "markup cél", "a tartomány alja": "a tartomány teteje" };
 const mirLbl = s => MIRL[s] ?? s;
 export const MINTAK = (() => { const out = [];
   for (const m of LIB) { out.push({ ...m, mir: false });
     const zz = m.z, f = y => 1 - y;
     out.push({ id: m.id + "_t", name: m.mirror, dir: -m.dir, mir: true, next: m.next.replace(/lefelé/g, "§").replace(/felfelé|fel /g, "lefelé ").replace(/§/g, "felfelé"),
       v: m.v.map(V => V.map(([x, y, l]) => [x, f(y), mirLbl(l)])),
+      proj: m.proj ? m.proj.map(([x, y, l]) => [x, f(y), mirLbl(l)]) : null,
       z: { entry: [f(zz.entry[1]), f(zz.entry[0])], dca: zz.dca ? [f(zz.dca[1]), f(zz.dca[0])] : null, tp: zz.tp.map(f), inval: f(zz.inval) } }); }
   return out; })();
 
@@ -114,20 +115,21 @@ export function matchShapes(B, barSec, opts = {}) {
         const z = M.z, done = k === K, em = (toP(z.entry[0]) + toP(z.entry[1])) / 2; if (!(em > 0) || Math.abs(em / B[n - 1].c - 1) > (opts.maxDist ?? 0.2)) continue;   // a mai árhoz túl messzi zóna nem kell
         out.push({ id: M.id, name: M.name, dir: M.dir, next: M.next, sim, done, k, K, m, var: vi,
           pts: Q.map((q, j) => ({ t: B[q.i].t, p: q.p, lbl: V[j][2] })),
-          rest: V.slice(k).map(p => ({ t: Math.max(lastT, toT(p[0])), p: toP(p[1]), lbl: p[2] })),
+          rest: [...V.slice(k), ...(M.proj || [])].map(p => ({ t: Math.max(lastT, toT(p[0])), p: toP(p[1]), lbl: p[2] })), wy: /^(wd|rd)/.test(M.id),
           zones: { entry: z.entry.map(toP).sort((a, b) => a - b), dca: z.dca ? z.dca.map(toP).sort((a, b) => a - b) : null, tp: z.tp.map(toP), inval: toP(z.inval) },
           tEnd: toT(1) }); } } }
   // mintánként a legjobb (azonos minta több érzékenységen / változaton ne ismétlődjön)
   out.sort((a, b) => (b.done - a.done) || b.sim - a.sim); const seen = new Set(), U = [];
   for (const r of out) { if (seen.has(r.id)) continue; seen.add(r.id); U.push(r); }
   U.sort((a, b) => b.sim + (b.done ? 0.03 : 0) - a.sim - (a.done ? 0.03 : 0));
-  return U.slice(0, opts.max ?? 6); }
+  const top = U.slice(0, opts.max ?? 6), wy = U.find(x => x.wy && x.sim >= 0.78);   // a legjobb Wyckoff-séma mindig látszik (Zsófi: „tessék rávetíteni a wyckoffokat”)
+  if (wy && !top.includes(wy)) top.push(wy); return top; }
 
 // a minták mintája (előre): a kész minták „következő” mintája és a képződő minták hátralévő útja
 export function shapeLayer(bars, barSec, rs) {
   const items = []; if (!bars.length) return items; const f2 = x => x.toFixed(2), last = bars[bars.length - 1].t, ext = last + barSec * 1000 * 16;
   let shown = 0;
-  for (const { tf, r } of rs) for (const s of r.slice(0, 2)) { if (shown >= 4) break; shown++;
+  for (const { tf, r } of rs) for (const s of [...r.slice(0, 2), ...r.slice(2).filter(x => x.wy).slice(0, 1)]) { if (shown >= 6) break; shown++;
     const col = s.dir > 0 ? "#00897B" : "#C2185B";
     for (let j = 1; j < s.pts.length; j++) items.push({ type: "line", t1: s.pts[j - 1].t, p1: s.pts[j - 1].p, t2: s.pts[j].t, p2: s.pts[j].p, color: col, width: 2, style: "solid" });
     for (const q of s.pts) if (q.lbl) items.push({ type: "label", t: q.t, p: q.p, text: q.lbl, color: col, size: 10, align: "center", vAlign: "middle" });

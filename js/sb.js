@@ -46,6 +46,7 @@ import { liquidityPools } from "./engine/liqmap.js";
 import { ipaScan } from "./engine/ipa.js";
 import { volumaticOB } from "./engine/vob.js";
 import { ewCounts } from "./engine/elliott2.js";
+import { matchShapes } from "./engine/mintakep.js";
 import { bigShapes, bigConfluence } from "./engine/vonalak.js";
 import { revOk, revOk1, contOk } from "./engine/patcel.js";
 
@@ -800,6 +801,14 @@ export function* simulateSBGen(bars, cfg) {
       UTQ.splice(q, 1); UTREF = true; const t = openRk(o.d, b, b.c, null, o.frac, `${o.window} (útvonal szerint)`, `${o.why} · a zóna ${f3(o.p)} (${o.zw}) · ${cf}, 15m J ${J.toFixed(0)} / RSI ${R.toFixed(0)}`, a, TAKER_, curLines); UTREF = false;
       if (t && o.tp != null && o.d * (o.tp - b.c) > a) setTp(t, o.tp, o.tpWhy, b); } }
   let UTREF = false;
+  // kísérlet V.mkF (Zsófi, 2026-12-15 – a visszajátszásban az 1h mintakép iránya egyezett a legtöbbször a nyilaival): nem nyílik kör a kész
+  //  (vagy egy pont híján kész) 1h mintakép irányával szemben (hasonlóság ≥ V.mkS [0,85]); V.mkFx: helyette méretarány (pl. 0,5)
+  const MKC = { k: -1, d: 0, nm: "" };
+  function mkDir(T) { const h = Math.floor(T / 3600000) * 3600000 - 3600000, k1 = i1h.get(h); if (k1 == null || k1 < 120) return MKC;
+    if (k1 !== MKC.k) { MKC.k = k1; MKC.d = 0; MKC.nm = "";
+      try { const r = matchShapes(b1h.slice(Math.max(0, k1 - 399), k1 + 1), 3600, { minSim: V.mkS ?? 0.85, max: 3 }).filter(x => x.done || x.k >= x.K - 1)[0];
+        if (r) { MKC.d = r.done ? r.dir : Math.sign((r.rest[r.rest.length - 1] || r.pts[r.pts.length - 1]).p - r.pts[r.pts.length - 1].p) || r.dir; MKC.nm = r.name; } } catch (e) { } }
+    return MKC; }
   function utStep(i, b) {
     if (halted || V.noSB || sbDead) return; const T = b.t + 300000; if (T % 900000) return; utPath(T);
     const P = UTC.P; if (!P || !P.E || P.E.sc < (V.utSc ?? 6) || !P.E.next) return;
@@ -2661,6 +2670,7 @@ export function* simulateSBGen(bars, cfg) {
     const T2c = T2o ?? T2k ?? T2; if (hit(T2c) && d * (T2c - t.avg) > 0) closePart(t, t.open, T2c, b, `eseménykereskedés: TP ${T2o != null ? "a trendvonal előtt (kézi, Zsófi)" : st === 0 ? "a sáv túloldala" : st === 1 ? "a sáv közepe" : "az eredeti belépő"}`, MAKER); }
   function openRk(dir, b, e, sub, frac, window, why, atrv, fee, lines) {
     if (halted || V.noSB || sbDead || (cfg.startT && b.t < cfg.startT)) return null;
+    if (V.mkF && !(cfg.startT && b.t < cfg.startT)) { const M = mkDir(b.t + 300000); if (M.d && M.d === -dir) { if (!V.mkFx) return null; frac *= V.mkFx; why += ` · kis méret: az 1h mintakép (${M.nm}) ellenirányú`; } }
     if (V.utRef && !UTREF && !/^Útvonal/.test(window) && !(cfg.startT && b.t < cfg.startT)) { const T0 = b.t + 300000, D = V.utRefD ?? 0.04;
       const near0 = trades.some(x => !x.ext && !x.hg && x.dir === dir && x.state === "aktív" && x.open > 0 && Math.abs(x.avg / e - 1) < D);
       if (near0) { const z = utRefZone(dir, e, T0, atrv || 0);
