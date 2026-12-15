@@ -47,6 +47,7 @@ import { ipaScan } from "./engine/ipa.js";
 import { volumaticOB } from "./engine/vob.js";
 import { ewCounts } from "./engine/elliott2.js";
 import { matchShapes } from "./engine/mintakep.js";
+import { NAPTAR } from "./naptar-adat.js";
 import { bigShapes, bigConfluence } from "./engine/vonalak.js";
 import { revOk, revOk1, contOk } from "./engine/patcel.js";
 
@@ -800,6 +801,36 @@ export function* simulateSBGen(bars, cfg) {
       const cf = utConf(o.d, k15); if (!cf) continue;
       UTQ.splice(q, 1); UTREF = true; const t = openRk(o.d, b, b.c, null, o.frac, `${o.window} (útvonal szerint)`, `${o.why} · a zóna ${f3(o.p)} (${o.zw}) · ${cf}, 15m J ${J.toFixed(0)} / RSI ${R.toFixed(0)}`, a, TAKER_, curLines); UTREF = false;
       if (t && o.tp != null && o.d * (o.tp - b.c) > a) setTp(t, o.tp, o.tpWhy, b); } }
+  // kísérlet V.nyh (Zsófi, 2026-12-15 – NYÍLHEGY-KERESKEDÉS: „a nyilak, minta megadja a távot, az irányt a kitörésekkel. A nyilakhoz (nem teljesen
+  //  oda, elé kicsit …) teszünk entryt, a maradékhoz a dcakat. A tpt megadja a következő nyíl. A kereskedések között lehet cooling down, mint
+  //  plö ma az adatok”): ha egy 15m / 1h forma záróval kitör (d irány), a nyilai a kitörési ponttól az átlók szerint (TP1, TP2, TP3) és a teljes
+  //  magassággal; ellenirányú (−d) belépő V.nyhK [2.] nyílhegy előtt V.nyhF [0,15] ATR-rel, DCA1 a következő hegynél, DCA2 a teljes magasságnál;
+  //  TP = a kitörési pont (a nyíl eleje), és ha közben a kör irányába új forma tör ki, annak a V.nyhK. nyílhegye (a következő nyíl).
+  //  Szünet: gazdasági adat előtt 1, utána 2 órával nincs új belépő. A függő megbízás V.nyhH [12] óráig él.
+  const NYH = { k15: -1, k1: -1, seen: new Set(), pend: [] }, EVT = NAPTAR.map(x => x[0]);
+  const nyhCool = T => EVT.some(e => T > e - 3600000 && T < e + 7200000);
+  function nyhArrows(F, tf, T) { const out = []; if (!F) return out;
+    for (const f of F.forms) { if (!f.bo || T - f.bo.t > (tf === "15m" ? 1800000 : 7200000)) continue; const key = tf + "|" + f.bo.t + "|" + f.bo.d + "|" + f.up.toFixed(3) + "|" + f.dn.toFixed(3); if (NYH.seen.has(key)) continue; NYH.seen.add(key);
+      const dg = f.diag && f.diag.length ? f.diag : [f.h], d = f.bo.d, o = f.bo.p, tips = [...dg.slice(0, 3), f.h].map(x => o + d * x).sort((x, y) => d * (x - y));
+      out.push({ tf, d, o, tips, name: f.name, t: f.bo.t }); } return out; }
+  function nyhStep(i, b) { const T = b.t + 300000, a = atr[i] || 0;
+    if (T % 900000 === 0) { const k15 = i15.get(T - 900000), h = Math.floor(T / 3600000) * 3600000 - 3600000, k1 = i1h.get(h), arrows = [];
+      if (k15 != null && k15 >= 160 && (T % 3600000 === 0 || V.nyh === 2)) { try { arrows.push(...nyhArrows(bigShapes(b15.slice(k15 - 159, k15 + 1), 900, { look: 160, k: 2 }), "15m", T)); } catch (e) { } }
+      if (k1 != null && k1 >= 240 && T % 14400000 === 0) { try { arrows.push(...nyhArrows(bigShapes(b1h.slice(k1 - 239, k1 + 1), 3600), "1h", T)); } catch (e) { } }
+      for (const A of arrows) {
+        // a futó, A irányú nyílhegy-kör TP-je a következő nyíl (ennek a kitörésnek a V.nyhK. hegye)
+        for (const t of trades) if (t.nyh && t.dir === A.d && t.state === "aktív" && t.open > 0) { const p = A.tips[(V.nyhK ?? 2) - 1] ?? A.tips[A.tips.length - 1]; if (A.d * (p - b.c) > 0.5 * a) setTp(t, p, `a következő nyíl: ${A.tf} ${A.name} kitörése, ${f3(p)}`, b); }
+        if (nyhCool(T)) continue; const K = (V.nyhK ?? 2) - 1, tip = A.tips[Math.min(K, A.tips.length - 1)];
+        if (!(A.d * (tip - b.c) > 0)) continue;   // a hegy még előttünk legyen
+        NYH.pend.push({ dir: -A.d, e: tip - A.d * (V.nyhF ?? 0.15) * a, d1: A.tips[Math.min(K + 1, A.tips.length - 1)], d2: A.tips[A.tips.length - 1], tp: A.o, from: T, exp: T + (V.nyhH ?? 12) * 3600000, why: `${A.tf} ${A.name} ${A.d > 0 ? "felfelé" : "lefelé"} tört (${f3(A.o)}) – a ${K + 1}. nyílhegy ${f3(tip)} előtt` }); } }
+    for (let q = NYH.pend.length - 1; q >= 0; q--) { const o = NYH.pend[q]; if (T > o.exp) { NYH.pend.splice(q, 1); continue; }
+      if (b.t < o.from) continue;   // a kitörést jelző gyertyán belül nem tölthet (előretekintés)
+      if (!(o.dir > 0 ? b.l <= o.e : b.h >= o.e)) continue; NYH.pend.splice(q, 1);
+      if (nyhCool(T) || trades.some(t => t.nyh && t.dir === o.dir && (t.state === "aktív" || t.state === "vár"))) continue;
+      const t = openRk(o.dir, b, o.e, null, V.nyhX ?? 1, `Nyílhegy ${o.dir > 0 ? "long" : "short"}`, o.why, a, MAKER, curLines);
+      if (t) { t.nyh = true; if (o.dir * (o.tp - o.e) > 0.3 * a) setTp(t, o.tp, `a nyíl eleje (kitörési pont) ${f3(o.tp)}`, b);
+        if (t.legs[1] && o.dir * (o.e - o.d1) > 0.3 * a) { t.legs[1].p = o.d1; t.legs[1].why = `DCA1 (a következő nyílhegy ${f3(o.d1)})`; }
+        if (t.legs[2] && o.dir * (t.legs[1].p - o.d2) > 0.3 * a) { t.legs[2].p = o.d2; t.legs[2].why = `DCA2 (a teljes magasság ${f3(o.d2)})`; } } } }
   let UTREF = false;
   // kísérlet V.mkF (Zsófi, 2026-12-15 – a visszajátszásban az 1h mintakép iránya egyezett a legtöbbször a nyilaival): nem nyílik kör a kész
   //  (vagy egy pont híján kész) 1h mintakép irányával szemben (hasonlóság ≥ V.mkS [0,85]); V.mkFx: helyette méretarány (pl. 0,5)
@@ -1871,6 +1902,7 @@ export function* simulateSBGen(bars, cfg) {
     //  csúcsa fölött (long) / alja alatt (short) → trendkövető kör V.trX [0,5] mérettel, DCA nélkül, csak követő stoppal zár
     if (V.ut && S4) utStep(i, b);
     if (V.utRef && S4) utQStep(i, b);
+    if (V.nyh && S4 && !halted && !V.noSB && !sbDead) nyhStep(i, b);
     if (V.trend && S4) { const tf = V.trend === "4h" ? 14400000 : 86400000; if ((b.t + 300000) % tf === 0) { const B = tf === 14400000 ? (cfg.bars4h || []) : d1From4h();
       let k = B.length - 1; while (k >= 0 && B[k].t + tf > b.t + 300000) k--; const N = V.trN ?? 20;
       if (k > N && B[k].t + tf === b.t + 300000) { let hh = -Infinity, ll = Infinity; for (let q = k - N; q < k; q++) { hh = Math.max(hh, B[q].h); ll = Math.min(ll, B[q].l); }
