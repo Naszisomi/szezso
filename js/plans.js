@@ -74,7 +74,8 @@ export const ALT_V = { crashDn: 0.75, crashUp: 1.0, noShortZ: 0.3 };
 // 2026-12-14 (Zsófi: „Igen” – a v4.93-jelölt papíron, a v4.92 mellett, összehasonlításnak): K2 = élő + a mintakereskedés megerősítés-küszöbe 1
 //  (3 helyett). Mérés: 14 piac mind jobb vagy egyenlő; vak próba 2. év 168 624 $ (v4.92: 152 203 $), legkisebb tőke 79 % mindkettőnél.
 // 2026-12-14 (Zsófi: „váltani is lehet a verziót, ha az optimálisabb”): a v4.93-jelölt (patTr: 1) élesítve → a K2 most megegyezik az élővel
-export const CAND_V = {};   // (2026-12-15) a nyílhegy a v4.95-tel élesbe került – a K2 most megegyezik a K1-gyel
+export const CAND_V = { nyh: 0, tkX: 0 };   // (2026-12-16, Zsófi: „ez az előző verzióval mennyi lett volna?”) a K2 = az előző szabály (v4.94: nyílhegy nélkül, a méret a tőkéhez igazodik) – összehasonlításnak
+export const CAND_NAME = "K2 (v4.94 – előző)";
 export const ALT_V_MER = { mer: "up", merSolo: 1, merF: [1, 1, 1.1, 1.2, 1.3, 1.4], merMax: 1.5 };
 const osszBucket = (kind, t) => /^elo/.test(kind) ? Math.floor(t / 3600000) : Math.floor(t / 86400000);
 // a szimulátor javításainak sorszáma (2026-12-10): ha nő, a tárolt Papír-eredmény magától újraszámolódik (szabályváltozás nélkül is)
