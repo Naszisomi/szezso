@@ -69,6 +69,8 @@ import os
 ONE = os.environ.get('ONEACCT') == '1'   # egy cross számla (oneAcct): a virtuális számlák együtt, közös tőkével
 GROUPS = [('együtt', set(subs))] if ONE else [(s, {s}) for s in subs]
 BAL0 = BAL
+# (2026-12-16) tőkeinjekciók: DEPS='[[t_ms, összeg], …]' – a befizetés a tőkéhez adódik az adott gyertyától (BAL számlánként értendő)
+DEPS = [tuple(x) for x in json.loads(os.environ.get('DEPS', '[]'))]
 for s, SS in GROUPS:
     BAL = BAL0 * len(SS)
     tr = [t for t in T['trades'] if t.get('sub') in SS and not t.get('ext')]
@@ -93,7 +95,7 @@ for s, SS in GROUPS:
         op = [p for p in pos.values() if p[1] > 1e-12]
         if not op: continue
         h, l = b5[j, 2], b5[j, 3]
-        eq = BAL + real + sum(p[0] * ((l if p[0] > 0 else h) - p[2] / p[1]) * p[1] for p in op)
+        eq = BAL + sum(a for (td, a) in DEPS if td <= tt) + real + sum(p[0] * ((l if p[0] > 0 else h) - p[2] / p[1]) * p[1] for p in op)
         mm = sum(0.01 * p[1] * (l if p[0] > 0 else h) for p in op)
         if eq < emin: emin, tmin = eq, tt
         if eq <= mm and tt not in liqT[s] and (tt + 300000) not in liqT[s]: bad('likvidáció hiányzik', f"{s} {tt}: tőke {eq:,.0f} ≤ margin {mm:,.0f}")
