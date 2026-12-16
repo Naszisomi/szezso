@@ -417,7 +417,9 @@ function stratAcc(sim, lastBar) { try {
   S.sAcc = S.sAcc || {}; const prev = S.sAccT, now = lastBar + 300000; S.sAccT = now; if (!prev || now <= prev) return;
   const day = T => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Budapest" }).format(new Date(T));
   const trades = ((sim.sb && sim.sb.trades) || []).filter(t => t.sub && t.fills && t.fills.length && t.fills[0].t >= cfg.start);
-  for (const t of trades) { const ev = []; for (const f of t.fills) ev.push([f.t + 300000, -(f.fee || 0)]); for (const e of t.exits || []) ev.push([e.t + 300000, (e.pnl || 0) - (e.fee || 0)]);
+  for (const t of trades) { const tk = S.tn && S.tn[`${t.window || ""}|${t.dir}|${t.fills[0].t}|${t.sub || ""}|${String(t.why || "").slice(0, 40)}`];
+    if (tk && tk.h && !tk.live) continue;   // (2026-12-16) csak-papír kör (vészleállítás alatt élt, a tőzsdén nem volt pozíció) – nem része a napi összevetésnek
+    const ev = []; for (const f of t.fills) ev.push([f.t + 300000, -(f.fee || 0)]); for (const e of t.exits || []) ev.push([e.t + 300000, (e.pnl || 0) - (e.fee || 0)]);
     for (const [T, x] of ev) { if (!(T > prev && T <= now) || !x) continue; const k = day(T), A = S.sAcc[k] = S.sAcc[k] || { sum: 0, rows: {}, first: prev };
       const nm = `${t.window || "kör"} ${sideHu(t.dir)}`; A.sum += x; A.rows[nm] = (A.rows[nm] || 0) + x; } }
   { const k = day(now); S.sAcc[k] = S.sAcc[k] || { sum: 0, rows: {}, first: prev }; S.sAcc[k].last = now; }
