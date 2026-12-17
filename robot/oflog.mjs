@@ -77,6 +77,6 @@ export async function startOfLog({ dataDir, root, insts, log, onBdd }) {
   // ha egy ideig nem jön kötés, a nyitott vödör akkor is záruljon le (percenként ellenőrizve)
   setInterval(() => { for (const [id, b] of S.cur) if (b && Date.now() >= b.t + BUCKET + 15000) { S.cur.delete(id); close(id, b); } }, 60000);
   connect();
-  log("indulás", `order flow napló: ${insts.map(x => x.instId).join(", ")} → robot/data/of-jelek.jsonl (jelek 5m/15m/1h), nyers 5 perces adat is`);
+  log("indulás", `order flow napló: ${insts.map(x => x.instId).join(", ")} → ${path.join(dataDir, "of-jelek.jsonl")} (jelek 5m/15m/1h), nyers 5 perces adat is`);
   return { summary: () => ({ live: !!S.lastTs && Date.now() - S.lastTs < 120000, n: S.n, err: S.err, last: S.last.slice(-12).map(({ key, ...e }) => e), bdd: S.bdd.slice(-10).map(({ key, ...e }) => e) }) };
 }
