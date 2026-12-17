@@ -23,7 +23,7 @@ import { whyNot } from "./why.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ICONS = path.join(HERE, "..", "icons");
 // a robot saját Robot-oldalának fájljai (kód nélkül is elérhetők, csak ezek a rögzített fájlok): oldal, Robot fül, telepíthetőség
-const PUBLIC = { "/": [path.join(HERE, "panel.html"), "text/html; charset=utf-8"], "/robotview.js": [path.join(HERE, "..", "js", "robotview.js"), "text/javascript; charset=utf-8"], "/optc.js": [path.join(HERE, "..", "js", "optc.js"), "text/javascript; charset=utf-8"],
+const PUBLIC = { "/": [path.join(HERE, "panel.html"), "text/html; charset=utf-8"], "/robotview.js": [path.join(HERE, "..", "js", "robotview.js"), "text/javascript; charset=utf-8"], "/optc.js": [path.join(HERE, "..", "js", "optc.js"), "text/javascript; charset=utf-8"], "/elemzes.js": [path.join(HERE, "..", "js", "elemzes.js"), "text/javascript; charset=utf-8"],   // (2026-12-17) a Robot fül elemzéskártyája – nélküle a panel „Betöltés…”-nél elakadt
   "/manifest.webmanifest": [path.join(HERE, "panel.webmanifest"), "application/manifest+json"], "/sw.js": [path.join(HERE, "panel-sw.js"), "text/javascript; charset=utf-8"],
   "/icon-192.png": [path.join(ICONS, "icon-192.png"), "image/png"], "/icon-512.png": [path.join(ICONS, "icon-512.png"), "image/png"] };
 const CFG_F = path.join(DATA_DIR, "config.json"), STATE_F = path.join(DATA_DIR, "state.json"), LOG_F = path.join(DATA_DIR, "log.jsonl");
