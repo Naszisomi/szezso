@@ -57,7 +57,16 @@ function fullView(s) {
       if (e.kind === "dca") return [tm(e.t), esc(e.sub || ""), `🟠 <b>DCA${e.n || ""}</b> – ${esc(e.w)} ${sd(e.dir)}`, p3(e.px), hu(e.hype), "", ""];
       if (e.kind === "of") return [tm(e.t), "", `🟣 <b>Jelecske</b> – ${esc(e.w)}`, p3(e.px), "", "", `<span class="muted">${esc(e.why || "")}</span>`];
       if (e.kind === "részzárás") return [tm(e.t), esc(e.sub || ""), `🔵 <b>Részzárás</b> – ${esc(e.w)} ${sd(e.dir)}`, p3(e.px), hu(e.hype), usd(e.pnl), `<span class="muted">${esc(e.why || "")} · a stratégia szerint, díjjal; a maradék fut</span>`];
-      if (e.kind === "zárás") return [tm(e.t), esc(e.sub || ""), `${e.pnl >= 0 ? "✅" : "❌"} <b>Zárás</b> – ${esc(e.w)} ${sd(e.dir)}`, p3(e.px), hu(e.hype), usd(e.pnl), `<span class="muted">${esc(e.why || "")} · a stratégia szerint, díjjal</span>`];
+      // (2026-12-17, Zsófi: „És ezt miért nem most tetted meg?”) a Zárás sor a VALÓDI (OKX-töltések, díjjal) eredményt mutatja; a régebbi (v4.99 előtti)
+      //  zárásoknál a kör belépése és zárása közti tőzsdei töltésekből számolja, ha a pozíció nem volt közös más, azonos irányú körrel
+      if (e.kind === "zárás") { let R = e.real ? { px: e.px, net: e.pnl, st: e.strat } : null;
+        if (!R) { const E = s.events || [], b = E.filter(x => x.kind === "belépés" && x.w === e.w && x.sub === e.sub && x.dir === e.dir && x.t <= e.t).pop();
+          const ovl = b && E.some(x => x !== b && x.kind === "belépés" && x.dir === e.dir && x.t > b.t - 120000 && x.t < e.t);
+          if (b && !ovl) { const ps = e.dir > 0 ? "long" : "short", F = E.filter(x => x.kind === "töltés" && x.posSide === ps && x.t >= b.t - 120000 && x.t <= e.t + 300000),
+              op = F.filter(x => (x.side === "buy") === (e.dir > 0)), cl = F.filter(x => (x.side === "buy") !== (e.dir > 0)), qi = op.reduce((a, x) => a + x.hype, 0), qo = cl.reduce((a, x) => a + x.hype, 0);
+            if (qi > 0 && Math.abs(qi - qo) <= 0.15) R = { px: cl.reduce((a, x) => a + x.px * x.hype, 0) / qo, net: F.reduce((a, x) => a + (x.pnl || 0) - (x.fee || 0), 0), st: e.pnl }; } }
+        if (R) return [tm(e.t), esc(e.sub || ""), `${R.net >= 0 ? "✅" : "❌"} <b>Zárás</b> – ${esc(e.w)} ${sd(e.dir)}`, p3(R.px), hu(e.hype), usd(R.net), `<span class="muted">${esc(e.why || "")} · valódi (OKX, díjjal) · stratégia szerint ${usd(R.st)}</span>`];
+        return [tm(e.t), esc(e.sub || ""), `${e.pnl >= 0 ? "✅" : "❌"} <b>Zárás</b> – ${esc(e.w)} ${sd(e.dir)}`, p3(e.px), hu(e.hype), usd(e.pnl), `<span class="muted">${esc(e.why || "")} · a stratégia szerint, díjjal (a valódi a tőzsdei töltés sorokban)</span>`]; }
       if (e.kind === "töltés") return [tm(e.t), esc(e.sub || ""), `<span class="muted">tőzsdei töltés:</span> ${e.side === "buy" ? "vétel" : "eladás"} ${sd(null, e.posSide)} <span class="muted">(${esc(e.exec || "")})</span>`, p3(e.px), hu(e.hype),
         (e.pnl ? usd(e.pnl - e.fee) : usd(-e.fee)), `<span class="muted">díj ${fmt(e.fee)} $${e.pnl ? ` · eredmény díj nélkül ${fmt(e.pnl)} $` : ""}${e.ref != null ? ` · a stratégia ára ${p3(e.ref)}, eltérés ${e.slip >= 0 ? "+" : ""}${fmt(e.slip)} $` : ""}${e.why ? " · " + esc(e.why) : ""}</span>`];
       return null; }).filter(Boolean);
