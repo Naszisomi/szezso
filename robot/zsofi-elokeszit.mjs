@@ -16,8 +16,8 @@ const kf = path.join(SRC, "keys.enc"); if (!fs.existsSync(kf)) die("nincs kulcsf
 if (JSON.parse(fs.readFileSync(kf, "utf8")).v !== 2) die("a kulcsfájl még nincs géphez kötve – előbb: node robot\\keys.mjs gephez");
 if (!fs.existsSync(path.join(SRC, "device.key"))) die("hiányzik a robot\\data\\device.key.");
 let cfg = {}; try { cfg = JSON.parse(fs.readFileSync(path.join(SRC, "config.json"), "utf8")); } catch { die("a robot\\data\\config.json nem olvasható."); }
-const INDULO = 34780.91, PARNA = 63764.18;
-const out = { ...cfg, robot: "Zsofirobot", mode: "live", oneAccount: "Fő", accounts: { "Fő": INDULO / 2, "Al1": INDULO / 2 }, indulo: INDULO, parna: PARNA, port: 8788,
+const INDULO = 34806.18, PARNA = 63810.51;   // 98 616,69 USDC a terv arányában (35 191 : 64 516)
+const out = { ...cfg, robot: "Zsofirobot", mode: "live", oneAccount: "Fő", accounts: { "Fő": INDULO / 2, "Al1": INDULO / 2 }, indulo: INDULO, parna: PARNA, port: 8788, rest: "https://eea.okx.com",
   token: (await import("crypto")).randomBytes(18).toString("base64url"), start: Date.now() };
 delete out.autoUpdate; delete out.locked;   // élesben nincs automatikus frissítés (a robot alapból így működik)
 fs.mkdirSync(DST, { recursive: true });

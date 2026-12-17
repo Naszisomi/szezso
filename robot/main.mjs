@@ -160,6 +160,8 @@ if (ONE && ex[ONE] && +cfg.loket > 0 && cfg.loketAuto !== false) ex[ONE].allowFu
 //  A config.json „parna” mezője = az induláskor már a Tradingben lévő párna (USDC); minden későbbi be- és kifizetés is a párnát (P) módosítja, nem a
 //  kereskedő virtuális számlákat. A méretezés így csak az induló tőkéből megy (× 23/12), a párna a cross számlán fedezet.
 const CUSH = REAL_V.cushP && ONE ? "P" : null;
+// (2026-12-17) a kijelzett „beállított tőke”: egy cross számlánál az induló tőke (a virtuális számlák összege), nem a config.json régi „accounts” értéke
+const capShown = () => ONE && S.oneBal ? { [ONE]: Math.round(Object.values(S.oneBal).reduce((x, y) => x + y, 0) * 100) / 100 } : cfg.accounts;
 const engFlows = () => { if (!ONE) return S.flows; const L = S.flows.filter(f => f.t >= (S.oneSince || 0));
   if (CUSH) return [...(+cfg.parna > 0 ? [{ t: S.oneSince || 0, from: "Külső", to: CUSH, amt: +cfg.parna }] : []), ...L.map(f => ({ ...f, from: f.from === ONE ? CUSH : f.from, to: f.to === ONE ? CUSH : f.to }))];
   return L.flatMap(f => VIRT.map(v => ({ ...f, from: f.from === ONE ? v : f.from, to: f.to === ONE ? v : f.to, amt: f.amt / VIRT.length }))); };
@@ -293,7 +295,7 @@ async function pushLogGh() {
 async function pushGh(force) {
   if (!gh || (!force && Date.now() - gh.last < 3600000)) return;
   try { if (!gh.checked) { await gh.check(); gh.checked = true; }
-    await gh.put({ v: 1, t: Date.now(), ...status, capital: cfg.accounts, start: cfg.start, instId: TRADE_ID, log: recent.slice(-80) });
+    await gh.put({ v: 1, t: Date.now(), ...status, capital: capShown(), start: cfg.start, instId: TRADE_ID, log: recent.slice(-80) });
     await pushLogGh();
     if (ghErr) { log("GitHub", "az állapot-feltöltés újra működik"); ghErr = null; } }
   catch (e) { gh.last = Date.now(); if (!ghErr) log("figyelmeztetés", "GitHub-állapot sikertelen (a kereskedést nem érinti): " + e.message); ghErr = e.message; }
@@ -301,7 +303,7 @@ async function pushGh(force) {
 async function pushDrive() {
   pushGh();
   if (!drive) return;
-  try { await drive.put(RID ? `szezso-robot-allapot-${RID}.json` : "szezso-robot-allapot.json", { v: 1, t: Date.now(), ...status, capital: cfg.accounts, start: cfg.start, instId: TRADE_ID, log: recent.slice(-40) });
+  try { await drive.put(RID ? `szezso-robot-allapot-${RID}.json` : "szezso-robot-allapot.json", { v: 1, t: Date.now(), ...status, capital: capShown(), start: cfg.start, instId: TRADE_ID, log: recent.slice(-40) });
     if (driveErr) { log("Drive", "a feltöltés újra működik"); driveErr = null; } }
   catch (e) { if (!driveErr) log("figyelmeztetés", "Drive-feltöltés sikertelen (a kereskedést nem érinti): " + e.message); driveErr = e.message; }
 }

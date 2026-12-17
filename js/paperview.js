@@ -12,6 +12,8 @@ import { ofContext, ofHint } from "./ofhint.js";
 import { veszHtml } from "./vesz.js";
 import { FIRST0 as FIRST0_, OPTC as OPTC_ } from "./optc.js";
 import { VENUES, venue } from "./plans.js";
+// (2026-12-17, Zsófi: „Állítsd.”) a papír K1 a Zsófirobothoz igazodik (összevetés, kézi zárások) – ha annak még nincs állapota a Drive-on, Soma robotjához
+const myRobot = () => { const c = cloudState(); return c.robot2 && c.robot2.data ? c.robot2 : c.robot; };
 
 const fmtT = new Intl.DateTimeFormat("hu-HU", { timeZone: "Europe/Budapest", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 const fmtTY = new Intl.DateTimeFormat("hu-HU", { timeZone: "Europe/Budapest", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
@@ -40,14 +42,14 @@ export function renderPaper(el, plans, key, rerender) {
   //  így a papír K1 köre ugyanakkora, mint a roboté; az eltérés csak a végrehajtás (időpont, ár, díj). Kikapcsolható: paper.robotAlign = 0.
   //  (2026-12-13, Zsófi: „valami az enyémnél összekeveredett”) CSAK a demó robothoz igazít: az éles robot (kis, valódi tőke) nem írja felül a papír
   //  tőkéjét. Ha a papír már az éles robothoz igazodott, visszaáll az igazítás előtti tőkére (ha nincs mentve: Fő 51 000 + Al1 51 000).
-  { const R0 = cloudState().robot, rd0 = R0 && R0.data, ob = rd0 && rd0.oneBal, live = rd0 && rd0.mode === "live";
+  { const R0 = myRobot(), rd0 = R0 && R0.data, ob = rd0 && rd0.oneBal, live = rd0 && rd0.mode === "live";
     const reset = nb => { setPref("paper.bal7", nb); plans.sims && plans.sims.clear && plans.sims.clear(); plans.osszSims = {}; setTimeout(() => { try { plans.runSim(key); } catch {} rerender(); }, 0); };
     if (ob && getPref("paper.robotAlign", 1)) { const cur = plans.balances(), want = Object.fromEntries(ALL_ACC.map(a => [a, ob[a] != null ? Math.round(ob[a] * 100) / 100 : 0])), same = ALL_ACC.every(a => Math.abs((cur[a] || 0) - want[a]) <= 0.5);
       if (live) { if (same) { const bk = getPref("paper.balPreAlign", null); reset(bk && typeof bk === "object" ? bk : { ...DEF_ALLOC }); } }
       else if (!same) { if (!getPref("paper.balPreAlign", null)) setPref("paper.balPreAlign", cur); reset(want); } } }
   // (2026-12-11, Zsófi: „kézi zárások szinkronja”) a robot „Kör zárása most” zárásait a papír is átveszi (ugyanaz a kör, ugyanakkor zár) – a robottal
   //  igazított papírnál; ha új tétel jön, a papír újraszámol
-  { const R0 = cloudState().robot, mc = R0 && R0.data && R0.data.manualClose;
+  { const R0 = myRobot(), mc = R0 && R0.data && R0.data.manualClose;
     if (Array.isArray(mc) && mc.length && getPref("paper.robotAlign", 1)) { const loc = getPref("paper.manualClose", []), L = Array.isArray(loc) ? loc : [];
       const add = mc.filter(m => !L.some(x => x.t0 === m.t0 && x.dir === m.dir));
       if (add.length) { setPref("paper.manualClose", L.concat(add.map(m => ({ ...m, from: "robot" })))); plans.sims && plans.sims.clear && plans.sims.clear(); plans.osszSims = {}; setTimeout(() => { try { plans.runSim(key); } catch {} rerender(); }, 0); } } }
@@ -135,7 +137,7 @@ export function renderPaper(el, plans, key, rerender) {
       `<div class="seg" style="margin-top:4px">Részletesen: <button data-ab="A" class="${AB === "A" ? "on" : ""}">${RULES.v >= 4.76 ? CAND_NAME : RULES.v >= 4.69 ? "K2" : "A"} ${ALT === "A" ? "(összehasonlítás)" : "(élesben)"}</button><button data-ab="B" class="${AB === "B" ? "on" : ""}">${RULES.v >= 4.76 ? `K1 v${RULES.v.toFixed(2)}` : RULES.v >= 4.69 ? "K1" : "B"} ${ALT === "A" ? "(élesben)" : "(kísérlet)"}</button>` +
       (KIND === "elo" || !OS ? ` · <span class="muted">Élő kezdete:</span> <input type="datetime-local" data-livestart value="${(() => { const t = new Date(+getPref("paper.liveStart", 1795647600000)), z = n => String(n).padStart(2, "0"); return `${t.getFullYear()}-${z(t.getMonth() + 1)}-${z(t.getDate())}T${z(t.getHours())}:${z(t.getMinutes())}`; })()}">` : "") + `</div></div>`);
     // papír K1 ↔ robot, ugyanattól az időponttól (a robot mostani mérési szakaszának kezdete): mindkettő tőkeváltozása (realizált + lebegő)
-    { const R1 = cloudState().robot, rd = R1 && R1.data, K1s = ALT === "A" ? simA : sB, acc = rd && (rd.oneAccount || null), pr = acc && rd.accounts && rd.accounts[acc] && rd.accounts[acc].pnl;
+    { const R1 = myRobot(), rd = R1 && R1.data, K1s = ALT === "A" ? simA : sB, acc = rd && (rd.oneAccount || null), pr = acc && rd.accounts && rd.accounts[acc] && rd.accounts[acc].pnl;
       const cv = K1s && K1s.sb && K1s.sb.curve;
       if (pr && pr.since && cv && cv.length && cv[cv.length - 1][0] > pr.since) { const at = t => { let lo = 0, hi = cv.length - 1, r = cv[0][1]; while (lo <= hi) { const m = (lo + hi) >> 1; if (cv[m][0] <= t) { r = cv[m][1]; lo = m + 1; } else hi = m - 1; } return r; };
         const dR = pr.change != null ? pr.change : pr.eq - pr.eq0, rb0 = pr.eq0 != null ? pr.eq0 : pr.eq - dR, pb0 = at(pr.since), pe0 = (K1s.sb.start || 0) + pb0,   /* (2026-12-16 javítás) a curve EREDMÉNY, nem tőke – az arányosítás alapja a papír tőkéje (start + eredmény) */ kS = rd.mode === "live" && pe0 > 0 && rb0 > 0 ? rb0 / pe0 : 1,
