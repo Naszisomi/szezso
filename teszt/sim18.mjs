@@ -31,7 +31,7 @@ if (process.env.OF) globalThis.SZ_OF = JSON.parse(fs.readFileSync(process.env.OF
 if (process.env.LETRA_DIR) globalThis.SZ_LETRA = JSON.parse(fs.readFileSync(path.join(process.env.LETRA_DIR, path.basename(process.env.DATA || 'data/h18-hype.json', '.json') + '.json'), 'utf8'));
 // (2026-12-12, Zsófi: „Igen”) alapértelmezett mérés REÁLIS költséggel: limit (DCA, TP) maker 0,02 %, piaci kitöltés 0,05 % díj + 0,02 % csúszás
 //  = 0,07 % (a demón mért csúszás alapján). A régi, optimista költség: KOLTSEG=regi (a bájtra azonos alapnapló-ellenőrzéshez).
-if (process.env.KOLTSEG !== 'regi') REAL_V.taker = 0.0007;
+if (process.env.KOLTSEG !== 'regi') REAL_V.taker = Math.max(REAL_V.taker ?? 0, 0.0007);   // v4.99-től a szabály maga 0,09 %-kal számol (valódi költség) – ezt nem csökkenti
 Object.assign(REAL_V, JSON.parse(process.env.VJ || '{}'));
 const pm = Object.create(PlanManager.prototype);
 pm.data = new Map([["HYPE", { bars: f(dec(H.b1h)), bars4: f(dec(H.b4h)), bars15: f(agg(b5, 900000)), bars5: f(b5), daily: dec(H.d1) }]]);

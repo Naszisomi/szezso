@@ -111,7 +111,8 @@ export function* simulateSBGen(bars, cfg) {
   //  V.trueBeDays: csak az első tehermentesítés után ennyi napig (utána a régi, átlagár-alapú kilépés).
   //  V.trueBeGap: csak ha a valódi nullszaldó legfeljebb ennyire (arány) van az ártól – ha messzebb, reménytelen: a régi kilépés.
   const trueBe = (t, T, P) => { if (!V.trueBe || !t.trimN || !(t.open > 0)) return null; if (V.trueBeDays && T - t.trimT > V.trueBeDays * 86400000) return null; const net = (t.realized || 0) - (t.fees || 0); if (net >= 0) return null; const L = posStop(t.avg - t.dir * net / t.open, t.dir); if (V.trueBeGap && P > 0 && t.dir * (L - P) / P > V.trueBeGap) return null; return L; };
-  const posStop = (avg, d) => BEP != null ? avg + d * (avg * 2 * TAKER_ + 4 * tick + BEP) : avg + d * (avg * (MAKER + TAKER_) + 2 * tick);
+  const BTK = V.beTk ?? TAKER_, BMK = V.beMk ?? V.beTk ?? MAKER;   // V.beTk (mérés, 2026-12-17): a pozitív stop számolásában használt díj (alapból a valódi díj)
+  const posStop = (avg, d) => BEP != null ? avg + d * (avg * 2 * BTK + 4 * tick + BEP) : avg + d * (avg * (BMK + BTK) + 2 * tick);
   // kísérlet (V.pctRef, pl. 25): a dolláros célminimumok (0,3 $, 1 $, 1,5 $) az árszinthez igazítva – ennyi $-os árnál érvényes a régi érték
   const FL = (x, p) => V.pctRef ? x * p / V.pctRef : x;
   const lv = {}, lvPrev = {}, m15 = []; let c15 = null;
@@ -1570,7 +1571,11 @@ export function* simulateSBGen(bars, cfg) {
         if (sg) { const S1 = SUBS1(), eq0 = S1.reduce((x, s) => x + base(s, b.t) + (realSub[s] || 0), 0), pos = trades.filter(y => !y.ext && y.sub && y.state === "aktív" && y.open > 0).reduce((x, y) => x + y.dir * y.open, 0);
           const amt = depIn(b, e, eq0, pos, "erős belépő: a párna bejön"); if (amt) { const sb0 = S1.reduce((x, s) => x + sbal(s), 0), f = 1 + amt / Math.max(1, sb0);
             for (const l of t.legs) l.units *= f; t.bst = true; Object.assign(BST, { id: t.id, amt, n: BST.n + 1 }); wlog(t, `${side(t.dir)} ERŐS BELÉPŐ – +${Math.round(amt)} $ párna, méret × ${f.toFixed(2)} (${sg.why})`); } } }
-      if (V.lgB && t.dir > 0) { const Z = szZone(b.t + 300000, t.legs[0].p); if (Z.L != null && t.legs[0].p >= Z.L && t.legs[0].p <= Z.L * 1.03) { for (const l of t.legs) l.units *= V.lgB; (globalThis.__sz = globalThis.__sz || { ok: 0, no: 0 }).lg = ((globalThis.__sz.lg) || 0) + 1; wlog(t, `long erős támasznál (${f3(Z.L)}) – méret × ${V.lgB}`); } } }
+      if (V.lgB && t.dir > 0) { const Z = szZone(b.t + 300000, t.legs[0].p); if (Z.L != null && t.legs[0].p >= Z.L && t.legs[0].p <= Z.L * 1.03) { for (const l of t.legs) l.units *= V.lgB; if (V.lgBCap && (V.crashCap ?? cfg.crashCap)) {   // (2026-12-17, Zsófi: „De nem nyit majd túl nagy kereskedést, ugye?”) a nagyobbított kör is a krach-kereten belül marad
+          const ref = t.legs[0].p, eqC = V.oneAcct ? SUBS1().filter(a => a !== "P").reduce((x, a) => x + sizeEq0(a, tNow), 0) : sizeEq(t.sub, b.t);
+          const oth = trades.filter(x => x !== t && !x.ext && !x.hg && !x.msc && (V.oneAcct || x.sub === t.sub) && x.dir === t.dir && (x.state === "aktív" || x.state === "vár")).reduce((y, x) => y + Math.max(0, crashLoss(x, ref)), 0);
+          const allow = (V.crashEq ?? cfg.crashEq ?? 0.9) * eqC - oth, L = crashLoss(t, ref);
+          if (L > allow && L > 0) { const f = Math.max(1 / V.lgB, allow / L); for (const l of t.legs) l.units *= f; wlog(t, `long erős támasznál: a nagyobbítás a krach-kerethez csökkentve (× ${Math.round(V.lgB * f * 100) / 100})`); } } (globalThis.__sz = globalThis.__sz || { ok: 0, no: 0 }).lg = ((globalThis.__sz.lg) || 0) + 1; wlog(t, `long erős támasznál (${f3(Z.L)}) – méret × ${V.lgB}`); } } }
     if (V.shMin && k === 0 && t.filled === 0 && t.dir < 0 && !t.ext && t.legs[0].p < V.shMin) { t.state = "lejárt"; t.closeT = b.t; wlog(t, `short nem nyílik ${V.shMin} $ alatt`); return; }
     // V.mnt.blk (2026-12-16): amíg a DCA-mentés fut, a beragadt irányba nem nyílik új kör (a már futó körök lábai tölthetnek)
     if (V.mnt && V.mnt.blk && V.mnt.dca && MNT.on && k === 0 && t.filled === 0 && t.dir === MNT.d && !t.ext && t.sub && !MNT.ids.has(t.id)) { t.state = "lejárt"; t.closeT = b.t; wlog(t, `${side(t.dir)} nem nyílik: mentés fut ebben az irányban`); MNT.blkN = (MNT.blkN || 0) + 1; return; }
