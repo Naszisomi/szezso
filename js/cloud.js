@@ -157,11 +157,15 @@ export async function refreshRobot(force = false) {
   if (!force && Date.now() - robotAt < 60000) return;
   robotAt = Date.now(); st.robotBusy = true;
   try {
-    const fid = await folderId(), q = encodeURIComponent(`'${fid}' in parents and trashed=false and name='szezso-robot-allapot.json'`);
-    const l = await api(`/files?q=${q}&fields=files(id,modifiedTime)`), f = l.files && l.files[0];
-    if (!f) st.robot = { none: true, at: Date.now() };
-    else { const r = await fetch(`${API}/files/${f.id}?alt=media`, { headers: { Authorization: "Bearer " + st.token } });
-      if (!r.ok) throw new Error("letöltés " + r.status); st.robot = { data: await r.json(), mod: Date.parse(f.modifiedTime), at: Date.now() }; }
+    const fid = await folderId();
+    // (2026-12-17) két robot: Soma robotja (régi név) és a Zsófirobot (saját névvel) – mindkettő Zsófi Drive-jára ír
+    for (const [k, nm] of [["robot", "szezso-robot-allapot.json"], ["robot2", "szezso-robot-allapot-Zsofirobot.json"]]) {
+      try { const q = encodeURIComponent(`'${fid}' in parents and trashed=false and name='${nm}'`);
+        const l = await api(`/files?q=${q}&fields=files(id,modifiedTime)`), f = l.files && l.files[0];
+        if (!f) st[k] = { none: true, at: Date.now() };
+        else { const r = await fetch(`${API}/files/${f.id}?alt=media`, { headers: { Authorization: "Bearer " + st.token } });
+          if (!r.ok) throw new Error("letöltés " + r.status); st[k] = { data: await r.json(), mod: Date.parse(f.modifiedTime), at: Date.now() }; } }
+      catch (e) { st[k] = { ...(st[k] || {}), err: e.message, at: Date.now() }; } }
   } catch (e) { st.robot = { ...(st.robot || {}), err: e.message, at: Date.now() }; }
   st.robotBusy = false; emit();
 }

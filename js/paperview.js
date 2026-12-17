@@ -113,6 +113,8 @@ export function renderPaper(el, plans, key, rerender) {
   o.push(cloudBar());
   o.push(robotBar());
   o.push(robotPnl());
+  o.push(robotBar("robot2", "Zsófirobot (a te számládon)"));   // (2026-12-17) a második robot – csak ha már van állapota a Drive-on
+  o.push(robotPnl("robot2"));
   o.push(`<p style="float:right"><button data-backup="1" title="Minden beállítás, rajz, napló és az order flow felvétel ezen az eszközön – ezzel egy másik eszközre vagy törlés után visszatölthető">⇩ Teljes mentés</button> <label style="display:inline-block;border:1px solid #ccc;border-radius:6px;padding:4px 10px;cursor:pointer" title="Teljes mentés vagy Adat export fájl visszatöltése: a rajzok és az order flow összefésülődik a meglévőkkel, a többi beállítás a fájlból jön">⇧ Visszatöltés<input type="file" accept=".json,application/json" data-restore="1" style="display:none"></label> <button data-export="1">⇩ Export (elemzéshez)</button> <button data-export-data="1" title="A gyertyák, tervek és beállítások – ezzel a valódi napokon tesztelhetők a szabályok">⇩ Adat export (teszthez)</button> <button data-export-long="1" title="A HYPE 5m/15m/1h/4h/napi gyertyái a HYPE indulásáig (2024. 11. 29.) visszamenőleg: OKX X-Perp, előtte OKX HYPE-USDT spot, előtte MEXC (futures, majd spot), utána Binance futures, KuCoin spot, Bitget spot és Hyperliquid (ahol a korábbi forrás nem ér vissza); mellé a BTC (OKX BTC-USDT-SWAP) ugyanettől a naptól. Két fájlba menti (régebbi rész + utolsó 365 nap). 10–20 percig is tarthat. A tárolóhoz és a naplóhoz nem nyúl.">${longStatus || "⇩ Hosszú adat export (HYPE + BTC, teljes előzmény)"}</button> <button data-export-inc="1" title="Csak az előző (hosszú vagy kiegészítő) export óta eltelt rész, 1 nap átfedéssel: HYPE és BTC gyertyák minden idősíkon, OI/funding, rajzok, napló, egyenlegek, order flow a mély könyvvel. Pár másodperc. Claude a meglévő adatsorhoz fűzi.">${incStatus || `⇩ Kiegészítő export (${new Date(incSince()).toLocaleDateString("hu-HU")} óta)`}</button></p>`);
   o.push(`<h2>Papírkereskedés – HYPE</h2>`);
   if (globalThis.szezsoFlow) { const fl = globalThis.szezsoFlow.summary();
@@ -507,11 +509,12 @@ function download(out, name) {
 
 
 // ——— a robot állapota (Soma gépe → Zsófi Drive-ja) – csak olvasható, a papírszámlától teljesen független ———
-function robotBar() {
-  const c = cloudState(); if (!c.signedIn && !c.robot) return "";
+function robotBar(key = "robot", title = "Robot (Soma gépe)") {
+  const c = cloudState(); if (!c.signedIn && !c[key]) return "";
   if (c.signedIn) refreshRobot();   // legfeljebb percenként kérdez le
-  const R = c.robot, n = x => x == null || !isFinite(x) ? "–" : (+x).toLocaleString("hu-HU", { maximumFractionDigits: 2 }), t = x => x ? fmtT.format(x) : "–";
-  let h = `<div style="clear:both;border:1px solid #d8d2ee;background:#f7f5fd;border-radius:8px;padding:6px 10px;margin:4px 0 8px">🤖 <b>Robot (Soma gépe)</b> <span class="muted">– csak olvasható; a te papírszámládtól független</span> <button data-rb-ref="1">frissítés</button>`;
+  const R = c[key]; if (key !== "robot" && (!R || R.none)) return "";
+  const n = x => x == null || !isFinite(x) ? "–" : (+x).toLocaleString("hu-HU", { maximumFractionDigits: 2 }), t = x => x ? fmtT.format(x) : "–";
+  let h = `<div style="clear:both;border:1px solid #d8d2ee;background:#f7f5fd;border-radius:8px;padding:6px 10px;margin:4px 0 8px">🤖 <b>${esc(title)}</b> <span class="muted">– csak olvasható; a te papírszámládtól független</span> <button data-rb-ref="1">frissítés</button>`;
   if (!R) return h + `<br><span class="muted">Betöltés…</span></div>`;
   if (R.none) return h + `<br><span class="muted">Még nincs robot-állapot a Drive-on (a robot az első ciklus után tölti fel).</span></div>`;
   const d = R.data;
@@ -531,8 +534,8 @@ function robotBar() {
 
 // ——— a robot eredménye (2026-12-05, Zsófi kérése) – külön, könnyen átlátható rész: számlánként a nyitott pozíció, a lebegő,
 //  a realizált plusz/mínusz, díj, finanszírozás, tőke, élő megbízások. Az adat az OKX-ből jön (robot/pnl.mjs), nem visszaszámolt.
-function robotPnl() {
-  const R = cloudState().robot, d = R && R.data; if (!d || !d.accounts) return "";
+function robotPnl(key = "robot") {
+  const R = cloudState()[key], d = R && R.data; if (!d || !d.accounts) return "";
   const accs = Object.entries(d.accounts).filter(([, x]) => x.pnl); if (!accs.length) return "";
   const n = (x, k = 2) => x == null || !isFinite(x) ? "–" : (+x).toLocaleString("hu-HU", { minimumFractionDigits: k, maximumFractionDigits: k });
   const usd = x => x == null || !isFinite(x) ? "–" : `<b style="color:${x > 0.005 ? "#089981" : x < -0.005 ? "#F23645" : "#555"}">${x > 0.005 ? "+" : ""}${n(x)} $</b>`;
@@ -542,7 +545,7 @@ function robotPnl() {
   let h = `<div style="clear:both;border:1px solid #bfe3d6;background:#f3fbf8;border-radius:8px;padding:6px 10px;margin:4px 0 8px">📊 <b>Robot – eredmény</b> <span class="muted">(${d.mode === "demo" ? "DEMÓ, játékpénz" : d.mode === "live" ? "ÉLES" : "száraz futás"} · az OKX adataiból · ${tm(d.t)})</span>`;
   // 2026-12-07 (Zsófi: „kiírnád ezt a papíron követhetőre?”): a TELJES eredmény a robot indulása óta, egy helyen – ez szabályváltáskor sem ugrik
   // A robot első mérési szakaszának kezdete (12.05. 18:09) – amíg a robot nem küldi a pnl.first-öt, ebből számolunk (a robot saját státuszából)
-  const FIRST0 = FIRST0_, OPTC = OPTC_;
+  const FIRST0 = key === "robot" ? FIRST0_ : {}, OPTC = key === "robot" ? OPTC_ : [];   // Soma robotjának korai szakaszai – a Zsófirobotra nem
   const ONEA = d.oneAccount || null, F0 = a => ONEA && a === ONEA ? { t: Math.min(...Object.values(FIRST0).map(f => f.t)), eq0: Object.values(FIRST0).reduce((x, f) => x + f.eq0, 0) } : FIRST0[a];
   { const F = accs.map(([a, x]) => [a, x.pnl.first || (F0(a) && { ...F0(a), flows: 0, change: x.pnl.eq - F0(a).eq0, realized: x.pnl.eq - F0(a).eq0 - x.pnl.upl, periods: 2, periodT: x.pnl.since }), x.pnl]).filter(([, f]) => f);
     if (F.length) { const T = F.reduce((o, [, f, p]) => ({ eq0: o.eq0 + f.eq0, eq: o.eq + p.eq, ch: o.ch + f.change, re: o.re + f.realized, up: o.up + p.upl }), { eq0: 0, eq: 0, ch: 0, re: 0, up: 0 });

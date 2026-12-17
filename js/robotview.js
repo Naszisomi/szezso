@@ -3,6 +3,7 @@
 // több robot (2026-12-04): „Saját” (ezen az eszközön) és távoliak – pl. Soma gépe Tailscale-en át (https://…ts.net, „tailscale serve”).
 //  A lista és a hozzáférési kódok a „szezso.secret.robots” kulcson: a mentésből és a felhőből kimarad.
 import { FIRST0, OPTC } from "./optc.js";
+import { elemzesHtml, bindElemzes } from "./elemzes.js";
 const RK = "szezso.secret.robots";
 const robots = () => { try { const r = JSON.parse(localStorage.getItem(RK)); if (Array.isArray(r) && r.length) return r; } catch {} return [{ name: "Saját", url: "http://127.0.0.1:8787", token: "" }]; };
 const saveRobots = r => { try { localStorage.setItem(RK, JSON.stringify(r)); } catch {} };
@@ -116,6 +117,7 @@ function draw(el) {
     // (2026-12-10) nyitott körök, egyenként zárható (PIN)
     { const TR = (s.trades || []).filter(t => t.open > 0); if (TR.length) o.push(`<h3>Nyitott körök</h3>${TR.map(t => `<p style="margin:.2em 0">${esc(t.w)} <b>${t.dir > 0 ? "LONG" : "SHORT"}</b> ${fmt(t.open)} HYPE · átlag ${fmt(t.avg)} · TP ${fmt(t.tp)}${ro ? "" : ` <button data-cr="${t.id}">Kör zárása most (PIN)</button>`}</p>`).join("")}`); }
     o.push(fullView(s));
+    o.push(elemzesHtml(s, ro));   // (2026-12-17) Elemzés kártya
     // be- és kifizetés (2026-12-05): a robot az OKX-kivonatból magától felismeri; ha nem, itt rögzíthető (PIN)
     { const F = s.flows || [];
       o.push(`<h3>Befizetés, kivét</h3><p class="muted" style="margin:.2em 0">A robot az OKX-számlakivonatból 5 percen belül magától felismeri, és innentől az új tőkével méretez (a nyitott körök változatlanok). „Biztonságosan kivehető”: ennyi vehető ki úgy, hogy a mostani pozíciók ${(s.rules || 0) >= 4.76 ? "a stratégia stresszárán (long −75 %, de legalább −50 % és legfeljebb a 25-ös szintig; short 60 alatt +150 %, fölötte 150, de legalább +100 %) a tőke 60 %-án belül maradjanak" : "egy összeomlást (−50 % / +30 %) a tőke 90 %-án belül átvészeljenek"}. Kivenni a lezárt nyereségből érdemes, amikor kevés a nyitott kör.</p>`
@@ -130,6 +132,7 @@ function draw(el) {
     const r = robots(); r.push({ name, url: url.trim(), token: token.trim() }); saveRobots(r); cur = r.length - 1; poll(el); };
   const del = el.querySelector("[data-del]"); if (del) del.onclick = () => { if (!confirm(`„${R().name}” törlése a listából?`)) return; const r = robots(); r.splice(cur, 1); saveRobots(r); cur = 0; poll(el); };
   const tk = el.querySelector("[data-tok]"); if (tk) tk.onclick = () => { const t = prompt(`Hozzáférési kód a(z) „${R().name}” robothoz:`, R().token || ""); if (t == null) return; const r = robots(); r[cur] = { ...R(), token: t.trim() }; saveRobots(r); poll(el); };
+  bindElemzes(el, post); el.onelemzes = null; el.addEventListener("elemzes", () => draw(el), { once: true });
   el.querySelectorAll("[data-rtab]").forEach(b => b.onclick = () => { rtab = b.dataset.rtab; draw(el); });
   el.querySelectorAll("[data-racc]").forEach(b => b.onclick = () => { racc = b.dataset.racc; draw(el); });
   el.querySelectorAll("[data-fdel]").forEach(b => b.onclick = () => { if (!confirm("Ez a pénzmozgás téves volt, törlöd?")) return; const pin = prompt("PIN:"); if (pin) post(el, "/flowdel", { pin, idx: +b.dataset.fdel }); });

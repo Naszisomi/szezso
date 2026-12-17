@@ -30,6 +30,11 @@ const CFG_F = path.join(DATA_DIR, "config.json"), STATE_F = path.join(DATA_DIR, 
 const DEF = { mode: "dry", instId: "HYPE-USD_UM_XPERP-310523", start: Date.now(), accounts: { "Fő": 51000, "Al1": 51000 }, lever: 10,
   warnPct: 0.70, pausePct: 0.50, staleMs: 120000, port: 8787, deadman: 120, marginCcy: ["USDC", "USD"], autoUpdate: "demo", locked: false, token: null };
 const cfg = { ...DEF, ...(() => { try { return JSON.parse(fs.readFileSync(CFG_F, "utf8")); } catch { return {}; } })() };
+// (2026-12-17, Zsófi: „Nekem egy másik kell, Zsófirobot. 2 külön kereskedés.”) több robot egymás mellett: a config.json „robot” mezője a robot neve
+//  (pl. "Zsofirobot"). Ha meg van adva, a példányzár (peldany-<név>.json), a GitHub-állapot (allapot-<név>.json), a Drive-állapot és a Telegram-üzenetek
+//  a saját nevén mennek – így a két robot nem zárja ki és nem írja felül egymást. Név nélkül minden a régi (Soma robotja változatlan).
+// „cimke”: csak a Telegram-címke, a fájlokhoz nem nyúl (Soma robotjánál: "Somarobot")
+const RID = String(cfg.robot || "").replace(/[^A-Za-z0-9_-]/g, ""), LOCKF = RID ? `peldany-${RID}.json` : "peldany.json";
 fs.mkdirSync(DATA_DIR, { recursive: true });
 // hozzáférési kód a távoli nézéshez (Zsófi tabletje → Soma gépe, Tailscale-en): nélküle az állapot sem látszik
 if (!cfg.token) cfg.token = (await import("crypto")).randomBytes(18).toString("base64url");
@@ -133,7 +138,7 @@ const pin = process.env.SZEZSO_PIN || await ask("PIN: ");
 const keys = loadKeys(pin), demo = cfg.mode === "demo";
 log("indulás", deviceBound() ? "kulcsfájl: ehhez a géphez kötve (Windows DPAPI + PIN)" : `figyelmeztetés: a kulcsfájl NINCS géphez kötve${DPAPI ? "" : " (ezen a rendszeren nincs Windows DPAPI)"} – csak a PIN védi`);
 // (2026-12-13) a Telegram már itt indul, hogy az induláskori kulcs-elutasításról is szóljon
-if (keys.telegram) { try { const { Tg } = await import("./telegram.mjs"); tg = new Tg(keys.telegram); log("indulás", "Telegram: be (belépés, DCA, zárás, riasztás)"); } catch (e) { log("figyelmeztetés", "Telegram: " + e.message); } }
+if (keys.telegram) { try { const { Tg } = await import("./telegram.mjs"); tg = new Tg(keys.telegram); const TAG = String(cfg.cimke || RID || ""); if (TAG) { const s0 = tg.send.bind(tg); tg.send = (m, ...a) => s0(`[${TAG}] ${m}`, ...a); } log("indulás", "Telegram: be (belépés, DCA, zárás, riasztás)"); } catch (e) { log("figyelmeztetés", "Telegram: " + e.message); } }
 const ex = {}; for (const sub of Object.keys(cfg.accounts)) { const k = keys[sub + (demo ? ":demo" : "")]; if (k) ex[sub] = new Okx(k, { demo, name: sub }); }
 // 2026-12-08 (Zsófi: „a valóságban egy számlán, virtuálisan az eredeti koncepció szerint” – „maradjon a 60 %”): cfg.oneAccount = a valós
 //  OKX-számla neve (pl. "Fő"). A stratégia a cfg.accounts virtuális számláival számol (a v4.81 közös krach-kerettel), a robot MINDEN kört
@@ -151,7 +156,13 @@ if (ONE && ex[ONE] && !S.oneBal) { try { const [b0] = await ex[ONE].balance(), M
 //  a robot átvezeti a Tradingbe (egyszer; a config.json „loket” összegéig). Az átvezetést a számlakivonat (scanFlows) könyveli befizetésként.
 const LOKET_CCY = [].concat(cfg.marginCcy || ["USDC"])[0];
 if (ONE && ex[ONE] && +cfg.loket > 0 && cfg.loketAuto !== false) ex[ONE].allowFundToTrade(LOKET_CCY, +cfg.loket);
-const engFlows = () => !ONE ? S.flows : S.flows.filter(f => f.t >= (S.oneSince || 0)).flatMap(f => VIRT.map(v => ({ ...f, from: f.from === ONE ? v : f.from, to: f.to === ONE ? v : f.to, amt: f.amt / VIRT.length })));
+// v4.98 (Zsófi, 2026-12-17 – „a puffert sem kellene ki és bepakolászni, egyszerűen külön virtuális számlaként kellene kezelnie mindkettőt”): a párnaszámla.
+//  A config.json „parna” mezője = az induláskor már a Tradingben lévő párna (USDC); minden későbbi be- és kifizetés is a párnát (P) módosítja, nem a
+//  kereskedő virtuális számlákat. A méretezés így csak az induló tőkéből megy (× 23/12), a párna a cross számlán fedezet.
+const CUSH = REAL_V.cushP && ONE ? "P" : null;
+const engFlows = () => { if (!ONE) return S.flows; const L = S.flows.filter(f => f.t >= (S.oneSince || 0));
+  if (CUSH) return [...(+cfg.parna > 0 ? [{ t: S.oneSince || 0, from: "Külső", to: CUSH, amt: +cfg.parna }] : []), ...L.map(f => ({ ...f, from: f.from === ONE ? CUSH : f.from, to: f.to === ONE ? CUSH : f.to }))];
+  return L.flatMap(f => VIRT.map(v => ({ ...f, from: f.from === ONE ? v : f.from, to: f.to === ONE ? v : f.to, amt: f.amt / VIRT.length }))); };
 // a kereskedett szerződés (2026-12-05): élesben a beállított (cfg.instId). DEMÓBAN az OKX demó saját, AZONOS CSALÁDÚ
 //  szerződése – a demóban más a lejárati kód (pl. HYPE-USD_UM_XPERP-310801 a valós …-310523 helyett), a valós azonosító ott
 //  „nem létezik”. A gyertyák/árak továbbra is a valós szerződésről jönnek. Ha nincs egyező demó-szerződés: a robot NEM indul.
@@ -209,7 +220,7 @@ const eng = await makeEngine({ instId: cfg.instId, start: cfg.start, bal: ONE &&
 let OFL = null; try { const { startOfLog } = await import("./oflog.mjs"); OFL = await startOfLog({ dataDir: DATA_DIR, root: path.join(path.dirname(fileURLToPath(import.meta.url)), ".."), log, onBdd: e => { if (e.tf === "5m") return;   // Zsófi (2026-12-12): „az 5m medvés divergencia felesleges, 15m kellene. Így csak szemetel.”
     const TF = { "5m": 300000, "15m": 900000, "1h": 3600000 }[e.tf] || 300000;
     evt({ kind: "of", t: e.t + TF, sub: "", w: `medvés delta-divergencia (${e.tf})`, px: e.px, why: `order flow jelecske – csak jelzés, a kereskedést nem változtatja (delta ${e.delta}, volumen ${e.v})` });
-    if (e.tf === "1h" || e.tf === "15m") notify(`🟣 jelecske – medvés delta-divergencia (${e.tf})`, `ár: ${hu(e.px, 3)}\n${e.tf === "1h" ? "az órás" : "a 15 perces"} gyertya felfelé zárt, de az eladók voltak többen (delta ${e.delta} / volumen ${e.v})\ncsak jelzés – a robot kereskedését nem változtatja`); },
+    if (e.tf === "1h") notify(`🟣 jelecske – medvés delta-divergencia (${e.tf})`, `ár: ${hu(e.px, 3)}\n${e.tf === "1h" ? "az órás" : "a 15 perces"} gyertya felfelé zárt, de az eladók voltak többen (delta ${e.delta} / volumen ${e.v})\ncsak jelzés – a robot kereskedését nem változtatja`); },
   insts: [...new Set([cfg.instId, "HYPE-USDT-SWAP"])].map(instId => ({ instId, step: 0.01 })) }); } catch (e) { log("figyelmeztetés", "order flow napló: " + e.message); }
 if (ONE) log("indulás", `EGY CROSS SZÁMLA: ${ONE} – virtuális számlák: ${VIRT.map(v => `${v} ${Math.round((S.oneBal || cfg.accounts)[v])} $`).join(", ")}`);
 const status = { mode: cfg.mode, rules: RULES.v, instId: TRADE_ID, started: Date.now(), last: null, lastBar: null, price: null, accounts: {}, actions: [], paused: S.paused, halt: S.halt, errors: 0 };
@@ -234,7 +245,7 @@ if (keys.google) { try { drive = new Drive(loadClient(), keys.google.refresh); l
   catch (e) { log("figyelmeztetés", "Drive: " + e.message); } }
 // GitHub-állapot (2026-12-07): óránként (és szünetnél) a privát tárolóba – Claude óránkénti figyelése ebből olvas. Kulcs nincs benne.
 let gh = null, ghErr = null;
-if (keys.github) { try { gh = new GhState(keys.github); log("indulás", `GitHub-állapot: ${keys.github.repo} (óránként)`); } catch (e) { log("figyelmeztetés", "GitHub-állapot: " + e.message); } }
+if (keys.github) { try { gh = new GhState(RID ? { ...keys.github, path: `allapot-${RID}.json` } : keys.github); log("indulás", `GitHub-állapot: ${keys.github.repo} (óránként)`); } catch (e) { log("figyelmeztetés", "GitHub-állapot: " + e.message); } }
 // (2026-12-13, Zsófi: „ha Soma gépe tönkre menne … a laptop lesz a tartalék”) EGY PÉLDÁNY: a futó robot 2 percenként életjelet ír a privát
 //  tárolóba (peldany.json: melyik gép, mikor). Induláskor, ha egy MÁSIK gép 6 percen belül jelzett, ez a példány NEM indul (a két robot
 //  kétszer adna megbízást). Ha a másik gép 6 percnél régebben hallgat (kiesett), ez átveszi és szól. A futó példány minden életjelnél
@@ -243,14 +254,14 @@ const HOST = (await import("os")).hostname() + ":" + (await import("crypto")).cr
 let peerLock = null;
 if (cfg.mode !== "dry") {
   if (!gh) log("figyelmeztetés", "nincs GitHub-állapot beállítva – az „egy példány” védelem és a külső életjel-figyelés NEM működik (node robot/keys.mjs github)");
-  else { let j = null; try { const t = await gh.getText("peldany.json"); j = t ? JSON.parse(t) : null; } catch (e) { log("figyelmeztetés", "példány-ellenőrzés: " + e.message); }
+  else { let j = null; try { const t = await gh.getText(LOCKF); j = t ? JSON.parse(t) : null; } catch (e) { log("figyelmeztetés", "példány-ellenőrzés: " + e.message); }
     if (j && j.host !== HOST && Date.now() - j.t < 6 * 60000) { const m = `egy MÁSIK gép (${j.host}) ${Math.round((Date.now() - j.t) / 1000)} mp-e még futtatta a robotot – ez a példány nem indul, nehogy kétszer adjon megbízást. Ha a másik gép tényleg leállt, 6 perc múlva próbáld újra.`;
       log("vészleállító", m); console.log("\n" + m + "\n"); if (tg) await tg.send("⛔ szezso – a tartalék gép NEM indult: " + m).catch(() => {}); process.exit(2); }
     if (j && j.host !== HOST) { log("indulás", `átvétel: az előző gép (${j.host}) ${Math.round((Date.now() - j.t) / 60000)} perce hallgat – ez a gép (${HOST}) viszi tovább`); if (tg) tg.send(`🔁 szezso – ÁTVÉTEL: a robot mostantól ezen a gépen fut (${HOST}); az előző (${j.host}) ${Math.round((Date.now() - j.t) / 60000)} perce nem jelzett.`).catch(() => {}); }
-    const beat = async () => { try { const t = await gh.getText("peldany.json"), o = t ? JSON.parse(t) : null;
+    const beat = async () => { try { const t = await gh.getText(LOCKF), o = t ? JSON.parse(t) : null;
         if (o && o.host !== HOST && o.t > (peerLock || 0)) { const m = `egy másik gép (${o.host}) vette át a robotot – ez a gép (${HOST}) kilép, nem ad több megbízást (a függő megbízásokat a másik gép kezeli)`;
           log("vészleállító", m); if (tg) await tg.send("🛑 szezso – KÉT ROBOT: " + m).catch(() => {}); process.exit(2); }
-        peerLock = Date.now(); await gh.putText("peldany.json", JSON.stringify({ host: HOST, t: peerLock, mode: cfg.mode, v: RULES.v }), "életjel"); }
+        peerLock = Date.now(); await gh.putText(LOCKF, JSON.stringify({ host: HOST, t: peerLock, mode: cfg.mode, v: RULES.v }), "életjel"); }
       catch (e) { log("figyelmeztetés", "életjel (GitHub): " + e.message); } };
     peerLock = Date.now();   // ami most a fájlban van, az ennél régebbi – csak az ezután más gép által írt bejegyzés számít átvételnek
     await beat(); setInterval(beat, 120000); } }
@@ -290,7 +301,7 @@ async function pushGh(force) {
 async function pushDrive() {
   pushGh();
   if (!drive) return;
-  try { await drive.put("szezso-robot-allapot.json", { v: 1, t: Date.now(), ...status, capital: cfg.accounts, start: cfg.start, instId: TRADE_ID, log: recent.slice(-40) });
+  try { await drive.put(RID ? `szezso-robot-allapot-${RID}.json` : "szezso-robot-allapot.json", { v: 1, t: Date.now(), ...status, capital: cfg.accounts, start: cfg.start, instId: TRADE_ID, log: recent.slice(-40) });
     if (driveErr) { log("Drive", "a feltöltés újra működik"); driveErr = null; } }
   catch (e) { if (!driveErr) log("figyelmeztetés", "Drive-feltöltés sikertelen (a kereskedést nem érinti): " + e.message); driveErr = e.message; }
 }
@@ -445,7 +456,7 @@ async function cycle() {
   if (running) return; running = true; const t0 = Date.now();
   try {
     if (fs.existsSync(path.join(DATA_DIR, "STOP"))) { if (!S.halt) { S.halt = true; saveState(); log("vészleállító", "STOP fájl – minden függő megbízás törlése, új nem nyílik"); } }
-    eng.setFlows(engFlows()); eng.setManual(S.manualClose || []);
+    eng.setFlows(engFlows()); eng.setManual(S.manualClose || []); eng.setAnalysis(S.elemzes || []); eng.setDrawings(S.rajzok || []);
     const { sim, lastBar, price, ms: MS } = await eng.run(); 
     // 2026-12-08 (Zsófi: „Somáét úgy mutatni, ahogy az enyémet a papíron”): a stratégia nyitott körei a Robot oldalhoz (körönként, virtuális számlával)
     try { status.trades = ((sim.sb && sim.sb.trades) || []).filter(t => t.state === "aktív" && t.sub && (t.open > 0 || (t.legs && t.filled < t.legs.length))).map(t => { const L = t.legs && t.legs[t.filled || 0];
@@ -595,7 +606,8 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
     stratAcc(sim, lastBar); dailyCmp(); if (!status.cmp && S.cmp) status.cmp = S.cmp.slice(-14);
     if (ONE) { status.oneBal = S.oneBal || null; status.oneSince = S.oneSince || null; }
     status.events = (S.events || []).slice(-150);
-    status.manualClose = (S.manualClose || []).slice(-30);   // (2026-12-11) a papír is átveszi a robot kézi zárásait
+    status.manualClose = (S.manualClose || []).slice(-30);
+    status.elemzes = { kartyak: (S.elemzes || []).slice(-5), rajzok: (S.rajzok || []).length, at: S.elemzesAt || null, who: S.elemzesWho || null };   // (2026-12-11) a papír is átveszi a robot kézi zárásait
     { const d0 = dayStartBudapest(), B = S.bills || [], T = B.filter(b => b.t >= d0), sum = {};
       for (const b of T) { const k = b.type === 2 ? "kereskedés" : b.type === 8 ? "funding" : b.type === 1 || b.type === 6 ? "átvezetés" : b.tn; const z = sum[k] = sum[k] || { pnl: 0, fee: 0, chg: 0, n: 0 }; z.pnl += b.pnl; z.fee += b.fee; z.chg += b.chg; z.n++; }
       status.bills = B.slice(-150); status.billDay = { t: d0, sum };
@@ -650,6 +662,12 @@ http.createServer((req, res) => {
       S.manualClose = (S.manualClose || []).filter(m => Date.now() - m.T < 7 * 86400000); S.manualClose.push({ t0: tr.t0, dir: tr.dir, T: Date.now(), w: tr.w, who }); saveState();
       log("kézi zárás", `${tr.w} ${tr.dir > 0 ? "long" : "short"} ${tr.open} HYPE @ ${tr.avg} – a Robot fülről (PIN; forrás: ${who}) – a következő lezárt 5m gyertyán, piaci áron`);
       cycle(); return r(200, "Rendben: a kör a következő lezárt 5 perces gyertya után piaci áron zár (legfeljebb ~5 perc)."); }
+    // (2026-12-17, Zsófi) az Elemzés kártyák és a rajzok átvétele az appból (PIN) – a stratégia a következő ciklustól ezekkel számol
+    if (req.url === "/analysis") { const cards = Array.isArray(j.cards) ? j.cards.slice(-50) : null, dr = Array.isArray(j.drawings) ? j.drawings.slice(-500) : null;
+      if (!cards && !dr) return r(400, "Nincs mit átvenni.");
+      if (cards) S.elemzes = cards; if (dr) S.rajzok = dr; S.elemzesAt = Date.now(); S.elemzesWho = who; saveState();
+      log("elemzés", `átvéve: ${cards ? cards.length + " kártya" : ""}${cards && dr ? ", " : ""}${dr ? dr.length + " rajz" : ""} (PIN; forrás: ${who})`); cycle();
+      return r(200, `Átvéve: ${cards ? cards.length + " Elemzés kártya" : ""}${cards && dr ? " és " : ""}${dr ? dr.length + " rajz" : ""}. A robot a következő ciklustól ezekkel számol.`); }
     if (req.url === "/resume") { S.paused = false; S.halt = false; S.warned = {}; try { fs.unlinkSync(path.join(DATA_DIR, "STOP")); } catch {} saveState(); log("folytatás", `a Robot fülről (PIN; forrás: ${who})`); cycle(); return r(200, "Folytatás."); }
     if (req.url === "/closeall") { S.halt = true; saveState(); log("mindent lezár", `a Robot fülről (PIN, dupla megerősítés; forrás: ${who})`);
       for (const [sub, o] of Object.entries(ex)) { try { const a = await readActual(o, TRADE_ID); const acts = a.orders.filter(x => (x.clOrdId || "").startsWith("sz")).map(x => ({ type: "cancel", clOrdId: x.clOrdId, why: "mindent lezár" }))
