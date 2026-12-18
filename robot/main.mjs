@@ -83,6 +83,17 @@ let NEXTIN = [], STARTMSG = false, NEWSARGS = null;
 { const U = S.updRestart; S.updRestart = null; if (U && Date.now() - U.t < 15 * 60000 && U.v === RULES.v) STARTMSG = true; }   // a még nem töltött (várakozó) belépők a legutóbbi ciklusból – a zárásüzenet „várható új belépő” sorához
 // (2026-12-17) egy lezárt kör VALÓDI eredménye a tőzsdei töltésekből (S.events „töltés”): a kör első töltése előtti 2 perctől a zárásig (+5 perc),
 //  az irányának megfelelő (long/short) töltések – csak ha a kör élete alatt nem futott vele azonos irányú másik kör (különben közös a pozíció: amb)
+// (2026-12-17, Zsófi: „Dca igen meg pozitív stop, tp nem”) a stratégia futó köreinek VALÓDI tőzsdei átlagára a saját nyitó töltéseikből
+//  (a kör első töltése előtti 2 perctől most-ig, az iránynak megfelelő vételek/eladások). Csak ha a kör egyedül futott az irányában – közös
+//  pozíciónál a töltés nem rendelhető egy körhöz, ott a stratégia átlagára marad (ezt a robot naplózza).
+function realAvgMap() { const all = (NEWSARGS && NEWSARGS[2]) || [], out = {};
+  const act = all.filter(t => t.state === "aktív" && t.open > 0 && t.fills && t.fills.length);
+  for (const t of act) { const ps = t.dir > 0 ? "long" : "short", t0 = t.fills[0].t - 120000;
+    if (act.some(x => x !== t && x.dir === t.dir)) { log("valódi átlagár", `${t.window || "kör"}: azonos irányú másik kör is fut – a pozitív stop a stratégia átlagárából számol`); continue; }
+    const F = (S.events || []).filter(e => e.kind === "töltés" && e.posSide === ps && (e.side === "buy") === (t.dir > 0) && e.t >= t0), q = F.reduce((a, e) => a + e.hype, 0);
+    const E0 = F.filter(e => e.t <= t.fills[0].t + 600000), qe = E0.reduce((a, e) => a + e.hype, 0);   // a belépő (első) töltései: a DCA-igazításhoz
+    if (q > 0) out[`${t.window || ""}|${t.dir}|${t.fills[0].t}|${t.sub || ""}`] = { a: +(F.reduce((a, e) => a + e.px * e.hype, 0) / q).toFixed(4), e: qe > 0 ? +(E0.reduce((a, e) => a + e.px * e.hype, 0) / qe).toFixed(4) : null }; }
+  return out; }
 function realIn(t) { const ps = t.dir > 0 ? "long" : "short", t0 = t.fills[0].t - 120000, t1 = t.fills[0].t + 600000;
   const F = (S.events || []).filter(e => e.kind === "töltés" && e.posSide === ps && (e.side === "buy") === (t.dir > 0) && e.t >= t0 && e.t <= t1), q = F.reduce((a, e) => a + e.hype, 0);
   return q > 0 ? { q, px: F.reduce((a, e) => a + e.px * e.hype, 0) / q, slip: F.some(e => e.slip != null) ? F.reduce((a, e) => a + (e.slip || 0), 0) : null } : null; }
@@ -109,11 +120,12 @@ function tradeNews(trades, price, all) {
     if (first || (was && was.z) || (!was && (lastT < old || t.fills[0].t < Date.now() - 20 * 60000))) { if (!was) { S.tn[k] = { f, z: closed }; ch = true; } continue; }   // múltbeli (30 percnél régebbi) kör: nem üzen
     const net = (t.realized || 0) - (t.fees || 0), f0 = t.fills[0], w = /\b(long|short)\b/i.test(t.window || "") ? (t.window || "kör") : `${t.window || "kör"} ${sideHu(t.dir)}`;
     // (2026-12-17) a BELÉPÉS-üzenet a VALÓDI tőzsdei töltést is mutatja: ha a nyitó töltés még nem látszik, legfeljebb ~4 percig vár vele
-    const RI = !was ? realIn(t) : null; if (!was && !RI && !closed && Date.now() - f0.t < 240000) continue;
+    const RI = !was ? realIn(t) : null; if (!was && !RI && !closed && !S.halt && !S.paused) { S.tnW = S.tnW || {}; S.tnW[k] = S.tnW[k] || Date.now(); if (Date.now() - S.tnW[k] < 240000) continue; }   // JAVÍTVA (2026-12-17 este): a várakozás az észleléstől számít, nem a stratégia gyertyájától
     if (!was) { S.tn[k] = { f, z: closed }; ch = true;
       evt({ kind: "belépés", sub: t.sub, w, dir: t.dir, px: f0.p, hype: f0.qty, why: t.why ? String(t.why).slice(0, 160) : "" });
       const ofl = ofNote(t.dir);
-      notify(`🟢 BELÉPÉS – ${w}`, `számla: ${t.sub}\n${RI ? `valódi töltés (OKX): ${hu(RI.px, 3)} · ${hu(RI.q, 1)} HYPE${RI.slip != null ? ` · csúszás ${RI.slip >= 0 ? "+" : ""}${hu(RI.slip)} $` : ""}\nstratégia belépője: ${hu(f0.p, 3)}` : `belépési ár (stratégia): ${hu(f0.p, 3)} – a tőzsdei töltés még nem látszik`}\nméret: ${hu(f0.qty, 1)} HYPE (~${hu(f0.qty * f0.p, 0)} $)\nTP1: ${tpTxt(t)}\nkövetkező DCA: ${nextDca(t)}${t.why ? "\nmiért: " + String(t.why).slice(0, 160) : ""}${ofl ? "\n" + ofl : ""}`, "tn-open:" + k);
+      if (S.halt || S.paused) { notify(`📝 PAPÍR – ${w} (szünetben, a tőzsdén NEM nyílt)`, `számla: ${t.sub}\na stratégia belépője: ${hu(f0.p, 3)} · ${hu(f0.qty, 1)} HYPE\nFolytatás előtt: Robot fül → Nyitott körök → „Kör zárása most (PIN)”, különben a robot piaci áron megveszi`, "tn-open:" + k); if (!closed) continue; }
+      else notify(`🟢 BELÉPÉS – ${w}`, `számla: ${t.sub}\n${RI ? `valódi töltés (OKX): ${hu(RI.px, 3)} · ${hu(RI.q, 1)} HYPE${RI.slip != null ? ` · csúszás ${RI.slip >= 0 ? "+" : ""}${hu(RI.slip)} $` : ""}\nstratégia belépője: ${hu(f0.p, 3)}` : `belépési ár (stratégia): ${hu(f0.p, 3)} – a tőzsdei töltés még nem látszik`}\nméret: ${hu(f0.qty, 1)} HYPE (~${hu(f0.qty * f0.p, 0)} $)\nTP1: ${tpTxt(t)}\nkövetkező DCA: ${nextDca(t)}${t.why ? "\nmiért: " + String(t.why).slice(0, 160) : ""}${ofl ? "\n" + ofl : ""}`, "tn-open:" + k);
       if (!closed) continue; }
     else if (f > was.f && !closed) { was.f = f; ch = true; const lf = t.fills[t.fills.length - 1];
       evt({ kind: "dca", sub: t.sub, w, dir: t.dir, n: f - 1, px: lf.p, hype: lf.qty });
@@ -480,6 +492,7 @@ async function cycle() {
   if (running) return; running = true; const t0 = Date.now();
   try {
     if (fs.existsSync(path.join(DATA_DIR, "STOP"))) { if (!S.halt) { S.halt = true; saveState(); log("vészleállító", "STOP fájl – minden függő megbízás törlése, új nem nyílik"); } }
+    try { eng.setRealAvg(realAvgMap()); } catch (e) { log("figyelmeztetés", "valódi átlagár: " + e.message); }
     eng.setFlows(engFlows()); eng.setManual(S.manualClose || []); eng.setAnalysis(S.elemzes || []); eng.setDrawings(S.rajzok || []);
     const { sim, lastBar, price, ms: MS } = await eng.run(); 
     // 2026-12-08 (Zsófi: „Somáét úgy mutatni, ahogy az enyémet a papíron”): a stratégia nyitott körei a Robot oldalhoz (körönként, virtuális számlával)
@@ -505,7 +518,7 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
     if (evp && S.evLogged !== evp.from) { S.evLogged = evp.from; log("szünet", `esemény-szünet ${new Date(evp.to).toLocaleString("hu-HU", { timeZone: "Europe/Budapest" })}-ig: ${evp.why} – új kör nem nyílik, a nyitottak futnak`); }
     const keepEv = evp ? t => (t.fills[0] && t.fills[0].t < evp.from) || /Eseménykereskedés/.test(t.window || "") : null;   // az eseménykereskedés (v4.82) a szünetben is nyithat
     const keepP = S.paused ? t => (t.fills[0] && t.fills[0].t < (S.pausedAt || 0)) || PAUSE_OK.test(t.window || "") : null;
-    const want = desiredState(sim, { rkSplit: 0.5, keep: keepEv && keepP ? t => keepEv(t) && keepP(t) : keepEv || keepP }); status.actions = [];
+    const want = desiredState(sim, { rkSplit: 0.5, noPend: !!(S.paused || S.halt), keep: keepEv && keepP ? t => keepEv(t) && keepP(t) : keepEv || keepP }); status.actions = [];
     if (ONE) { const m = { pos: { long: 0, short: 0 }, orders: [] }; status.virtual = {};
       for (const v of VIRT) { const w = want[v]; if (!w) continue; m.pos.long += w.pos.long; m.pos.short += w.pos.short; m.orders.push(...w.orders); status.virtual[v] = { long: w.pos.long, short: w.pos.short, orders: w.orders.length }; }
       for (const k of Object.keys(want)) if (!VIRT.includes(k)) delete want[k]; for (const v of VIRT) delete want[v]; want[ONE] = m; status.oneAccount = ONE; }

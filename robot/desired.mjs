@@ -7,11 +7,12 @@
 //  hozza be piaci megbízással (reconcile.mjs).
 export const slOf = t => t.stop ?? t.be2 ?? t.rkBe ?? t.be ?? null;
 
-export function desiredState(sim, { rkSplit = 0.5, keep = null } = {}) {
+export function desiredState(sim, { rkSplit = 0.5, keep = null, noPend = false } = {}) {
   const out = {};
   const acc = sub => out[sub] || (out[sub] = { pos: { long: 0, short: 0 }, orders: [] });
   for (const t of sim.sb.trades) {
-    if (t.state !== "aktív" || !t.sub || (keep && !keep(t))) continue;
+    // (2026-12-17) az előre kitett nyílhegy-limit (függő kör) is kimegy a tőzsdére – ugyanott tölt, ahol a stratégia számol vele
+    if (!(t.state === "aktív" || (t.state === "vár" && t.nyh && t.limExp)) || !t.sub || (keep && !keep(t))) continue;
     const a = acc(t.sub), side = t.dir > 0 ? "long" : "short", open = t.open || 0;
     a.pos[side] += open;
     // következő láb (limit)
@@ -24,5 +25,8 @@ export function desiredState(sim, { rkSplit = 0.5, keep = null } = {}) {
       if (sl > 0) a.orders.push({ tid: t.id, kind: "S", side, reduce: true, stop: true, px: sl, qty: open, why: `${t.window || "kör"} – stop` });
     }
   }
+  // (2026-12-17) a stratégia függő nyílhegy-belépői: limit a stratégia szintjén, előre kiszámolt mérettel – ott tölt, ahol a stratégia számol
+  for (const p of (noPend ? [] : sim.sb.pendLim || [])) {   // szünetben / vészleállítva nincs új függő belépő if (!p.sub || !(p.qty > 0) || !(p.px > 0)) continue;
+    acc(p.sub).orders.push({ tid: "nyh:" + p.dir + ":" + p.px, kind: "L0", side: p.dir > 0 ? "long" : "short", reduce: false, px: p.px, qty: p.qty, why: p.why }); }
   return out;
 }

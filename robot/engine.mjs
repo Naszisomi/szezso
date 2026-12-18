@@ -57,6 +57,8 @@ export async function makeEngine(cfg, f = okx) {
     setManual(list) { localStorage.setItem("szezso.paper.manualClose", JSON.stringify((list || []).map(m => ({ t0: m.t0, dir: m.dir, T: m.T })))); },
     // (2026-12-17, Zsófi: „a robotnak is látnia kellett”) az app Elemzés kártyái és rajzai – a Robot fülről PIN-nel küldve
     setAnalysis(list) { localStorage.setItem("szezso.elemzes.HYPE", JSON.stringify(list || [])); },
+    // (2026-12-17) a körök valódi tőzsdei átlagára (a pozitív stop ebből számol)
+    setRealAvg(map) { localStorage.setItem("szezso.paper.realAvg", JSON.stringify(map || {})); },
     setDrawings(list) { localStorage.setItem("szezso.draw.HYPE", JSON.stringify(list || [])); },
     setFlows(list) { localStorage.setItem("szezso.paper.transfers", JSON.stringify((list || []).map(f => ({ t: f.t, from: f.from, to: f.to, amt: f.amt })))); },
     // friss gyertyák és a stratégia futtatása; visszaadja a szimulációt (sim.sb.trades, events…) és az adat frissességét
