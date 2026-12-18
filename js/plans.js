@@ -419,8 +419,13 @@ export class PlanManager {
     const arrowDir = t => { let best = null; for (const a of arrows) { const q = a.pts[a.pts.length - 1], p0 = a.pts[a.pts.length - 2]; if (a.fin > t || q.p === p0.p || Math.abs(q.t - t) > 86400000) continue; if (!best || Math.abs(q.t - t) < Math.abs(best.q.t - t)) best = { q, dir: q.p < p0.p ? 1 : -1 }; } return best ? best.dir : 0; };
     // v4.98 (Zsófi, 2026-12-17 – „lefelé is van még nyilam … nézem az irányváltást, szedek ki nyilakat”): a most élő nyíl – a rajzolás óta, amíg az ár
     //  el nem érte a hegyét (hitAt), és a hegy ideje + 24 óra le nem telt; több élő közül a legutóbb rajzolt. Iránya = a mozgás iránya a hegyéig.
+    // (2026-12-18, Zsófi: „Az is szabály, hogy nem pont a nyíl vége.” – „Igen”) a nyíl a hegye körüli ±0,5 %-os zónában már elértnek számít
+    //  (ott a fordulós belépő engedett) – a robot is a saját 5m gyertyáiból számolja, nem csak a chart által megjelölt pontos érintést (hitAt)
+    const ZH = new Map(), zHit = a => { if (ZH.has(a)) return ZH.get(a); const P = a.pts, q = P[P.length - 1], pr = P[P.length - 2], dr = Math.sign(q.p - pr.p); let h = a.hitAt ?? Infinity;
+      if (dr) { const from = a.at ?? a.fin ?? P[0].t; for (const b of d.bars5 || []) { if (b.t + 1 < from || b.done === false || b.t >= h) continue; if (dr > 0 ? b.h >= q.p * 0.995 : b.l <= q.p * 1.005) { h = b.t; break; } } }
+      ZH.set(a, h); return h; };
     const arrowAct = t => { let best = null; for (const a of arrows) { const q = a.pts[a.pts.length - 1], p0 = a.pts[0]; if (a.fin > t || q.p === p0.p) continue;
-        if (a.hitAt != null && a.hitAt <= t) continue; if (Math.max(...a.pts.map(z => z.t)) + 86400000 < t) continue;
+        if (zHit(a) <= t) continue; if (Math.max(...a.pts.map(z => z.t)) + 86400000 < t) continue;
         if (!best || a.fin > best.fin) best = { fin: a.fin, dir: q.p > p0.p ? 1 : -1, tip: q.p }; } return best; };
     // v4.98 Elemzés kártya (Zsófi, 2026-12-17 – „a tegnapi elemzésem általad leírt verzióját kellett volna megkapnia” → „Megépíthetjük most”):
     //  szezso.elemzes.<key> = [{ id, at, dir (1/-1), inval, conf, targets: [], days, setups: [{ dir, entry, dcas: [], tp, stop }], note }]. Élő kártya:
