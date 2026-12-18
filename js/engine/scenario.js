@@ -3,7 +3,7 @@
 //  VPOC-ig (~81), januári SOW (C1: 38-ig, C2: 54), Spring a jan. 27–febr. 3-i Gann-ablakban, Test, kitörés 77 fölött (SOS ~90),
 //  LPS ~78, ST ~108; utána két ág: reakk (a kék „lehetséges”, 2028-ra 135–150) vagy disztribúció a rajz szintjein, a 38–48-as
 //  zónáig. Tervrajz, nem jel: a robot nem ebből kereskedik.
-const D = s => Date.parse(s + "T00:00:00Z");
+const D = s => Date.parse(s.length > 10 ? s : s + "T00:00:00Z");
 const COMMON = (low, test) => [["2026-12-13", 70.5, ""], ["2026-12-17", 64.0, ""], ["2026-12-23", 81.3, "VPOC"], ["2027-01-15", 66.0, ""],
   ["2027-01-21", 72.0, ""], ["2027-01-31", low, "SOW / Spring"], ["2027-02-10", test, "Test"], ["2027-03-22", 90.0, "SOS"], ["2027-04-08", 78.0, "LPS"],
   ["2027-04-29", 108.0, "ST"]];
@@ -15,6 +15,13 @@ export const SCEN = {
   C1: { name: "C1 (SOW 38)", pts: COMMON(38.0, 48.0), color: "#F23645" },
   R: { name: "reakk", pts: REAKK, color: "#089981" },
   D: { name: "disztribúció", pts: DISZT, color: "#9C27B0" },
+};
+// (2026-12-18, Zsófi: „Stratégiához a wyckoff verziók mellé.” – a 15m rajza 11:58-kor, rajzok/forgatokonyv/2026-12-18_1158): rövid távú pálya –
+//  a kis szimmetrikus háromszögből (63,0–63,6) lefelé: zöld nyíl ~61,0, lila támasz ~60,5, nyílhegyek ~59,8; felfelé ág: a sárga nyíl ~64,7.
+//  Az időpontok a chartról becsültek (UTC). Tervrajz, nem jel.
+export const SCEN_SHORT = {
+  le: { name: "12-18 rajz – lefelé", pts: [["2026-12-18T15:30:00Z", 61.0, "zöld nyíl"], ["2026-12-18T21:00:00Z", 60.5, "lila támasz"], ["2026-12-19T06:00:00Z", 59.8, "nyílhegyek"]], color: "#F23645" },
+  fel: { name: "12-18 rajz – felfelé", pts: [["2026-12-18T15:00:00Z", 64.7, "sárga nyíl"]], color: "#FBC02D" },
 };
 export const SCEN_LEVELS = [[81.3, "VPOC (1D)"], [90, "90 – fölötte a short a nagyobb"], [60, "60 – alatta a long a nagyobb"], [51.06, "51 – az 1. reakk alja (söprés?)"],
   [48, "SOW-zóna teteje (48)"], [38, "SOW-zóna alja (38)"], [110, "a folyosó teteje (110)"]];
@@ -39,6 +46,8 @@ export function scenarioLayer(bars) {
   path([c1[k], c1[k + 1], next], { t: D(prev[0]), p: prev[1] }, SCEN.C1.color, 1, "dotted", true);
   path(SCEN.R.pts, endC2, SCEN.R.color, 1, "dashed", true);
   path(SCEN.D.pts, endC2, SCEN.D.color, 1, "dashed", true);
+  path(SCEN_SHORT.le.pts, start, SCEN_SHORT.le.color, 2, "dashed", true);
+  path(SCEN_SHORT.fel.pts, start, SCEN_SHORT.fel.color, 1, "dotted", true);
   for (const [p, text] of SCEN_LEVELS) items.push({ type: "hline", p, color: "#787B86", style: "dotted", width: 1, text: `Forgatókönyv: ${text}`, t1: last.t });
   return items;
 }
