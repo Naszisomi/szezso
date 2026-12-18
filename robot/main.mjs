@@ -124,7 +124,8 @@ function realAvgMap() { const all = (NEWSARGS && NEWSARGS[2]) || [], out = {};
     if (act.some(x => x !== t && x.dir === t.dir)) { log("valódi átlagár", `${t.window || "kör"}: azonos irányú másik kör is fut – a pozitív stop a stratégia átlagárából számol`); continue; }
     const F = (S.events || []).filter(e => e.kind === "töltés" && e.posSide === ps && (e.side === "buy") === (t.dir > 0) && e.t >= t0), q = F.reduce((a, e) => a + e.hype, 0);
     const E0 = F.filter(e => e.t <= t.fills[0].t + 600000), qe = E0.reduce((a, e) => a + e.hype, 0);   // a belépő (első) töltései: a DCA-igazításhoz
-    if (q > 0) out[`${t.window || ""}|${t.dir}|${t.fills[0].t}|${t.sub || ""}`] = { a: +(F.reduce((a, e) => a + e.px * e.hype, 0) / q).toFixed(4), e: qe > 0 ? +(E0.reduce((a, e) => a + e.px * e.hype, 0) / qe).toFixed(4) : null }; }
+    // t: az első valódi töltés ideje – a stratégia csak az ezután záruló gyertyákra használja a valódi átlagot (2026-12-18 este)
+    if (q > 0) out[`${t.window || ""}|${t.dir}|${t.fills[0].t}|${t.sub || ""}`] = { a: +(F.reduce((a, e) => a + e.px * e.hype, 0) / q).toFixed(4), e: qe > 0 ? +(E0.reduce((a, e) => a + e.px * e.hype, 0) / qe).toFixed(4) : null, t: Math.min(...F.map(e => e.t)) }; }
   return out; }
 function realIn(t) { const ps = t.dir > 0 ? "long" : "short", t0 = t.fills[0].t - 120000, t1 = t.fills[0].t + 600000;
   const F = (S.events || []).filter(e => e.kind === "töltés" && e.posSide === ps && (e.side === "buy") === (t.dir > 0) && e.t >= t0 && e.t <= t1), q = F.reduce((a, e) => a + e.hype, 0);
@@ -150,7 +151,14 @@ function tradeNews(trades, price, all) {
     // (2026-12-15, Zsófi: „a kijelzésből és az összegből kiszednéd?”) csak-papír kör: vészleállítva vagy szünetben jelent meg, és élesben (leállítás
     //  nélkül) sosem futott – a robot nem nyitotta meg a tőzsdén; a zárása nem esemény és nem Telegram-üzenet (csak a naplóba kerül)
     if (S.tn[k] && !closed) { if (S.halt || S.paused) S.tn[k].h = true; else S.tn[k].live = true; }
-    if (first || (was && was.z) || (!was && (lastT < old || t.fills[0].t < Date.now() - 20 * 60000))) { if (!was) { S.tn[k] = { f, z: closed }; ch = true; } continue; }   // múltbeli (30 percnél régebbi) kör: nem üzen
+    // (2026-12-18 este, Zsófi: „2 hiba javítása”) KÉSVE PÓTOLT kör: a stratégia régebbi körét a robot csak most nyitja meg a tőzsdén (12-18 18:00: a 17:40-es
+    //  hegy kört a visszajött rajzok után pótolta – a belépésről nem jött üzenet). Az észlelés után 30 percig figyeli: ha a tőzsdén ehhez nyitó töltés jön, BELÉPÉS-t küld
+    if (was && was.late) { const ps = t.dir > 0 ? "long" : "short", F = closed ? [] : (S.events || []).filter(e => e.kind === "töltés" && e.posSide === ps && (e.side === "buy") === (t.dir > 0) && e.t >= was.late - 60000), q = F.reduce((a, e) => a + e.hype, 0);
+      if (q > 0) { const px = F.reduce((a, e) => a + e.px * e.hype, 0) / q, f0 = t.fills[0], w2 = /\b(long|short)\b/i.test(t.window || "") ? (t.window || "kör") : `${t.window || "kör"} ${sideHu(t.dir)}`; was.late = null; ch = true;
+        evt({ kind: "belépés", sub: t.sub, w: w2, dir: t.dir, px, hype: q, why: "késve pótolva – " + (t.why ? String(t.why).slice(0, 140) : "") });
+        notify(`🟢 BELÉPÉS (késve pótolva) – ${w2}`, `számla: ${t.sub}\nvalódi töltés (OKX): ${hu(px, 3)} · ${hu(q, 1)} HYPE\na stratégia ezt a kört ${new Date(f0.t).toLocaleString("hu-HU", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}-kor nyitotta ${hu(f0.p, 3)}-en – a robot csak most pótolta (pl. szünet, újraindulás vagy hiányzó rajzok miatt)\nméret a stratégiában: ${hu(t.open, 1)} HYPE${t.why ? `\nok: ${String(t.why).slice(0, 120)}` : ""}`, "tn-late:" + k); }
+      else if (closed || Date.now() - was.late > 30 * 60000) { was.late = null; ch = true; } }
+    if (first || (was && was.z) || (!was && (lastT < old || t.fills[0].t < Date.now() - 20 * 60000))) { if (!was) { S.tn[k] = { f, z: closed }; if (!first && !closed && !S.halt && !S.paused) S.tn[k].late = Date.now(); ch = true; } continue; }   // múltbeli (30 percnél régebbi) kör: nem üzen – de ha a robot most pótolja, a fenti „késve pótolva” üzen
     const net = (t.realized || 0) - (t.fees || 0), f0 = t.fills[0], w = /\b(long|short)\b/i.test(t.window || "") ? (t.window || "kör") : `${t.window || "kör"} ${sideHu(t.dir)}`;
     // (2026-12-17) a BELÉPÉS-üzenet a VALÓDI tőzsdei töltést is mutatja: ha a nyitó töltés még nem látszik, legfeljebb ~4 percig vár vele
     const RI = !was ? realIn(t) : null; if (!was && !RI && !closed && !S.halt && !S.paused) { S.tnW = S.tnW || {}; S.tnW[k] = S.tnW[k] || Date.now(); if (Date.now() - S.tnW[k] < 240000) continue; }   // JAVÍTVA (2026-12-17 este): a várakozás az észleléstől számít, nem a stratégia gyertyájától
@@ -373,6 +381,9 @@ async function pushGh(force) {
 // (2026-12-18, Zsófi: „Mindkettő.”) a rajzok és az Elemzés kártyák automatikus átvétele az app felhős (Drive) mentéséből, 10 percenként –
 //  a „Küldés a robotnak (PIN)” gomb mellett. Csak akkor vesz át, ha a mentés frissebb az utolsó átvételnél, és a tartalom változott.
 let anaT = 0;
+// (2026-12-18 este, Zsófi: „Mindent csinálj meg”) automatikus átvételnél (app-küldés, Drive) a robot nem fogad el kevesebb rajzot, mint a nála lévők FELE –
+//  így egy rajz nélküli vagy régi app egy-két rajzzal sem írhatja felül a 180-at; a kézi „Küldés a robotnak (PIN)” ettől függetlenül átmegy (csak a 0 tilos)
+const keves = dr => { const n = (S.rajzok || []).length; return Array.isArray(dr) && n > 0 && dr.length < n / 2; };
 const ZERO_RAJZ = "Elutasítva: 0 rajz jött, a robotnál viszont vannak rajzok – nem írom felül őket. A rajzok a „szezso” appban vannak: ott a Papír fülön a „Szinkron most” juttatja el őket.";
 async function pullAnalysis() {
   if (!drive || Date.now() - anaT < 600000) return; anaT = Date.now();
@@ -381,7 +392,7 @@ async function pullAnalysis() {
     const cards = P("szezso.elemzes.HYPE"), dr = P("szezso.draw.HYPE");
     // (2026-12-18) ha az app az utolsó 6 órában közvetlenül küldött rajzot, a Drive-mentésből csak a kártyák jönnek (egy régebbi eszköz mentése ne írja felül)
     // (2026-12-18) egy rajz nélküli mentés (pl. a „szezso robot” appé) nem törli a robot rajzait
-    const c2 = Array.isArray(cards) ? cards.slice(-50) : null, d2 = Array.isArray(dr) && !(Date.now() - (S.rajzAuto || 0) < 6 * 3600000) && !(!dr.length && (S.rajzok || []).length) ? dr.slice(-500) : null;
+    const c2 = Array.isArray(cards) ? cards.slice(-50) : null, d2 = Array.isArray(dr) && !(Date.now() - (S.rajzAuto || 0) < 6 * 3600000) && !(!dr.length && (S.rajzok || []).length) && !keves(dr) ? dr.slice(-500) : null;
     const ch = (c2 && JSON.stringify(c2) !== JSON.stringify(S.elemzes || [])) || (d2 && JSON.stringify(d2) !== JSON.stringify(S.rajzok || []));
     if (!ch) return;
     if (c2) S.elemzes = c2; if (d2) S.rajzok = d2; S.elemzesAt = b.t; S.elemzesWho = "Drive-mentés: " + b.name; saveState();
@@ -768,8 +779,10 @@ http.createServer((req, res) => {
     // (2026-12-18, Zsófi: „Nem lehetne, hogy magától megkapja a robot a rajzot? És nem fél óra múlva?” – „Igen, automatikus küldés.”) az app minden
     //  rajzolás után magától küldi a HYPE-rajzokat – hozzáférési kóddal, PIN nélkül; csak a rajzlista cserélődik, más nem (kártya, pozíció, beállítás nem)
     if (req.url === "/drawings") { const dr = Array.isArray(j.drawings) ? j.drawings : null;
+      // (2026-12-18 este) a kézi ecsetvonás (brush) 169 pontos is lehet – eddig 60 pont fölött az EGÉSZ küldés „Hibás rajzlista” lett; most 2000 a határ
       if (dr && !dr.length && (S.rajzok || []).length) { log("figyelmeztetés", `0 rajzos automatikus küldés elutasítva – a robotnál marad ${(S.rajzok || []).length} rajz (forrás: ${who})`); return r(409, ZERO_RAJZ); }
-      if (!dr || dr.length > 500 || !dr.every(x => x && typeof x === "object" && !Array.isArray(x) && Array.isArray(x.pts) && x.pts.length <= 60 && x.pts.every(q => q && Number.isFinite(q.t) && Number.isFinite(q.p)))) return r(400, "Hibás rajzlista.");
+      if (keves(dr)) { log("figyelmeztetés", `automatikus rajzküldés elutasítva: csak ${dr.length} rajz jött, a robotnál ${(S.rajzok || []).length} van – a meglévők maradnak (forrás: ${who})`); return r(409, `Elutasítva: csak ${dr.length} rajz jött, a robotnál ${(S.rajzok || []).length} van – nem írom felül. Ha szándékos, a „Küldés a robotnak (PIN)” gombbal küldd.`); }
+      if (!dr || dr.length > 500 || !dr.every(x => x && typeof x === "object" && !Array.isArray(x) && Array.isArray(x.pts) && x.pts.length <= 2000 && x.pts.every(q => q && Number.isFinite(q.t) && Number.isFinite(q.p)))) return r(400, "Hibás rajzlista.");
       const same = JSON.stringify(dr) === JSON.stringify(S.rajzok || []); S.rajzAuto = Date.now();
       if (!same) { S.rajzok = dr; S.elemzesAt = Date.now(); S.elemzesWho = `automatikus küldés az appból (${who})`; log("elemzés", `rajzok átvéve automatikusan az appból: ${dr.length} rajz – a következő ciklustól ezekkel számol (forrás: ${who})`); }
       saveState(); return r(200, same ? "A rajzok változatlanok." : `${dr.length} rajz átvéve.`); }

@@ -114,7 +114,11 @@ export function* simulateSBGen(bars, cfg) {
   const BTK = V.beTk ?? TAKER_, BMK = V.beMk ?? V.beTk ?? MAKER;   // V.beTk (mérés, 2026-12-17): a pozitív stop számolásában használt díj (alapból a valódi díj)
   // (2026-12-17, Zsófi: „Dca igen meg pozitív stop, tp nem” – a valódi entryhez igazítás) élesben a robot megadja a kör VALÓDI tőzsdei átlagárát
   //  (cfg.realAvg); a pozitív stop ebből számol, így a valóságban sem zárhat veszteséggel. A visszatesztben nincs ilyen adat: ott a stratégia átlagára.
-  const ravg = t => { const r = cfg.realAvg ? cfg.realAvg(t) : null; return r > 0 ? r : t.avg; };
+  // (2026-12-18 este, Zsófi: „2 hiba javítása, mérés.”) a valódi átlag CSAK a robot tényleges tőzsdei belépése utáni gyertyákra számít (RBT = a most
+  //  feldolgozott gyertya zárása): 12-18 17:50-kor a hegy kör papíron rész-TP-zett, a robot 18:00-kor a maradékot nyitotta, 18:05-kor viszont a valódi
+  //  átlag visszamenőleg „eltüntette” a 17:50-es rész-TP-t → a stratégia a teljes méretet akarta, és a robot hozzávett még egyszer annyit
+  let RBT = null;
+  const ravg = t => { const r = cfg.realAvg ? cfg.realAvg(t, RBT) : null; return r > 0 ? r : t.avg; };
   const posStop = (avg, d) => BEP != null ? avg + d * (avg * 2 * BTK + 4 * tick + BEP) : avg + d * (avg * (BMK + BTK) + 2 * tick);
   // kísérlet (V.pctRef, pl. 25): a dolláros célminimumok (0,3 $, 1 $, 1,5 $) az árszinthez igazítva – ennyi $-os árnál érvényes a régi érték
   const FL = (x, p) => V.pctRef ? x * p / V.pctRef : x;
@@ -1924,6 +1928,7 @@ export function* simulateSBGen(bars, cfg) {
   while (g4 < B4.length && B4[g4].t + 14400000 <= (bars[0] ? bars[0].t : 0)) g4++;
   for (let i = 2; i < bars.length; i++) {
     if ((i & 511) === 0) yield i / bars.length;
+    RBT = bars[i].t + 300000;
     // mérés (V.hegyLog): a gyors ág előre számolt mérete – az előző gyertya teljes feldolgozása után, ahogy a robot a ciklus végén számolja
     if (V.hegyLog && V.hegyRk && (bars[i].t + 300000) % 900000 === 0 && !halted && !V.noSB && !sbDead) HPLOG[bars[i].t + 300000] = hegyPrepAt(bars[i - 1], bars[i].t + 300000);
     const b = bars[i], { m, wd } = nyMin(b.t); tNow = b.t; lastPx = b.c;
@@ -2030,7 +2035,7 @@ export function* simulateSBGen(bars, cfg) {
       // (2026-12-17, Zsófi: „Dca igen meg pozitív stop, tp nem” + „B”) élesben a TÁVOLSÁG alapú DCA-lábak (gyors szabadulás, „x $ / x %” létra) a
       //  VALÓDI tőzsdei belépőtől számolnak: a belépő csúszásával eltolódnak; az árszinthez kötött lábak (nyílhegy, fix/mély szint, likvidációs szint,
       //  golden pocket, OB, minta-szint) a helyükön maradnak. A visszatesztben nincs valódi belépő: ott nem változik semmi.
-      if (cfg.realEntry && t.filled >= 1 && !t.rShift) { const r = cfg.realEntry(t); if (r > 0) { t.rShift = true; const dl = r - t.fills[0].p;
+      if (cfg.realEntry && t.filled >= 1 && !t.rShift) { const r = cfg.realEntry(t, RBT); if (r > 0) { t.rShift = true; const dl = r - t.fills[0].p;
         if (Math.abs(dl) > 1e-9) for (let k = t.filled; k < (t.legs || []).length; k++) { const L = t.legs[k]; if (L && /gyors szabadulás|^DCA\d+ \(\d+([.,]\d+)? ?(\$|%)\)$/.test(L.why || "")) { L.p += dl; L.why += ` (a valódi belépőhöz igazítva: ${dl > 0 ? "+" : ""}${f3(dl)})`; } } } }
       if (t.pt && t.hs != null && t.state === "aktív" && t.lastFill !== b.t && (d > 0 ? b.l <= t.hs : b.h >= t.hs)) { closePart(t, t.open, t.hs - d * 2 * tk, b, "stop (1 ATR)", TAKER_); continue; }
       if (t.rec) {
@@ -3645,7 +3650,7 @@ export function* simulateSBGen(bars, cfg) {
   // V.hegyRk gyors ág (2026-12-18): a következő 15m záráskor nyíló hegy-kör számlája és mérete előre (a robot a zárás után ezzel nyit azonnal)
   const hegyPrep = (() => { const lb = bars[bars.length - 1]; if (!V.hegyRk || !lb || halted || V.noSB || sbDead) return null; const Tn = lb.t + 600000; if (Tn % 900000 !== 0) return null;
     return hegyPrepAt(lb, Tn); })();
-  for (const t of trades) if (t.state === "aktív" && t.open > 0) t.ravgNow = ravg(t);   // a robot TP-limitjéhez: csak a valódi átlaghoz képest nyereséges TP megy ki
+  RBT = Infinity; for (const t of trades) if (t.state === "aktív" && t.open > 0) t.ravgNow = ravg(t);   // a robot TP-limitjéhez: csak a valódi átlaghoz képest nyereséges TP megy ki
   return { oneAcct: !!V.oneAcct, fltNow, pendLim: NYH.out || [], hegyPrep, hegyParna: HEGYP, hegyLog: V.hegyLog ? HPLOG : null, trades, events, last, windows, curve, start: START,   // start: a görbe (curve = realizált + lebegő EREDMÉNY) alapja – a tőke = start + curve
     halts, extNow, winTp, subStat, liqs: liqs || [], floorHits: floorHits || [], wdSum, wdLog, needLog, minEq, hstat, fundSum, ido: IDO ? idoSt : null, wob: CD ? WOB.map(o => ({ bull: o.bull, poc: +o.poc.toFixed(2), top: +o.top.toFixed(2), bot: +o.bot.toFixed(2), delta: Math.round(o.delta), from: new Date(o.from).toISOString().slice(0, 10), dead: o.dead === Infinity ? null : new Date(o.dead).toISOString().slice(0, 10) })) : null };
 }
