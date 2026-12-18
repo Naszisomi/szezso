@@ -813,12 +813,15 @@ else if (cfg.mode === "live") log("figyelmeztetés", "nincs külső életjel-fig
 const ROOT_DIR = path.resolve(HERE, ".."), WATCHED = process.env.SZEZSO_WATCHER === "1", SKIP = process.env.SZEZSO_SKIP || "";
 const AUTO = cfg.autoUpdate === "always" || ((cfg.autoUpdate ?? "demo") === "demo" && cfg.mode !== "live");
 const git = (...a) => new Promise(res => execFile("git", ["-C", ROOT_DIR, ...a], { timeout: 60000, windowsHide: true }, (e, out) => res(e ? null : String(out).trim())));
+// (2026-12-18 – a gépen kézzel lefuttatott „git pull” után a robot az új verziót mutatta, de a régit futtatta, és frissítést sem kínált):
+//  a FUTÓ verzió az indításkori commit; a frissítés ehhez képest számít, így a kézi pull után is megjelenik a „Frissítés (PIN)”
+const RUNV = await git("rev-parse", "--short", "HEAD");
 let updWant = false;
 status.update = { available: false, auto: AUTO, watched: WATCHED, commits: [], checked: null, version: null };
 async function checkUpdate() {
-  const br = await git("rev-parse", "--abbrev-ref", "HEAD"); status.update.version = await git("rev-parse", "--short", "HEAD");
+  const br = await git("rev-parse", "--abbrev-ref", "HEAD"); status.update.version = RUNV || await git("rev-parse", "--short", "HEAD");
   if (!br || br === "HEAD" || (await git("fetch", "-q", "origin", br)) === null) { status.update.checked = Date.now(); return; }
-  const tip = await git("rev-parse", "--short", `origin/${br}`), l = await git("log", "--format=%h %s", `HEAD..origin/${br}`);
+  const tip = await git("rev-parse", "--short", `origin/${br}`), l = await git("log", "--format=%h %s", `${RUNV || "HEAD"}..origin/${br}`);
   const was = status.update.available, list = l ? l.split("\n").slice(0, 10) : [];
   status.update.checked = Date.now(); status.update.skipped = !!(SKIP && tip && SKIP.startsWith(tip));
   status.update.commits = list; status.update.available = list.length > 0 && !status.update.skipped;
