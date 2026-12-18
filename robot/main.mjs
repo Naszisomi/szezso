@@ -78,7 +78,7 @@ const hu = (x, d = 2) => x == null || !isFinite(x) ? "–" : (+x).toLocaleString
 const tpTxt = t => { const a = t.tp1 && t.tp1.p ? t.tp1 : t.tp; return a && a.p ? `${hu(a.p, 3)}${a.why ? " (" + String(a.why).slice(0, 60) + ")" : ""}${t.tp1 && t.tp2 && t.tp2.p && t.tp2 !== t.tp1 ? ` · TP2 ${hu(t.tp2.p, 3)}` : ""}` : "–"; };
 // (2026-12-15, Zsófi: „0,0 HYPE” félrevezető) ha a krach-keret miatt a láb mérete 0, azt írja ki, hogy nincs DCA
 const nextDca = t => { const f = t.filled || 0, L = t.legs && t.legs[f]; if (L && L.p > 0 && !L.off && !((L.units || 1) * (t.unit || 0) >= 0.05)) return "nincs DCA (a krach-keret nem enged több lábat)"; return L && L.p > 0 && !L.off ? `${hu(L.p, 3)} · ${hu((L.units || 1) * (t.unit || 0), 1)} HYPE (${String(L.why || "").replace(/\s*\(.*$/, "").slice(0, 40)})` : "nincs több DCA-láb"; };
-let NEXTIN = [], STARTMSG = false, NEWSARGS = null;
+let NEXTIN = [], STARTMSG = false, NEWSARGS = null, LASTSIM = null, PENDLIM = [];
 // (2026-12-10, Zsófi: „Igen”) az induló üzenet csak valódi újraindulásnál vagy szabályverzió-váltásnál jön, sima automatikus kódfrissítés után nem
 { const U = S.updRestart; S.updRestart = null; if (U && Date.now() - U.t < 15 * 60000 && U.v === RULES.v) STARTMSG = true; }   // a még nem töltött (várakozó) belépők a legutóbbi ciklusból – a zárásüzenet „várható új belépő” sorához
 // (2026-12-17) egy lezárt kör VALÓDI eredménye a tőzsdei töltésekből (S.events „töltés”): a kör első töltése előtti 2 perctől a zárásig (+5 perc),
@@ -86,6 +86,11 @@ let NEXTIN = [], STARTMSG = false, NEWSARGS = null;
 // (2026-12-17, Zsófi: „Dca igen meg pozitív stop, tp nem”) a stratégia futó köreinek VALÓDI tőzsdei átlagára a saját nyitó töltéseikből
 //  (a kör első töltése előtti 2 perctől most-ig, az iránynak megfelelő vételek/eladások). Csak ha a kör egyedül futott az irányában – közös
 //  pozíciónál a töltés nem rendelhető egy körhöz, ott a stratégia átlagára marad (ezt a robot naplózza).
+// (2026-12-18) a stratégia futó körei, amelyek nagyobb pozíciót kérnek, mint ami a tőzsdén van (pl. szünet alatt papíron nyíltak) – Folytatás előtti ellenőrzés
+function paperMismatch() { if (!LASTSIM) return []; const W = desiredState(LASTSIM, { rkSplit: 0.5, noPend: true });
+  const wl = Object.values(W).reduce((a, x) => a + (x.pos.long || 0), 0), ws = Object.values(W).reduce((a, x) => a + (x.pos.short || 0), 0);
+  const hl = Object.values(status.accounts).reduce((a, x) => a + ((x.haveHype && x.haveHype.long) || 0), 0), hs = Object.values(status.accounts).reduce((a, x) => a + ((x.haveHype && x.haveHype.short) || 0), 0);
+  const dl = wl - hl, ds = ws - hs; return (status.trades || []).filter(t => t.open > 0 && ((t.dir > 0 && dl > 0.05) || (t.dir < 0 && ds > 0.05))); }
 function realAvgMap() { const all = (NEWSARGS && NEWSARGS[2]) || [], out = {};
   const act = all.filter(t => t.state === "aktív" && t.open > 0 && t.fills && t.fills.length);
   for (const t of act) { const ps = t.dir > 0 ? "long" : "short", t0 = t.fills[0].t - 120000;
@@ -107,7 +112,8 @@ function realOf(t, all, lastT) { const ps = t.dir > 0 ? "long" : "short", t0 = t
 function tradeNews(trades, price, all) {
   // (2026-12-10) szabályváltáskor a stratégia a múltat újraszámolja – a régi körök új kulccsal jöhetnek: ilyenkor csendben megjelöli őket
   const first = !S.tn || S.tnV !== RULES.v; if (S.tnV !== RULES.v) { S.tnV = RULES.v; S.tn = {}; } S.tn = S.tn || {}; let ch = false; const old = Date.now() - 30 * 60000;
-  try { NEXTIN = (all || []).filter(t => t.state === "aktív" && !(t.filled > 0) && t.legs && t.legs[0] && t.legs[0].p > 0).slice(-4).map(t => `${/\b(long|short)\b/i.test(t.window || "") ? t.window : (t.window || "kör") + " " + sideHu(t.dir)} @ ${hu(t.legs[0].p, 3)}`); } catch { NEXTIN = []; }
+  try { NEXTIN = (all || []).filter(t => t.state === "aktív" && !(t.filled > 0) && t.legs && t.legs[0] && t.legs[0].p > 0).slice(-4).map(t => `${/\b(long|short)\b/i.test(t.window || "") ? t.window : (t.window || "kör") + " " + sideHu(t.dir)} @ ${hu(t.legs[0].p, 3)}`)
+    .concat((S.paused || S.halt) ? [] : (PENDLIM || []).map(p => `Nyílhegy ${p.dir > 0 ? "long" : "short"} – függő limit @ ${hu(p.px, 3)} · ${hu(p.qty, 1)} HYPE`)); } catch { NEXTIN = []; }   // (2026-12-18) a tőzsdére kitett függő nyílhegy-limitek is
   // JAVÍTVA 2026-12-15: a kulcsban a számla és a belépő oka is benne van – két azonos nevű, azonos idejű kör (pl. 03:30-kor a 15m eső csatorna a Fő-n és
   //  a 15m eső ék az Al1-en) eddig egy kulcsot kapott, így a második BELÉPÉS (és később a ZÁRÁS-a) elmaradt
   for (const t of trades) { const k = `${t.window || ""}|${t.dir}|${t.fills[0].t}|${t.sub || ""}|${String(t.why || "").slice(0, 40)}`, was = S.tn[k], closed = t.state !== "aktív" && t.state !== "vár", f = t.filled || 0;
@@ -494,7 +500,11 @@ async function cycle() {
     if (fs.existsSync(path.join(DATA_DIR, "STOP"))) { if (!S.halt) { S.halt = true; saveState(); log("vészleállító", "STOP fájl – minden függő megbízás törlése, új nem nyílik"); } }
     try { eng.setRealAvg(realAvgMap()); } catch (e) { log("figyelmeztetés", "valódi átlagár: " + e.message); }
     eng.setFlows(engFlows()); eng.setManual(S.manualClose || []); eng.setAnalysis(S.elemzes || []); eng.setDrawings(S.rajzok || []);
-    const { sim, lastBar, price, ms: MS } = await eng.run(); 
+    const { sim, lastBar, price, ms: MS } = await eng.run();
+    LASTSIM = sim; PENDLIM = (sim.sb && sim.sb.pendLim) || [];
+    if (S.resumePending && S.paused) { let left = null; try { left = paperMismatch(); } catch {}   // (2026-12-18) „előbb lezárom, aztán folytat”
+      if (left && !left.length) { S.paused = false; S.halt = false; S.resumePending = 0; try { fs.unlinkSync(path.join(DATA_DIR, "STOP")); } catch {} saveState(); log("folytatás", "a papírkörök lezárultak – a robot magától folytat"); notify("▶️ FOLYTATÁS", "a szünet alatt papíron nyílt kör(ök) lezárultak (a tőzsdén nem nyíltak meg) – a robot folytatja a kereskedést", "resume:" + Date.now()); }
+      else if (Date.now() - S.resumePending > 30 * 60000) { S.resumePending = 0; saveState(); baj("⏸ szezso – a folytatás elmaradt", "a papírkörök 30 perc alatt sem zárultak le – a robot szünetben maradt", "resumefail", "Robot fül → Nyitott körök → „Kör zárása most (PIN)”, aztán Folytatás"); } } 
     // 2026-12-08 (Zsófi: „Somáét úgy mutatni, ahogy az enyémet a papíron”): a stratégia nyitott körei a Robot oldalhoz (körönként, virtuális számlával)
     try { status.trades = ((sim.sb && sim.sb.trades) || []).filter(t => t.state === "aktív" && t.sub && (t.open > 0 || (t.legs && t.filled < t.legs.length))).map(t => { const L = t.legs && t.legs[t.filled || 0];
         return { id: t.id, sub: t.sub, w: t.window || "kör", dir: t.dir, open: +(t.open || 0).toFixed(2), avg: t.avg ? +t.avg.toFixed(4) : null, tp: t.tp && t.tp.p ? +t.tp.p.toFixed(4) : null, tpWhy: t.tp && t.tp.why ? String(t.tp.why).slice(0, 80) : "",
@@ -706,6 +716,13 @@ http.createServer((req, res) => {
       if (cards) S.elemzes = cards; if (dr) S.rajzok = dr; S.elemzesAt = Date.now(); S.elemzesWho = who; saveState();
       log("elemzés", `átvéve: ${cards ? cards.length + " kártya" : ""}${cards && dr ? ", " : ""}${dr ? dr.length + " rajz" : ""} (PIN; forrás: ${who})`); cycle();
       return r(200, `Átvéve: ${cards ? cards.length + " Elemzés kártya" : ""}${cards && dr ? " és " : ""}${dr ? dr.length + " rajz" : ""}. A robot a következő ciklustól ezekkel számol.`); }
+    // (2026-12-18, Zsófi: „Kérem mindet.”) Folytatás előtt: ha a stratégia nagyobb pozíciót akar, mint ami a tőzsdén van (pl. szünet alatt papíron
+    //  nyílt kör), a robot NEM indul azonnal – a Robot fül rákérdez: előbb lezárja ezeket a köröket (ajánlott), vagy csak külön megerősítéssel nyitja meg piaci áron
+    if (req.url === "/resume" && !j.force && LASTSIM) { try { const R0 = paperMismatch();
+      if (R0.length && j.closeFirst) { for (const tr of R0) { S.manualClose = (S.manualClose || []).filter(m => Date.now() - m.T < 7 * 86400000); S.manualClose.push({ t0: tr.t0, dir: tr.dir, T: Date.now(), w: tr.w, who }); log("kézi zárás", `${tr.w} ${tr.dir > 0 ? "long" : "short"} ${tr.open} HYPE – Folytatás előtt, papíron nyílt kör (forrás: ${who})`); }
+        S.resumePending = Date.now(); saveState(); cycle(); return r(200, "Rendben: a papírkörök a következő lezárt 5 perces gyertya után zárnak (a tőzsdén nem nyílnak meg), és utána a robot MAGÁTÓL folytat (legfeljebb ~5–10 perc). Addig szünetben marad."); }
+      if (R0.length) { res.statusCode = 409; res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify({ msg: "Nyitott papírkör van.", paper: R0.map(t => ({ w: t.w, dir: t.dir, open: t.open, avg: t.avg })) })); return; }
+    } catch (e) { log("figyelmeztetés", "folytatás-ellenőrzés: " + e.message); } }
     if (req.url === "/resume") { S.paused = false; S.halt = false; S.warned = {}; try { fs.unlinkSync(path.join(DATA_DIR, "STOP")); } catch {} saveState(); log("folytatás", `a Robot fülről (PIN; forrás: ${who})`); cycle(); return r(200, "Folytatás."); }
     if (req.url === "/closeall") { S.halt = true; saveState(); log("mindent lezár", `a Robot fülről (PIN, dupla megerősítés; forrás: ${who})`);
       for (const [sub, o] of Object.entries(ex)) { try { const a = await readActual(o, TRADE_ID); const acts = a.orders.filter(x => (x.clOrdId || "").startsWith("sz")).map(x => ({ type: "cancel", clOrdId: x.clOrdId, why: "mindent lezár" }))

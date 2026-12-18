@@ -154,7 +154,14 @@ function draw(el) {
     else if (k === "flow") { const accs = Object.keys((last && last.accounts) || {}); const acc = prompt(`Melyik számla? (${accs.join(", ")})`, accs[0] || ""); if (!acc) return;
       const amt = prompt("Összeg dollárban – befizetés: pozitív (pl. 500), kivét: negatív (pl. -300):"); if (amt == null || !isFinite(+amt) || +amt === 0) return;
       if (!confirm(`${acc}: ${+amt > 0 ? "befizetés" : "kivét"} ${Math.abs(+amt)} $ rögzítése. Mehet?`)) return; const pin = prompt("PIN:"); if (pin) post(el, "/flow", { pin, acc: acc.trim(), amt: +amt }); }
-    else if (k === "resume") { const pin = prompt("PIN a folytatáshoz:"); if (pin) post(el, "/resume", { pin }); }
+    // (2026-12-18) Folytatás: ha a stratégia nagyobb pozíciót akar, mint ami a tőzsdén van (papíron nyílt kör), a robot előbb rákérdez
+    else if (k === "resume") { const pin = prompt("PIN a folytatáshoz:"); if (!pin) return;
+      (async () => { try { const r = await fetch(R().url.replace(/\/$/, "") + "/resume", { method: "POST", headers: hdr(), body: JSON.stringify({ pin }) }); const j = await r.json();
+        if (r.status !== 409 || !j.paper) { alert(j.msg); return; }
+        const L = j.paper.map(t => `• ${t.w} ${t.dir > 0 ? "LONG" : "SHORT"} ${t.open} HYPE (átlag ${t.avg})`).join("\n");
+        if (confirm(`Szünet alatt papíron nyílt kör(ök) – a tőzsdén NINCS meg:\n${L}\n\nHa most folytatod, a robot ezeket PIACI ÁRON megnyitja.\n\nOK = előbb LEZÁROM őket, aztán folytat (ajánlott)\nMégse = nem zárom le`)) post(el, "/resume", { pin, closeFirst: true });
+        else if (confirm("Biztosan folytatod lezárás nélkül? A robot a fenti köröket PIACI ÁRON megnyitja.")) post(el, "/resume", { pin, force: true });
+      } catch (e) { alert("Nem sikerült: " + e.message); } })(); }
     else if (k === "closeall") { if (!confirm("MINDEN pozíció piaci zárása és a robot leállítása. Biztos?")) return; if (!confirm("Tényleg? Ez nem vonható vissza.")) return; const pin = prompt("PIN:"); if (pin) post(el, "/closeall", { pin }); } });
 }
 export function renderRobot(el) { if (!timer) { timer = setInterval(() => { if (el.isConnected && el.offsetParent) poll(el); }, 10000); } draw(el); poll(el); }
