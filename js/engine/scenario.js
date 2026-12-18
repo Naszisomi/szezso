@@ -23,6 +23,14 @@ export const SCEN_SHORT = {
   le: { name: "12-18 rajz – lefelé", pts: [["2026-12-18T15:30:00Z", 61.0, "zöld nyíl"], ["2026-12-18T21:00:00Z", 60.5, "lila támasz"], ["2026-12-19T06:00:00Z", 59.8, "nyílhegyek"]], color: "#F23645" },
   fel: { name: "12-18 rajz – felfelé", pts: [["2026-12-18T15:00:00Z", 64.7, "sárga nyíl"]], color: "#FBC02D" },
 };
+// (2026-12-18, Zsófi: „És a te wyckoff elemzésed?”) Claude olvasata a napi chartról (10:36–10:45): novemberi esés = SC ~55, AR ~72, ST 55–59,
+//  a sávban lejjebb kerülő csúcsok (72 → 68 → 67); előbb a ~59,7-es rés kitöltése, Spring 55 alá (~54), Test ~58, SOS a 72 fölött, LPS a sáv
+//  tetején (~68), aztán a nyitott rések: ~77,4, majd 88–91 (a 97–98-as dupla csúcs alatt). Ha a Spring nem tart: a 45,5–49,5-ös napi réscsoport.
+//  Az időpontok becsültek. Tervrajz, nem jel.
+export const SCEN_CLAUDE = {
+  fo: { name: "Claude – Wyckoff (12-18)", pts: [["2026-12-20", 59.7, "rés 59,7"], ["2026-12-28", 54.0, "Spring"], ["2027-01-05", 58.0, "Test"], ["2027-01-15", 73.0, "SOS"], ["2027-01-22", 68.0, "LPS"], ["2027-02-01", 77.4, "rés 77,4"], ["2027-03-01", 90.0, "rések 88–91"]], color: "#00897B" },
+  le: { name: "Claude – ha a Spring nem tart", pts: [["2027-01-10", 47.5, "napi réscsoport 45,5–49,5"]], color: "#8D6E63" },
+};
 export const SCEN_LEVELS = [[81.3, "VPOC (1D)"], [90, "90 – fölötte a short a nagyobb"], [60, "60 – alatta a long a nagyobb"], [51.06, "51 – az 1. reakk alja (söprés?)"],
   [48, "SOW-zóna teteje (48)"], [38, "SOW-zóna alja (38)"], [110, "a folyosó teteje (110)"]];
 
@@ -48,6 +56,8 @@ export function scenarioLayer(bars) {
   path(SCEN.D.pts, endC2, SCEN.D.color, 1, "dashed", true);
   path(SCEN_SHORT.le.pts, start, SCEN_SHORT.le.color, 2, "dashed", true);
   path(SCEN_SHORT.fel.pts, start, SCEN_SHORT.fel.color, 1, "dotted", true);
+  { const eC = path(SCEN_CLAUDE.fo.pts.slice(0, 2), start, SCEN_CLAUDE.fo.color, 2, "dashed", true); path(SCEN_CLAUDE.fo.pts.slice(2), eC, SCEN_CLAUDE.fo.color, 2, "dashed", true);
+    path(SCEN_CLAUDE.le.pts, eC, SCEN_CLAUDE.le.color, 1, "dotted", true); }
   for (const [p, text] of SCEN_LEVELS) items.push({ type: "hline", p, color: "#787B86", style: "dotted", width: 1, text: `Forgatókönyv: ${text}`, t1: last.t });
   return items;
 }
