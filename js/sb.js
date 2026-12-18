@@ -1262,6 +1262,10 @@ export function* simulateSBGen(bars, cfg) {
   function nyhPendOut(i, b) { if (!(cfg.pendOut || V.nyhPre) || (i !== bars.length - 1 && !(cfg.pendTest || V.pendTest || V.nyhPre))) return; const T = b.t + 300000, a = atr[i] || 0; NYH.out = [];
     for (const o of NYH.pend) { if (cfg.pendTest || V.pendTest) (globalThis.__pq = globalThis.__pq || new Map()).set(o, 0);   // mérés: a legutóbbi kiírás számít (0 = nem lenne kint limit)
       if (T > o.exp || !(o.dir > 0 ? b.c > o.e : b.c < o.e)) continue;
+      // (2026-12-18, gyorsítás – Zsófi: „Most csináld.”) a múltbeli gyertyákon a próba-méretezés (dryRun) eredményét (o.preT) KIZÁRÓLAG az használja,
+      //  ha a KÖVETKEZŐ gyertya eléri a limitet (töltés). Ha nem éri el, az eredmény sehol nem számít – ilyenkor nem számoljuk ki. A döntés így bitre
+      //  ugyanaz (a próba mellékhatás nélküli), csak a felesleges számolás marad el; az utolsó (élő) gyertyán minden limit számol (a tőzsdére ez megy ki)
+      if (i !== bars.length - 1 && !(cfg.pendTest || V.pendTest) && !(o.dir > 0 ? bars[i + 1].l <= o.e : bars[i + 1].h >= o.e)) continue;
       if (nyhCool(T) || trades.some(t => t.nyh && t.dir === o.dir && (t.state === "aktív" || t.state === "vár"))) continue;
       const t = dryRun(() => { NYHCAP = true; try { const t0 = openRk(o.dir, b, o.e, null, V.nyhX ?? 1, `Nyílhegy ${o.dir > 0 ? "long" : "short"}`, o.why, a, "DRY", curLines); if (t0 && o.rajz) t0.rajzNy = true; return prep(t0, b); } finally { NYHCAP = false; } });
       if (!t) continue; const u = (t.legs[0].units || 1) * t.unit;
