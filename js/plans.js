@@ -63,7 +63,7 @@ export const REAL_V_475 = { gridLiq: 1, sbLiq: 1, extLiq: 1 };
 //  az újra-DCA is a keretben, farokszabály 25 / 150, etapkereskedés, nincs short a nagy tartomány alsó 30 %-ában
 export const NEW_V_476 = { levCap: 2, skip0: 1, cupTp: 1, gapClTp2: 1, gapInv: 1, noGrid4: 1, sbRiskPct: 1, patTr: 1, patTrF: 1, patTrCo: 1, patTrFull: 1, obDca: 1, obDcaW: 1.5, crashDn: 0.75, crashUp: 1.0, noShortZ: 0.3, dynL: 1, dlAbs: 1, crashAbsL: 25, crashAbsS: 150, sClamp: "mix", reCap: 1, crashEq: 0.6, beArm: 1, patGap: 1, oneAcct: 1, evt: 1, evtM: 1, liqDca: 3, nyh: 1, shZ: 2, tkX: 23 / 12, shZp: 81.3, shZa: 1, cushP: 1, arw2: 1, elem: 1, lgB: 1.5, gpBud: 1, maker: 0.0009, taker: 0.0009, nyhPre: 1 };   // v4.98: long erős támasznál (az L sáv fölött legfeljebb 3 %) × 1,5; a golden pocket DCA-láb nem növelheti a kör krach-veszteségét (gpBud)   // v4.97 (Zsófi, 2026-12-16): nyílhegy BE, 23 milliós méretezés; SHORT a horgonyzott volumenzóna (most ≈ 81,4 $) alatt csak NAGYON ERŐS jelre (1h és 4h RSI > 80, J > 100), többször tesztelt szint ellen soha
 // v5.02 (Zsófi, 2026-12-18 14:06–14:33): hegyzóna + RSI-KDJ belépő (a rajzolt nyíl hegyénél a nyíllal szemben, 2 DCA, gyors ág a robotban)
-export const NEW_V_502 = { hegyRk: 1 };
+export const NEW_V_502 = { hegyRk: 1, hegyX: 0.1 };   // (2026-12-18 15:12, Zsófi: „Egytized. És plusz kör.”) induláskor a mért méret tizede, külön kereskedésként
 export const REAL_V = { ...REAL_V_475, ...NEW_V_476, ...NEW_V_502 };
 export const WIN_BAL = { Fő: 0, Al1: 0, Al2: 0, Al3: 0, Al4: 0, SB: 102000 };
 // v4.68: mikor kell újraszámolni egy összesítő nézetet – a rögzített (180 nap / 18 hónap / 2 év) nézetek naponta egyszer
