@@ -42,5 +42,9 @@ export function bindElemzes(el, post) {
         if (!u.entry) { alert("A szerkezeti belépőhöz a belépő ár kell."); return; } c.setups.push(u); }
       const l = loadCards(); l.push(c); saveCards(l.slice(-50)); alert("Mentve a tableten. A robothoz a „Küldés a robotnak (PIN)” gombbal jut el."); el.dispatchEvent(new Event("elemzes")); }
     else if (a === "del") { const l = loadCards(); if (!l.length) return; if (!confirm("Az utolsó kártya törlése a tabletről?")) return; l.pop(); saveCards(l); el.dispatchEvent(new Event("elemzes")); }
-    else if (a === "send") { const l = loadCards(), d = loadDraw(); if (!confirm(`${l.length} Elemzés kártya és ${d.length} rajz küldése a robotnak. Mehet?`)) return; const pin = prompt("PIN:"); if (pin) post(el, "/analysis", { pin, cards: l, drawings: d }); } });
+    // (2026-12-18, Zsófi: „Építsd be.”) 17:40/17:43-kor a „szezso robot” appból (ahol nincs rajz) 0 rajz ment a robotoknak, és felülírta a 180-at:
+    //  rajz nélkül a gomb nem küld, csak figyelmeztet (a rajzok a „szezso” appban vannak – onnan a „Szinkron most” is eljuttatja őket)
+    else if (a === "send") { const l = loadCards(), d = loadDraw();
+      if (!d.length) { alert("Ebben az appban nincs egyetlen rajz sem – a küldés NEM indult el (felülírná a robot rajzait).\nA rajzaid a „szezso” appban vannak: ott a Papír fülön a „Szinkron most” juttatja el őket a robotnak."); return; }
+      if (!confirm(`${l.length} Elemzés kártya és ${d.length} rajz küldése a robotnak. Mehet?`)) return; const pin = prompt("PIN:"); if (pin) post(el, "/analysis", { pin, cards: l, drawings: d }); } });
 }

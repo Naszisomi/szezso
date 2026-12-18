@@ -373,13 +373,15 @@ async function pushGh(force) {
 // (2026-12-18, Zsófi: „Mindkettő.”) a rajzok és az Elemzés kártyák automatikus átvétele az app felhős (Drive) mentéséből, 10 percenként –
 //  a „Küldés a robotnak (PIN)” gomb mellett. Csak akkor vesz át, ha a mentés frissebb az utolsó átvételnél, és a tartalom változott.
 let anaT = 0;
+const ZERO_RAJZ = "Elutasítva: 0 rajz jött, a robotnál viszont vannak rajzok – nem írom felül őket. A rajzok a „szezso” appban vannak: ott a Papír fülön a „Szinkron most” juttatja el őket.";
 async function pullAnalysis() {
   if (!drive || Date.now() - anaT < 600000) return; anaT = Date.now();
   try { const b = await drive.latestBackup(); if (!b || !b.data || !b.data.ls || !(b.t > (S.elemzesAt || 0))) return;
     const P = k => { try { const v = b.data.ls[k]; return v == null ? null : JSON.parse(v); } catch { return null; } };
     const cards = P("szezso.elemzes.HYPE"), dr = P("szezso.draw.HYPE");
     // (2026-12-18) ha az app az utolsó 6 órában közvetlenül küldött rajzot, a Drive-mentésből csak a kártyák jönnek (egy régebbi eszköz mentése ne írja felül)
-    const c2 = Array.isArray(cards) ? cards.slice(-50) : null, d2 = Array.isArray(dr) && !(Date.now() - (S.rajzAuto || 0) < 6 * 3600000) ? dr.slice(-500) : null;
+    // (2026-12-18) egy rajz nélküli mentés (pl. a „szezso robot” appé) nem törli a robot rajzait
+    const c2 = Array.isArray(cards) ? cards.slice(-50) : null, d2 = Array.isArray(dr) && !(Date.now() - (S.rajzAuto || 0) < 6 * 3600000) && !(!dr.length && (S.rajzok || []).length) ? dr.slice(-500) : null;
     const ch = (c2 && JSON.stringify(c2) !== JSON.stringify(S.elemzes || [])) || (d2 && JSON.stringify(d2) !== JSON.stringify(S.rajzok || []));
     if (!ch) return;
     if (c2) S.elemzes = c2; if (d2) S.rajzok = d2; S.elemzesAt = b.t; S.elemzesWho = "Drive-mentés: " + b.name; saveState();
@@ -766,6 +768,7 @@ http.createServer((req, res) => {
     // (2026-12-18, Zsófi: „Nem lehetne, hogy magától megkapja a robot a rajzot? És nem fél óra múlva?” – „Igen, automatikus küldés.”) az app minden
     //  rajzolás után magától küldi a HYPE-rajzokat – hozzáférési kóddal, PIN nélkül; csak a rajzlista cserélődik, más nem (kártya, pozíció, beállítás nem)
     if (req.url === "/drawings") { const dr = Array.isArray(j.drawings) ? j.drawings : null;
+      if (dr && !dr.length && (S.rajzok || []).length) { log("figyelmeztetés", `0 rajzos automatikus küldés elutasítva – a robotnál marad ${(S.rajzok || []).length} rajz (forrás: ${who})`); return r(409, ZERO_RAJZ); }
       if (!dr || dr.length > 500 || !dr.every(x => x && typeof x === "object" && !Array.isArray(x) && Array.isArray(x.pts) && x.pts.length <= 60 && x.pts.every(q => q && Number.isFinite(q.t) && Number.isFinite(q.p)))) return r(400, "Hibás rajzlista.");
       const same = JSON.stringify(dr) === JSON.stringify(S.rajzok || []); S.rajzAuto = Date.now();
       if (!same) { S.rajzok = dr; S.elemzesAt = Date.now(); S.elemzesWho = `automatikus küldés az appból (${who})`; log("elemzés", `rajzok átvéve automatikusan az appból: ${dr.length} rajz – a következő ciklustól ezekkel számol (forrás: ${who})`); }
@@ -791,6 +794,8 @@ http.createServer((req, res) => {
     // (2026-12-17, Zsófi) az Elemzés kártyák és a rajzok átvétele az appból (PIN) – a stratégia a következő ciklustól ezekkel számol
     if (req.url === "/analysis") { const cards = Array.isArray(j.cards) ? j.cards.slice(-50) : null, dr = Array.isArray(j.drawings) ? j.drawings.slice(-500) : null;
       if (!cards && !dr) return r(400, "Nincs mit átvenni.");
+      // (2026-12-18, Zsófi: „Építsd be.”) 0 rajz nem írja felül a meglévőket (17:40/17:43: a „szezso robot” appból 0 rajz jött, a 180 elveszett)
+      if (dr && !dr.length && (S.rajzok || []).length) { log("figyelmeztetés", `0 rajzos küldés elutasítva – a robotnál marad ${(S.rajzok || []).length} rajz (PIN; forrás: ${who})`); return r(409, ZERO_RAJZ); }
       if (cards) S.elemzes = cards; if (dr) S.rajzok = dr; S.elemzesAt = Date.now(); S.elemzesWho = who; saveState();
       log("elemzés", `átvéve: ${cards ? cards.length + " kártya" : ""}${cards && dr ? ", " : ""}${dr ? dr.length + " rajz" : ""} (PIN; forrás: ${who})`); cycle();
       return r(200, `Átvéve: ${cards ? cards.length + " Elemzés kártya" : ""}${cards && dr ? " és " : ""}${dr ? dr.length + " rajz" : ""}. A robot a következő ciklustól ezekkel számol.`); }
