@@ -53,7 +53,7 @@ function fullView(s) {
         if (c) { mark.set(e, "⚠️ hibás töltés: a függő limit teljesült, a stratégia nem vette át"); mark.set(c, "⚠️ a hibás töltés lezárása (a robot, piaci áron)"); } }
       if (!isOpen(e) && /maker/.test(e.exec || "")) { const r = F.find(x => x.t > e.t && x.posSide === e.posSide && isOpen(x) && adj(x) && same(x, e));
         if (r) { mark.set(e, "⚠️ a tőzsdén TP-limit teljesült, a stratégia viszont nem zárt"); mark.set(r, "⚠️ a robot visszavette, mert a stratégia szerint a kör teljes méretű"); } } }
-    const what = e => mark.get(e) || (isOpen(e) ? (adj(e) ? "nyitás / növelés a stratégia szerint (piaci)" : /maker/.test(e.exec || "") ? "belépő limit teljesült" : "nyitás (piaci)")
+    const what = e => mark.get(e) || (/^kézi zárás/.test(e.why || "") ? "kézi zárás (Robot fül)" : !isOpen(e) && /taker/.test(e.exec || "") && !e.why ? "kézi zárás (Robot fül vagy OKX)" : null) || (isOpen(e) ? (adj(e) ? "nyitás / növelés a stratégia szerint (piaci)" : /maker/.test(e.exec || "") ? "belépő limit teljesült" : "nyitás (piaci)")
       : /stop/.test(e.why || "") ? "stop" : /maker/.test(e.exec || "") ? "TP (limit) teljesült" : adj(e) ? "zárás a stratégia szerint (piaci)" : "zárás (piaci)");
     const net = e => (e.pnl || 0) - (e.fee || 0), sum = F.reduce((y, e) => y + net(e), 0), dr = rnap === "ossz" ? (p.first ? p.first.realized : f ? x.eq - f.eq0 - (p.upl || 0) : sum) : p.dayReal != null ? p.dayReal : sum;
     const rows = F.slice().reverse().map(e => [rnap === "ossz" ? tm(e.t) : new Date(e.t).toLocaleTimeString("hu-HU", { timeZone: "Europe/Budapest", hour: "2-digit", minute: "2-digit" }), `${isOpen(e) ? "nyit" : "zár"} ${side(e.posSide)}`, fmt(e.hype), Number(e.px).toFixed(3).replace(".", ","), esc(what(e)), usd(net(e))]);

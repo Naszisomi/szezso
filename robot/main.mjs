@@ -528,7 +528,12 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
     if (evp && S.evLogged !== evp.from) { S.evLogged = evp.from; log("szünet", `esemény-szünet ${new Date(evp.to).toLocaleString("hu-HU", { timeZone: "Europe/Budapest" })}-ig: ${evp.why} – új kör nem nyílik, a nyitottak futnak`); }
     const keepEv = evp ? t => (t.fills[0] && t.fills[0].t < evp.from) || /Eseménykereskedés/.test(t.window || "") : null;   // az eseménykereskedés (v4.82) a szünetben is nyithat
     const keepP = S.paused ? t => (t.fills[0] && t.fills[0].t < (S.pausedAt || 0)) || PAUSE_OK.test(t.window || "") : null;
-    const want = desiredState(sim, { rkSplit: 0.5, noPend: !!(S.paused || S.halt), keep: keepEv && keepP ? t => keepEv(t) && keepP(t) : keepEv || keepP }); status.actions = [];
+    // (2026-12-18, Zsófi: „Hiába írtam be a körlezárást.” – „Igen”) a „Kör zárása most” AZONNAL zár: amíg a stratégia a következő lezárt
+    //  gyertyán le nem könyveli, a kör kimarad a kívánt állapotból – így a pozíció-igazítás most rögtön piaci áron zárja, és a TP/stop/DCA-ja törlődik
+    const mcNow = (S.manualClose || []).filter(m => m.imm && Date.now() - m.T < 900000);
+    const keepM = mcNow.length ? t => !mcNow.some(m => m.dir === t.dir && t.fills && t.fills[0] && t.fills[0].t === m.t0) : null;
+    const keeps = [keepEv, keepP, keepM].filter(Boolean);
+    const want = desiredState(sim, { rkSplit: 0.5, noPend: !!(S.paused || S.halt), keep: keeps.length ? t => keeps.every(f => f(t)) : null }); status.actions = [];
     if (ONE) { const m = { pos: { long: 0, short: 0 }, orders: [] }; status.virtual = {};
       for (const v of VIRT) { const w = want[v]; if (!w) continue; m.pos.long += w.pos.long; m.pos.short += w.pos.short; m.orders.push(...w.orders); status.virtual[v] = { long: w.pos.long, short: w.pos.short, orders: w.orders.length }; }
       for (const k of Object.keys(want)) if (!VIRT.includes(k)) delete want[k]; for (const v of VIRT) delete want[v]; want[ONE] = m; status.oneAccount = ONE; }
@@ -540,6 +545,7 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
       const eq = (bal.details || []).filter(d => MC.includes(d.ccy)).reduce((t, d) => t + (+d.eqUsd || +d.eq || 0), 0);
       await scanFlows(sub, o, MC); guard(sub, eq);
       let acts = plan(d, act, inst, { price });
+      if (mcNow.length) for (const a of acts) if (a.type === "market" && a.reduceOnly && mcNow.some(m => (m.dir > 0 ? "long" : "short") === a.posSide)) a.why = `kézi zárás (Robot fül, azonnal) – ${a.why}`;
       // 2026-12-09 (Zsófi: „javítsd”): 12-08 07:50–07:55 a short stopja a TŐZSDÉN teljesült (a demó-szerződés ára elérte), a stratégia
       //  viszont a valós szerződés gyertyáin még nem látta – a robot 07:55-kor piaci áron újranyitotta, 08:00-kor újra zárta. Ezért: ha egy
       //  oldal pozíciója úgy csökkent, hogy mi nem küldtünk rá piaci csökkentést, és a stratégia kívánt mérete közben nem változott, akkor
@@ -550,9 +556,10 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
           if (!P.hold && P.have != null && h < P.have - 1e-9 && w === P.want && w > h) { P.hold = { want: w, t: Date.now() }; log("figyelmeztetés", `${sub}: a ${side} pozíció a tőzsdén csökkent (${P.have} → ${h} kontraktus, stop/TP) – a stratégia még nem látja, ezért nem nyitom újra, amíg nem módosít`); }
           if (P.hold) acts = acts.filter(a => !(a.type === "market" && !a.reduceOnly && a.posSide === side));
           R[side] = { ...P, have: h, want: w }; } }
-      if (S.halt) acts = acts.filter(a => a.type.startsWith("cancel")).concat(act.orders.filter(x => (x.clOrdId || "").startsWith("sz")).map(x => ({ type: "cancel", clOrdId: x.clOrdId, why: "vészleállító" })));
+      const kezi = a => a.type === "market" && a.reduceOnly && /^kézi zárás/.test(a.why || "");   // a „Kör zárása most” vészleállítva / lemaradva is lefut
+      if (S.halt) acts = acts.filter(a => a.type.startsWith("cancel") || kezi(a)).concat(act.orders.filter(x => (x.clOrdId || "").startsWith("sz")).map(x => ({ type: "cancel", clOrdId: x.clOrdId, why: "vészleállító" })));
       if (stale) { acts = acts.filter(a => a.type.startsWith("cancel")); log("figyelmeztetés", `${sub}: elavult adat – új megbízás nem megy ki`); }
-      else if (behind) { const n0 = acts.length; acts = acts.filter(a => a.type.startsWith("cancel")); if (acts.length < n0) log("figyelmeztetés", `${sub}: a stratégia egy gyertyával lemaradt (${new Date(lastBar).toLocaleTimeString("hu-HU")}) – új megbízás csak a következő ciklusban`); }
+      else if (behind) { const n0 = acts.length; acts = acts.filter(a => a.type.startsWith("cancel") || kezi(a)); if (acts.length < n0) log("figyelmeztetés", `${sub}: a stratégia egy gyertyával lemaradt (${new Date(lastBar).toLocaleTimeString("hu-HU")}) – új megbízás csak a következő ciklusban`); }
       // 2026-12-08 (Zsófi: „miért nem teljesült a limit?” – „tégy így”): ha a robot piaci áron zár/csökkent (pozíció-igazítás), mert a stratégia
       //  szerint a TP / stop már teljesült, a naplóba kerül a valós és a demó-szerződés legalacsonyabb/legmagasabb ára az elmúlt 30 percben,
       //  és a még nyitott limitek ára – így kimutatható, hogy a limit miért nem teljesült (pl. a demó-könyvben nem kereskedtek ott)
@@ -708,9 +715,10 @@ http.createServer((req, res) => {
     // (2026-12-10, Zsófi: „Építsd be.”) egy kör azonnali zárása (PIN): a stratégia is lezárja (nem nyitja újra), a robot piaci áron zár
     if (req.url === "/closeround") { const tr = (status.trades || []).find(x => x.id === +j.id && x.open > 0 && x.t0);
       if (!tr) return r(404, "Nincs ilyen nyitott kör (lehet, hogy közben zárt).");
-      S.manualClose = (S.manualClose || []).filter(m => Date.now() - m.T < 7 * 86400000); S.manualClose.push({ t0: tr.t0, dir: tr.dir, T: Date.now(), w: tr.w, who }); saveState();
-      log("kézi zárás", `${tr.w} ${tr.dir > 0 ? "long" : "short"} ${tr.open} HYPE @ ${tr.avg} – a Robot fülről (PIN; forrás: ${who}) – a következő lezárt 5m gyertyán, piaci áron`);
-      cycle(); return r(200, "Rendben: a kör a következő lezárt 5 perces gyertya után piaci áron zár (legfeljebb ~5 perc)."); }
+      S.manualClose = (S.manualClose || []).filter(m => Date.now() - m.T < 7 * 86400000); S.manualClose.push({ t0: tr.t0, dir: tr.dir, T: Date.now(), w: tr.w, who, imm: true }); saveState();
+      log("kézi zárás", `${tr.w} ${tr.dir > 0 ? "long" : "short"} ${tr.open} HYPE @ ${tr.avg} – a Robot fülről (PIN; forrás: ${who}) – AZONNAL, piaci áron (a stratégia a következő lezárt 5m gyertyán könyveli)`);
+      const go = n => { if (!running) return cycle(); if (n < 40) setTimeout(() => go(n + 1), 1500); }; go(0);   // ha épp fut egy ciklus, utána rögtön
+      return r(200, (S.paused || S.halt) ? "Rendben: a kör most piaci áron zár (szünetben / vészleállítva is)." : "Rendben: a kör most, pár másodpercen belül piaci áron zár."); }
     // (2026-12-17, Zsófi) az Elemzés kártyák és a rajzok átvétele az appból (PIN) – a stratégia a következő ciklustól ezekkel számol
     if (req.url === "/analysis") { const cards = Array.isArray(j.cards) ? j.cards.slice(-50) : null, dr = Array.isArray(j.drawings) ? j.drawings.slice(-500) : null;
       if (!cards && !dr) return r(400, "Nincs mit átvenni.");
