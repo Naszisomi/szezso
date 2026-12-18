@@ -325,10 +325,24 @@ class DataSet {
     this.compute();                     // a háttérszál foglaltsága magától ritkítja az élő számolást
     if (bar.done) this.save();
   }
+  // (2026-12-18 este, Zsófi: „Az 5mnél valami gond van” – „Az a sok nyíl egy helyen, egy vonalban” – „Igen”) ha az app sokáig a háttérben volt,
+  //  a friss 300 gyertya és a memóriában lévő régi gyertyák között LYUK maradt (5m-en 300 gyertya csak ~25 óra) – a lyukba eső rajzok egy
+  //  függőleges vonalba torlódtak. Most a lyukat a régebbi gyertyák lekérésével kitölti (legfeljebb 60 × 100 gyertya), mielőtt összefűzi.
   async refreshLatest() {
     try {
-      const fresh = await fetchLatest(this.inst.instId, this.tf);
-      if (this.dead) return;
+      let fresh = await fetchLatest(this.inst.instId, this.tf);
+      if (this.dead || !fresh.length) return;
+      const step = BARS[this.tf].sec * 1000, last = this.bars.length ? this.bars[this.bars.length - 1].t : null;
+      if (last != null && fresh[0].t > last + step) {
+        for (let k = 0; k < 60 && !this.dead && fresh[0].t > last + step; k++) {
+          const older = await fetchOlder(this.inst.instId, this.tf, fresh[0].t);
+          if (!older.length) break;
+          fresh = merge(older, fresh);
+        }
+        if (fresh[0].t > last + step) { this.bars = fresh; this.noMoreOlder = false; }   // nem sikerült kitölteni: inkább a régi rész eldobása, mint egy lyuk
+        else this.bars = merge(this.bars, fresh);
+        this.emitReset(); this.save(); return;
+      }
       this.bars = merge(this.bars, fresh);
       this.emitReset();
     } catch {}
