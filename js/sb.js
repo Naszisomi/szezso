@@ -1225,19 +1225,35 @@ export function* simulateSBGen(bars, cfg) {
   //  nyílhegy-belépői (NYH.pend) az utolsó gyertyánál, előre kiszámolt mérettel – a robot ezeket limitként kiteszi a tőzsdére, így ott tölt, ahol a
   //  stratégia számol. A stratégia működése NEM változik (csak kiolvasás); a próbaméretezés mellékhatásait (sorszám, számla-forgás) visszaállítja.
   // cfg.pendTest / V.pendTest: mérés – minden gyertyánál kiírja (a méret pontosságának ellenőrzéséhez)
+  // (2026-12-18) próba-kör mellékhatás nélkül (sorszám, számla-forgás, UT-sor, vétó-napló, shortzóna-gyorsítótár visszaáll) és egy előre eldöntött kör élesítése
+  function dryRun(fn) { const sv = { id, rot, uq: UTQ.length, vl: (globalThis.__veto || []).length, sz: { ...SZ } }; let t = null;
+    try { t = fn(); } finally { id = sv.id; rot = sv.rot; UTQ.length = sv.uq; if (globalThis.__veto) globalThis.__veto.length = sv.vl; for (const k of Object.keys(SZ)) delete SZ[k]; Object.assign(SZ, sv.sz); } return t; }
+  // (2026-12-18, Zsófi: „De nem úgy volt, hogy csak nagyon indokolt helyzetben shortolunk?”) az előre kitett limit a töltéskori szűrőkön MÁR KITÉTELKOR
+  //  átmegy (Elemzés kártya, rajzolt nyíl, célőr, ellenállás-távolság, RSI-szűrő, SHORTZÓNA), és a méretnagyítás (×V.lgB erős támasznál) is ekkor számol –
+  //  a töltéskor ezek már nem futnak le újra (a jelző beállítva), így a stratégia és a tőzsdére kitett limit biztosan ugyanazt csinálja
+  function prep(t, b) { if (!t) return null; const T = b.t + 300000, e = t.legs[0].p;
+    // (átnézés 2026-12-18) ami a kitételkor már lezárt/blokkolt, vagy amit a töltés még külön (jelző nélkül) ellenőrizne, az NEM mehet ki előre –
+    //  különben a tőzsde teljesítené, a stratégia elutasítaná (hamis töltés)
+    if (t.zoneBlocked || t.state === "lejárt" || t.state === "lezárva") return null;
+    if (V.lgBCap || V.mnt || V.onlyPat || V.circ) return null;
+    if (V.shMin && t.dir < 0 && e < V.shMin) return null;
+    if (V.elem && cfg.elemAct && !t.ext && t.sub && !t.card) { const C = cfg.elemAct(T); if (C && (t.dir === -C.dir || (C.targets || []).filter(x => x > 0).some(x => C.dir * (e - x) >= -0.005 * x))) return null; } t.elDone = true;
+    if ((V.tgtG || V.arw2) && !t.ext && t.sub && !t.msc && !t.card) { if (V.tgtG && tgtNear(T, t.dir, e)) return null;
+      if (V.arw2 && cfg.arrowAct) { const A = cfg.arrowAct(T); if (A && (t.dir === -A.dir || A.dir * (e - A.tip) >= -0.005 * A.tip)) return null; } } t.tgDone = true;
+    if (V.resD && !t.ext && t.sub) { const R = nearLevel(T, e, t.dir); if (R && Math.abs(R.p / e - 1) < V.resD && !(t.tp && t.dir * (R.p - t.tp.p) > 0)) return null; } t.resDone = true;
+    if ((V.rsF || V.rsL) && !t.ext && t.sub) { const rs = rsAt(T); if ((V.rsF && t.dir < 0 && rs > V.rsF) || (V.rsL && t.dir > 0 && rs < -V.rsL)) return null; } t.rsDone = true;
+    if (V.bst) return null;   // (a „párna-nagyítás” előre nem dönthető el – kikapcsolva élesben; ha bekapcsolnák, ez a belépő nem megy ki előre)
+    if (V.shZ && t.dir < 0 && !t.ext && t.sub) { const r = szShortOk(T, e); if (!r.ok) return null; t.why = (t.why || "") + ` · short engedve: ${r.why}`; }
+    if (V.lgB && t.dir > 0 && !t.ext && t.sub) { const Z = szZone(T, e); if (Z.L != null && e >= Z.L && e <= Z.L * 1.03) { for (const l of t.legs) l.units *= V.lgB; t.why = (t.why || "") + ` · erős támasz: méret × ${V.lgB}`; } }
+    t.szDone = true; if (V.rgW || V.rgLog) { t.rgDone = true; t.rg = rgAt(b.t, t.dir); const w = V.rgW && V.rgW[`${t.window}|${t.rg}`]; if (w != null && w < 1) for (const l of t.legs) l.units *= w; }
+    return t; }
+  function commitPre(t, b, note) { t.id = ++id; trades.push(t); logs.push({ key: t.wkey, idx: -2, t: b.t, fvg: null, placed: {}, miss: {}, log: [`${t.window} ${side(t.dir)} → ${t.sub} (${note})`] }); fill(t, 0, b, MAKER); return t.state === "aktív"; }
   function nyhPendOut(i, b) { if (!(cfg.pendOut || V.nyhPre) || (i !== bars.length - 1 && !(cfg.pendTest || V.pendTest || V.nyhPre))) return; const T = b.t + 300000, a = atr[i] || 0; NYH.out = [];
     for (const o of NYH.pend) { if (cfg.pendTest || V.pendTest) (globalThis.__pq = globalThis.__pq || new Map()).set(o, 0);   // mérés: a legutóbbi kiírás számít (0 = nem lenne kint limit)
       if (T > o.exp || !(o.dir > 0 ? b.c > o.e : b.c < o.e)) continue;
       if (nyhCool(T) || trades.some(t => t.nyh && t.dir === o.dir && (t.state === "aktív" || t.state === "vár"))) continue;
-      const sv = { id, rot, uq: UTQ.length, vl: (globalThis.__veto || []).length, sz: { ...SZ } }; let t = null;
-      try { NYHCAP = true; t = openRk(o.dir, b, o.e, null, V.nyhX ?? 1, `Nyílhegy ${o.dir > 0 ? "long" : "short"}`, o.why, a, "DRY", curLines); }
-      finally { NYHCAP = false; id = sv.id; rot = sv.rot; UTQ.length = sv.uq; if (globalThis.__veto) globalThis.__veto.length = sv.vl; for (const k of Object.keys(SZ)) delete SZ[k]; Object.assign(SZ, sv.sz); }
-      if (!t) continue; let u = (t.legs[0].units || 1) * t.unit;
-      // a töltéskori szűrők és méretszorzók (fill, 0. láb) a mostani gyertyával: Elemzés kártya, rajzolt nyíl, erős támasz (×V.lgB)
-      if (V.elem && cfg.elemAct) { const C = cfg.elemAct(T); if (C && (o.dir === -C.dir || (C.targets || []).filter(x => x > 0).some(x => C.dir * (o.e - x) >= -0.005 * x))) continue; }
-      if (V.arw2 && cfg.arrowAct) { const A = cfg.arrowAct(T); if (A && (o.dir === -A.dir || A.dir * (o.e - A.tip) >= -0.005 * A.tip)) continue; }
-      if (V.lgB && o.dir > 0) { const Z = szZone(T, o.e); if (Z.L != null && o.e >= Z.L && o.e <= Z.L * 1.03) u *= V.lgB; }
-      for (const k of Object.keys(SZ)) delete SZ[k]; Object.assign(SZ, sv.sz);   // a shortzóna-gyorsítótár is visszaáll (a próba más árral számolhatott)
+      const t = dryRun(() => { NYHCAP = true; try { return prep(openRk(o.dir, b, o.e, null, V.nyhX ?? 1, `Nyílhegy ${o.dir > 0 ? "long" : "short"}`, o.why, a, "DRY", curLines), b); } finally { NYHCAP = false; } });
+      if (!t) continue; const u = (t.legs[0].units || 1) * t.unit;
       if ((cfg.pendTest || V.pendTest)) (globalThis.__pq = globalThis.__pq || new Map()).set(o, u);
       NYH.out.push({ dir: o.dir, px: o.e, qty: +u.toFixed(2), sub: t.sub, exp: o.exp, why: `Nyílhegy ${o.dir > 0 ? "long" : "short"} – függő limit: ${o.why}`, o, t }); }
     // csak a legközelebbi függő belépő irányonként (egyszerre egy nyílhegy-kör futhat irányonként – a mélyebb limit hamis töltés lenne)
@@ -1904,7 +1920,8 @@ export function* simulateSBGen(bars, cfg) {
         if (!(g.d > 0 ? b.l <= g.lvl + 0.02 : b.h >= g.lvl - 0.02)) continue;
         gaps4.splice(q, 1); if (globalThis.__dbg) globalThis.__dbg.push({ t: b.t, k: "gap", dir: g.d, lvl: g.lvl, sz: +g.sz.toFixed(2), from: g.from });
         // kísérlet (V.gapDca = min. résméret ATR-ben, V.gapDir: -1 csak short / 0 mindkét irány): nagy 4h gap zárása → DCA-s kör a Fő/Al1 számlán
-        if (V.gapDca && g.sz >= V.gapDca && (!V.gapDir || g.d === V.gapDir)) openRk(g.d, b, g.lvl + g.d * 0.02, null, V.gapX || 1, "Gapzárás DCA", `4h gap (${g.sz.toFixed(1)} ATR) zárva ${f3(g.lvl)}`, atr[i], MAKER, curLines);
+        if (V.gapDca && g.sz >= V.gapDca && (!V.gapDir || g.d === V.gapDir)) { if (V.gapPre) { if (g.preT) commitPre(g.preT, b, `előre kitett limit ${f3(g.preT.legs[0].p)}`); }   // V.gapPre: a döntés az előző gyertya végén született
+          else openRk(g.d, b, g.lvl + g.d * 0.02, null, V.gapX || 1, "Gapzárás DCA", `4h gap (${g.sz.toFixed(1)} ATR) zárva ${f3(g.lvl)}`, atr[i], MAKER, curLines); }
         if (!cfg.safeAcc) continue;
         const st1 = cfg.stAt ? cfg.stAt(b.t) : 0, pd1 = cfg.pdAt ? cfg.pdAt(b.t) : 0;
         if (halted || V.noSB || st1 !== g.d || pd1 !== g.d || liveSub(cfg.safeAcc, g.d) >= 1) continue;
@@ -2428,6 +2445,7 @@ export function* simulateSBGen(bars, cfg) {
     if (IDO && S4) idoStep(i, b);
     if (IDO && S4 && V.idoUp) idoUpStep(i, b);
     if (BNC && IDO && S4) bounceStep(i, b);
+    if ((V.gapPre || V.bncPre) && !halted) preStep(i, b);   // a gyertya végén: a gap- és first dip-belépők előre eldöntve (a következő gyertyára)
     if (cfg.manualClose && cfg.manualClose.length) mcStep(i, b);
     if ((V.patEnt || (V.patTr != null && V.patTr !== false) || V.wyTr) && S4) peStep(i, b);
     if (V.patExt && PXi.size) pxStep(i, b);
@@ -2543,6 +2561,29 @@ export function* simulateSBGen(bars, cfg) {
   // (≥ 12 % / 24 h vagy ≥ 15 % / 48 h, a 48 órás csúcstól / aljtól) után 72 órán belül, ha az ár visszajön a mozgás f-szereséig
   // (L + f·(H − L)), a mozgással szemben – short a pattanáson / long a visszaesésen – DCA-s kör nyílik (a szokásos méretezés,
   // 6 %-os létra, zuhanásőr), cél: az alj / csúcs újratesztje (a vonal előtt). Egy mozgásra egy kör.
+  // (2026-12-18) a „first dip / first bounce” kör felépítése próbaként (a bounceStep belépőjének másolata, tőzsdére kitett limithez)
+  function buildBnc(o, b, i, lvl) { const m = o.m, dir = -m;
+    let sub = null; for (let z = 0; z < cfg.sbAccs.length; z++) { const a2 = cfg.sbAccs[(rot + z) % cfg.sbAccs.length]; if (liveSub(a2, dir) < SLN) { sub = a2; rot = (rot + z + 1) % cfg.sbAccs.length; break; } }
+    if (!sub || halted || V.noSB || sbDead) return null; if (V.noSFB && m > 0) return null;
+    const e = lvl, legs = [{ p: e, why: `${m > 0 ? "sell the first bounce" : "buy the first dip"} (${BNC})`, units: U0 }];
+    for (let q = 1; q < 4; q++) { const prev = legs[q - 1].p, st = stepD(prev, 4); legs.push({ p: prev - dir * st, why: `DCA${q}`, units: LU[q] }); }
+    if (V.dynL) dynLegs(dir, legs);
+    const worst = legs[3].p - dir * stepD(legs[3].p, 4), wl = legs.reduce((y, l) => y + l.units * dir * (l.p - worst), 0), eq2 = sizeEq(sub, b.t);
+    const cap = 10 * eq2 / legs.reduce((y, l) => y + l.units * l.p, 0), uFull = Math.min((RISK ?? 0.25) * eq2 / wl, cap), unit = Math.floor(Math.min(uFull, crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10;
+    if (!(unit > 0) || unit < MINF * uFull) return null;
+    const t = { id: ++id, acc: "SB", sub, rk: true, bnc: true, dir, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: m > 0 ? "Sell the first bounce" : "Buy the first dip",
+      wkey: "bnc" + o.T + m, fvg: null, target: null, L: null, atr: atr[i], fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true };
+    setTp(t, o.L * (1 + m * 0.001), `${m > 0 ? "az alj" : "a csúcs"} újratesztje`, b); return htfAdj(t, b); }
+  // (2026-12-18) az előre eldöntött belépők (Gapzárás DCA, first dip / bounce) a gyertya végén – a következő gyertyán ezek a limitek „vannak kint”
+  function preStep(i, b) { const a = atr[i] || 0;
+    if (V.gapPre && V.gapDca) for (const g of gaps4) { if (!(g.sz >= V.gapDca && (!V.gapDir || g.d === V.gapDir))) { g.preT = null; continue; } const e = g.lvl + g.d * 0.02;
+      g.preT = (g.d > 0 ? b.c > e : b.c < e) ? dryRun(() => prep(openRk(g.d, b, e, null, V.gapX || 1, "Gapzárás DCA", `4h gap (${g.sz.toFixed(1)} ATR) zárva ${f3(g.lvl)}`, a, "DRY", curLines), b)) : null; }
+    if (V.bncPre && BNC && IDO && S4) for (const o of bAct) { if (o.done || b.t >= o.T + 72 * 3600000 || o.T > b.t) { o.preT = null; continue; } const lvl = o.L + BNC * (o.H - o.L);
+      o.preT = (o.m > 0 ? b.c < lvl : b.c > lvl) ? dryRun(() => prep(buildBnc(o, b, i, lvl), b)) : null; }
+    if (cfg.pendOut && i === bars.length - 1 && !halted) { NYH.out = NYH.out || [];
+    // (2026-12-18, Zsófi: „Igen.”) az előre eldöntött Gapzárás DCA és Buy/Sell the first dip/bounce belépők is limitként mennek ki
+    for (const g of (V.gapPre ? gaps4 : [])) if (g.preT) NYH.out.push({ dir: g.preT.dir, px: g.preT.legs[0].p, qty: +((g.preT.legs[0].units || 1) * g.preT.unit).toFixed(2), sub: g.preT.sub, exp: 0, why: `Gapzárás DCA – függő limit: ${g.preT.why || ""}`.slice(0, 120) });
+    for (const o2 of (V.bncPre ? bAct : [])) if (o2.preT && !o2.done) NYH.out.push({ dir: o2.preT.dir, px: o2.preT.legs[0].p, qty: +((o2.preT.legs[0].units || 1) * o2.preT.unit).toFixed(2), sub: o2.preT.sub, exp: 0, why: `${o2.preT.window} – függő limit` }); } }
   function bounceStep(i, b) {
     if (cfg.startT && b.t < cfg.startT) return;
     const T = b.t + 300000, k = IHi.get(T);
@@ -2554,6 +2595,9 @@ export function* simulateSBGen(bars, cfg) {
     }
     for (const o of bAct) { if (o.done || b.t >= o.T + 72 * 3600000) { o.done = true; continue; }
       if (o.T > b.t) continue;
+      // V.bncPre (2026-12-18): a döntés és a méret az előző gyertya végén (o.preT) – érintéskor az előre kitett limit tölt, utána nincs újraszámolás
+      if (V.bncPre) { const pt = o.preT; if (pt && (o.m > 0 ? b.h >= pt.legs[0].p : b.l <= pt.legs[0].p)) { o.done = true; commitPre(pt, b, `előre kitett limit ${f3(pt.legs[0].p)}`); continue; }
+        if (V.bncTrack && !o.hit) { const nl = o.m > 0 ? Math.min(o.L, b.l) : Math.max(o.L, b.h); if (nl !== o.L) { o.L = nl; o.T2 = b.t; } } continue; }
       // V.bncTrack (Zsófi, 2026-12-03 – „így tettem fel a fibet”): a fib alja / teteje a mozgás tényleges szélső pontja – amíg az ár
       // tovább megy, a szint vele vándorol (nem a jel pillanatában rögzített alj)
       if (V.bncTrack && !o.hit) { const nl = o.m > 0 ? Math.min(o.L, b.l) : Math.max(o.L, b.h); if (nl !== o.L) { o.L = nl; o.T2 = b.t; } }
