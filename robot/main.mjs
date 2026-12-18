@@ -500,7 +500,11 @@ async function cycle() {
     if (fs.existsSync(path.join(DATA_DIR, "STOP"))) { if (!S.halt) { S.halt = true; saveState(); log("vészleállító", "STOP fájl – minden függő megbízás törlése, új nem nyílik"); } }
     try { eng.setRealAvg(realAvgMap()); } catch (e) { log("figyelmeztetés", "valódi átlagár: " + e.message); }
     eng.setFlows(engFlows()); eng.setManual(S.manualClose || []); eng.setAnalysis(S.elemzes || []); eng.setDrawings(S.rajzok || []);
-    const { sim, lastBar, price, ms: MS } = await eng.run();
+    // (2026-12-18, Zsófi: „ez a 6-10 mp sok” – „Igen”) gyorsítás: az egyenleg-lekérdezés a stratégia számolásával PÁRHUZAMOSAN fut;
+    //  a pozíciók és megbízások friss olvasása marad a számolás után (különben egy közben teljesült limitet duplán pótolna)
+    const BALP = {}; for (const s0 of ONE ? [ONE] : Object.keys(cfg.accounts)) if (ex[s0] && cfg.mode !== "dry") BALP[s0] = ex[s0].balance().catch(e => e);
+    const TT = { turn: Math.floor(t0 / 300000) * 300000, start: t0 };
+    const { sim, lastBar, price, ms: MS } = await eng.run(); TT.sim = Date.now();
     LASTSIM = sim; PENDLIM = (sim.sb && sim.sb.pendLim) || [];
     if (S.resumePending && S.paused) { let left = null; try { left = paperMismatch(); } catch {}   // (2026-12-18) „előbb lezárom, aztán folytat”
       if (left && !left.length) { S.paused = false; S.halt = false; S.resumePending = 0; try { fs.unlinkSync(path.join(DATA_DIR, "STOP")); } catch {} saveState(); log("folytatás", "a papírkörök lezárultak – a robot magától folytat"); notify("▶️ FOLYTATÁS", "a szünet alatt papíron nyílt kör(ök) lezárultak (a tőzsdén nem nyíltak meg) – a robot folytatja a kereskedést", "resume:" + Date.now()); }
@@ -540,10 +544,11 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
     for (const sub of ONE ? [ONE] : Object.keys(cfg.accounts)) {
       const d = want[sub] || { pos: { long: 0, short: 0 }, orders: [] };
       if (cfg.mode === "dry" || !ex[sub]) { status.accounts[sub] = { want: d.pos, orders: d.orders.length, note: "száraz futás" }; status.actions.push({ sub, plan: d.orders.map(o => `${o.kind} ${o.side} ${o.px.toFixed(3)} × ${o.qty.toFixed(1)} – ${o.why}`) }); continue; }
-      const o = ex[sub], act = await readActual(o, TRADE_ID);
-      const [bal] = await o.balance(), MC = [].concat(cfg.marginCcy || ["USDC", "USD"]);
+      const o = ex[sub], act = await readActual(o, TRADE_ID); TT.read = Date.now();
+      let BR = await BALP[sub]; if (!BR || BR instanceof Error) BR = await o.balance();
+      const [bal] = BR, MC = [].concat(cfg.marginCcy || ["USDC", "USD"]);
       const eq = (bal.details || []).filter(d => MC.includes(d.ccy)).reduce((t, d) => t + (+d.eqUsd || +d.eq || 0), 0);
-      await scanFlows(sub, o, MC); guard(sub, eq);
+      guard(sub, eq);
       let acts = plan(d, act, inst, { price });
       if (mcNow.length) for (const a of acts) if (a.type === "market" && a.reduceOnly && mcNow.some(m => (m.dir > 0 ? "long" : "short") === a.posSide)) a.why = `kézi zárás (Robot fül, azonnal) – ${a.why}`;
       // 2026-12-09 (Zsófi: „javítsd”): 12-08 07:50–07:55 a short stopja a TŐZSDÉN teljesült (a demó-szerződés ára elérte), a stratégia
@@ -571,7 +576,11 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
         const dm = demo && TRADE_ID !== cfg.instId ? await o.req("GET", `/api/v5/market/candles?instId=${encodeURIComponent(TRADE_ID)}&bar=1m&limit=40`) : null;
         log("teljesülés-ellenőrzés", `${sub}: piaci igazítás (${redM.map(m => `${m.posSide} ${m.sz}`).join(", ")}); a nyitott limitek: ${lim}; az elmúlt 30 perc ára – valós szerződés: ${rng(real.data || [])}${dm ? `, demó-szerződés: ${rng(Array.isArray(dm) ? dm : dm.data || [])}` : ""}`); }
         catch (e) { log("figyelmeztetés", "teljesülés-ellenőrzés: " + e.message); } }
-      const res = await execute(o, TRADE_ID, acts, inst);
+      const res = await execute(o, TRADE_ID, acts, inst); TT.sent = Date.now();
+      { const f = x => ((x - TT.turn) / 1000).toFixed(1), mk = res.filter(r => r.type === "market" && r.ok).length;
+        status.timing = { indul: f(TT.start), strategia: f(TT.sim), okxOlvasas: f(TT.read), megbizas: f(TT.sent), adatMs: MS && MS.load, szamolMs: MS && MS.calc };
+        if (mk) log("időzítés", `${sub}: gyertyazárás után – indulás +${f(TT.start)} mp, stratégia kész +${f(TT.sim)} mp (adat ${MS && MS.load} ms, számolás ${MS && MS.calc} ms), OKX-olvasás +${f(TT.read)} mp, piaci megbízás kint +${f(TT.sent)} mp`); }
+      try { await scanFlows(sub, o, MC); } catch (e) { log("figyelmeztetés", "pénzmozgás-figyelés: " + e.message); }   // (2026-12-18) a megbízások UTÁN – a következő ciklus méretezéséhez kell, a mostanihoz nem
       for (const r of res) if (r.mkId) MKTREF[r.mkId] = { px: price, why: r.why };
       { const cur = act.algos.map(x => ({ px: +x.px, posSide: x.posSide, side: x.side })).concat(res.filter(r => r.ok && r.type === "stop").map(r => ({ px: +r.px, posSide: r.posSide, side: r.side })));
         STOPREF[sub] = (STOPREF[sub] || []).slice(-10).concat(cur).slice(-20); }   // az előző ciklus stopjai is (a stop két ciklus között teljesül)
