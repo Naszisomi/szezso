@@ -338,6 +338,21 @@ async function pushGh(force) {
     if (ghErr) { log("GitHub", "az állapot-feltöltés újra működik"); ghErr = null; } }
   catch (e) { gh.last = Date.now(); if (!ghErr) log("figyelmeztetés", "GitHub-állapot sikertelen (a kereskedést nem érinti): " + e.message); ghErr = e.message; }
 }
+// (2026-12-18, Zsófi: „Mindkettő.”) a rajzok és az Elemzés kártyák automatikus átvétele az app felhős (Drive) mentéséből, 10 percenként –
+//  a „Küldés a robotnak (PIN)” gomb mellett. Csak akkor vesz át, ha a mentés frissebb az utolsó átvételnél, és a tartalom változott.
+let anaT = 0;
+async function pullAnalysis() {
+  if (!drive || Date.now() - anaT < 600000) return; anaT = Date.now();
+  try { const b = await drive.latestBackup(); if (!b || !b.data || !b.data.ls || !(b.t > (S.elemzesAt || 0))) return;
+    const P = k => { try { const v = b.data.ls[k]; return v == null ? null : JSON.parse(v); } catch { return null; } };
+    const cards = P("szezso.elemzes.HYPE"), dr = P("szezso.draw.HYPE");
+    const c2 = Array.isArray(cards) ? cards.slice(-50) : null, d2 = Array.isArray(dr) ? dr.slice(-500) : null;
+    const ch = (c2 && JSON.stringify(c2) !== JSON.stringify(S.elemzes || [])) || (d2 && JSON.stringify(d2) !== JSON.stringify(S.rajzok || []));
+    if (!ch) return;
+    if (c2) S.elemzes = c2; if (d2) S.rajzok = d2; S.elemzesAt = b.t; S.elemzesWho = "Drive-mentés: " + b.name; saveState();
+    log("elemzés", `átvéve az app felhős mentéséből (${b.name}): ${c2 ? c2.length : 0} kártya, ${d2 ? d2.length : 0} rajz – a következő ciklustól ezekkel számol`); }
+  catch (e) { log("figyelmeztetés", "rajzok átvétele a Drive-ról: " + e.message); }
+}
 async function pushDrive() {
   pushGh();
   if (!drive) return;
@@ -687,7 +702,7 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
     ERRN = 0; status.last = Date.now(); status.paused = S.paused; status.halt = S.halt; status.ms = Date.now() - t0;
     log("ciklus", `kész ${((Date.now() - t0) / 1000).toFixed(1)} mp alatt, ár ${price}, utolsó gyertya ${new Date(lastBar).toLocaleTimeString("hu-HU")}${MS ? ` · zárás után indult: ${((t0 % 300000) / 1000).toFixed(1)} mp · letöltés ${(MS.load / 1000).toFixed(1)} mp${MS.retry ? ` (${MS.retry}× újrakérve)` : ""} · számolás ${(MS.calc / 1000).toFixed(1)} mp` : ""}`);
   } catch (e) { status.errors++; ERRN++; log("hiba", e.stack || e.message); if (ERRN >= 3) baj("⚠️ szezso – ismétlődő hiba", `${ERRN} ciklus egymás után hibával ért véget: ${String(e.message).slice(0, 200)}`, "errn", "hálózati hibánál általában magától elmúlik; ha 15 perc után is tart, indítsd újra a robotot, és küldd el a naplót"); }
-  finally { running = false; if (updWant && WATCHED) doUpdate(); else pushDrive(); }
+  finally { running = false; if (updWant && WATCHED) doUpdate(); else { pushDrive(); pullAnalysis(); } }
 }
 
 // állapot a Robot fülnek (csak a tableten belül: 127.0.0.1)

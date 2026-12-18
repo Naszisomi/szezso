@@ -33,6 +33,16 @@ export class Drive {
     if (!r.ok) throw new Error(`Drive ${r.status}: ${(await r.text()).slice(0, 200)}`);
     return r.status === 204 ? null : r.json();
   }
+  // (2026-12-18, Zsófi: „Mindkettő.”) az app legfrissebb felhős mentése (szezso-mentes-*.json, bármelyik eszközről) – a robot ebből veszi át
+  //  a chartra rajzolt nyilakat és az Elemzés kártyákat; csak olvas
+  async latestBackup() {
+    this.folder = this.folder || await this.findFolder(); if (!this.folder) return null;
+    const q = encodeURIComponent(`'${this.folder}' in parents and trashed=false and name contains 'szezso-mentes-'`);
+    const l = await this.api(`/files?q=${q}&orderBy=modifiedTime desc&pageSize=1&fields=files(id,name,modifiedTime)`), f = l.files && l.files[0]; if (!f) return null;
+    const r = await fetch(`${API}/files/${f.id}?alt=media`, { headers: { Authorization: "Bearer " + await this.auth() } });
+    if (!r.ok) throw new Error(`Drive ${r.status}: ${(await r.text()).slice(0, 200)}`);
+    return { name: f.name, t: Date.parse(f.modifiedTime), data: await r.json() };
+  }
   async email() { const j = await this.api("/about?fields=user(emailAddress)"); return j.user && j.user.emailAddress || "?"; }
   // az app által létrehozott „szezso” mappa – ha a robot látja, akkor az app is látja a robot fájljait (ugyanaz a Google-projekt)
   async findFolder() { const l = await this.api(`/files?q=${encodeURIComponent(FOLDER_Q)}&fields=files(id,name)&spaces=drive`); return (l.files && l.files[0] && l.files[0].id) || null; }
