@@ -61,6 +61,12 @@ export async function makeEngine(cfg, f = okx) {
     setRealAvg(map) { localStorage.setItem("szezso.paper.realAvg", JSON.stringify(map || {})); },
     setDrawings(list) { localStorage.setItem("szezso.draw.HYPE", JSON.stringify(list || [])); },
     setFlows(list) { localStorage.setItem("szezso.paper.transfers", JSON.stringify((list || []).map(f => ({ t: f.t, from: f.from, to: f.to, amt: f.amt })))); },
+    // (2026-12-18, Zsófi: „Ehhez gyorsaság kellene”) a gyors ághoz: csak az 5m gyertyák (a gyorsítótár + a legfrissebbek), a most zárult
+    //  gyertyára legfeljebb 3 × 1 mp-et vár; lezárt = az ideje letelt (mint a rendes futásnál)
+    async quick5(want) { const id = cfg.instId; let b = [];
+      for (let k = 0; k < 4; k++) { if (k) await new Promise(r => setTimeout(r, 1000)); const now = Date.now(); b = merge(loadCache(id, "5m"), await f.fetchLatest(id, "5m"));
+        for (const x of b) if (x.done === false && x.t + 300000 <= now) x.done = true; b = b.filter(x => x.done !== false); if (b.length && b[b.length - 1].t >= want) break; }
+      return b; },
     // friss gyertyák és a stratégia futtatása; visszaadja a szimulációt (sim.sb.trades, events…) és az adat frissességét
     async run() {
       const d = pm.data.get("HYPE"), id = cfg.instId, tA = Date.now();

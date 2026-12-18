@@ -5,6 +5,7 @@
 // Kijelölés koppintással; a fogópontok és az egész rajz húzható; szín, vastagság, törlés, visszavonás, mágnes (OHLC).
 // A rajzok termékenként tárolódnak a tableten, minden idősíkon és számlafülön látszanak.
 import { getPref, setPref } from "./store.js";
+import { rajzValtozott } from "./rajzkuldes.js";
 
 export const COLORS = ["#2962FF", "#F23645", "#089981", "#FF9800", "#9C27B0", "#111111", "#FFEB3B", "#787B86"];
 const TOOLS = [
@@ -42,7 +43,7 @@ export const drawState = {
 };
 
 export function loadDrawings(key) { try { return JSON.parse(localStorage.getItem("szezso.draw." + key)) || []; } catch { return []; } }
-function saveDrawings(key, list) { try { localStorage.setItem("szezso.draw." + key, JSON.stringify(list)); } catch {} }
+function saveDrawings(key, list) { try { localStorage.setItem("szezso.draw." + key, JSON.stringify(list)); } catch {} rajzValtozott(key); }   // (2026-12-18) automatikus küldés a robotoknak
 function remember(key) {
   drawState.undo.push({ key, list: JSON.stringify(loadDrawings(key)) });
   if (drawState.undo.length > 50) drawState.undo.shift();

@@ -20,6 +20,8 @@ import { pnlSummary, dayStartBudapest } from "./pnl.mjs";
 import { Drive, loadClient } from "./drive.mjs";
 import { GhState } from "./ghstate.mjs";
 import { whyNot } from "./why.mjs";
+import { hegyJel } from "../js/engine/hegy.js";
+import { to15 } from "../js/filters.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ICONS = path.join(HERE, "..", "icons");
 // a robot saját Robot-oldalának fájljai (kód nélkül is elérhetők, csak ezek a rögzített fájlok): oldal, Robot fül, telepíthetőség
@@ -79,6 +81,31 @@ const tpTxt = t => { const a = t.tp1 && t.tp1.p ? t.tp1 : t.tp; return a && a.p 
 // (2026-12-15, Zsófi: „0,0 HYPE” félrevezető) ha a krach-keret miatt a láb mérete 0, azt írja ki, hogy nincs DCA
 const nextDca = t => { const f = t.filled || 0, L = t.legs && t.legs[f]; if (L && L.p > 0 && !L.off && !((L.units || 1) * (t.unit || 0) >= 0.05)) return "nincs DCA (a krach-keret nem enged több lábat)"; return L && L.p > 0 && !L.off ? `${hu(L.p, 3)} · ${hu((L.units || 1) * (t.unit || 0), 1)} HYPE (${String(L.why || "").replace(/\s*\(.*$/, "").slice(0, 40)})` : "nincs több DCA-láb"; };
 let NEXTIN = [], STARTMSG = false, NEWSARGS = null, LASTSIM = null, PENDLIM = [];
+// (2026-12-18, Zsófi: „Ehhez gyorsaság kellene” – „Kezelhetné … külön kereskedésként (ugyanott úgysem nyithat másikat)” – „B válasz.” – „Csinálhatod.”)
+//  GYORS ÁG a hegy + RSI-KDJ belépőhöz: a 15m zárás után, az 5m adat letöltése után AZONNAL (a stratégia ~8 mp-es számolása előtt) dönt a
+//  js/engine/hegy.js-sel – ugyanaz a döntés, mint a stratégiáé –, és az előző ciklusban előre kiszámolt mérettel (sim.sb.hegyPrep) piaci áron nyit.
+//  Utána a stratégia ugyanezt a kört a sajátjának veszi; a méret apró eltérését (pl. az erős támasznál járó × 1,5-öt) a rendes pozíció-igazítás pótolja.
+let FASTPREP = null;
+async function fastPath(TT) {
+  const P = FASTPREP, want = TT.turn - 300000; if (!P || P.T !== TT.turn) return null;
+  const b5 = await eng.quick5(want); if (!b5.length || b5[b5.length - 1].t !== want) { log("figyelmeztetés", "gyors ág: a most zárult gyertya még nem jött meg – a rendes ciklus dönt"); return null; }
+  const sig = hegyJel({ drawings: S.rajzok || [], bars5: b5, b15: to15(b5), T: TT.turn, used: new Set([...(P.used || []), ...(S.fastSkip || [])]) }); if (!sig) return null;
+  const q = P[sig.dir], side = sig.dir > 0 ? "long" : "short";
+  if (!q) { log("gyors ág", `hegy + RSI-KDJ ${side} jel, de a stratégia szerint most nincs rá szabad hely / méret – a rendes ciklus dönt`); return null; }
+  const mult = sig.dir > 0 && q.L != null && sig.close >= q.L && sig.close <= q.L * 1.03 ? q.lgB : 1;
+  const acc = ONE || q.sub, o = ex[acc]; if (!o || !(inst.ctVal > 0)) return null;
+  const sz = Math.floor(q.unit * q.u0 * mult * q.e / sig.close / inst.ctVal / inst.lotSz) * inst.lotSz; if (!(sz >= inst.minSz)) return null;
+  const why = `GYORS ÁG – Hegy + RSI-KDJ ${side} (nyílhegy ${sig.tip.toFixed(3)}, 15m RSI ${sig.rsi.toFixed(1)}, J ${sig.j.toFixed(1)}, záróár ${sig.close})`;
+  const res = await execute(o, TRADE_ID, [{ type: "market", posSide: side, side: sig.dir > 0 ? "buy" : "sell", reduceOnly: false, sz, why }], inst), sec = ((Date.now() - TT.turn) / 1000).toFixed(1);
+  for (const r of res) log(r.ok ? "megbízás" : "elutasítva", `${acc}: ${r.type} ${r.side || ""} ${r.posSide || ""} × ${r.sz || ""} – ${r.why}${r.ok ? "" : " – " + r.err}`);
+  log("időzítés", `gyors ág: piaci megbízás kint +${sec} mp-cel a gyertyazárás után`);
+  if (!res.some(r => r.ok)) return null;
+  { const R = (S.reo || {})[acc]; if (R && R[side]) R[side].have = (R[side].have || 0) + sz; }   // a saját piaci megbízásunk – nem tőzsdei zárás
+  S.fast = { T: TT.turn, dir: sig.dir, acc, sub: q.sub, sz, id: sig.id }; saveState();
+  notify(`⚡ GYORS BELÉPŐ – Hegy + RSI-KDJ ${side}`, `számla: ${q.sub}${ONE ? ` (${ONE})` : ""}
+${(sz * inst.ctVal).toFixed(1)} HYPE piaci áron, +${sec} mp-cel a 15m zárás után
+a rajzolt nyíl hegye ${sig.tip.toFixed(3)} · 15m RSI ${sig.rsi.toFixed(1)}, J ${sig.j.toFixed(1)}`);
+  return S.fast; }
 // (2026-12-10, Zsófi: „Igen”) az induló üzenet csak valódi újraindulásnál vagy szabályverzió-váltásnál jön, sima automatikus kódfrissítés után nem
 { const U = S.updRestart; S.updRestart = null; if (U && Date.now() - U.t < 15 * 60000 && U.v === RULES.v) STARTMSG = true; }   // a még nem töltött (várakozó) belépők a legutóbbi ciklusból – a zárásüzenet „várható új belépő” sorához
 // (2026-12-17) egy lezárt kör VALÓDI eredménye a tőzsdei töltésekből (S.events „töltés”): a kör első töltése előtti 2 perctől a zárásig (+5 perc),
@@ -346,7 +373,8 @@ async function pullAnalysis() {
   try { const b = await drive.latestBackup(); if (!b || !b.data || !b.data.ls || !(b.t > (S.elemzesAt || 0))) return;
     const P = k => { try { const v = b.data.ls[k]; return v == null ? null : JSON.parse(v); } catch { return null; } };
     const cards = P("szezso.elemzes.HYPE"), dr = P("szezso.draw.HYPE");
-    const c2 = Array.isArray(cards) ? cards.slice(-50) : null, d2 = Array.isArray(dr) ? dr.slice(-500) : null;
+    // (2026-12-18) ha az app az utolsó 6 órában közvetlenül küldött rajzot, a Drive-mentésből csak a kártyák jönnek (egy régebbi eszköz mentése ne írja felül)
+    const c2 = Array.isArray(cards) ? cards.slice(-50) : null, d2 = Array.isArray(dr) && !(Date.now() - (S.rajzAuto || 0) < 6 * 3600000) ? dr.slice(-500) : null;
     const ch = (c2 && JSON.stringify(c2) !== JSON.stringify(S.elemzes || [])) || (d2 && JSON.stringify(d2) !== JSON.stringify(S.rajzok || []));
     if (!ch) return;
     if (c2) S.elemzes = c2; if (d2) S.rajzok = d2; S.elemzesAt = b.t; S.elemzesWho = "Drive-mentés: " + b.name; saveState();
@@ -507,6 +535,7 @@ function dailyCmp() { try {
     if (Math.abs(diff) > 25) baj("📊 szezso – napi összevetés", `${day}, ${acc}: a valós realizált eredmény ${hu(real, 2)} $, a stratégia szerint ${hu(strat, 2)} $ – különbség ${diff >= 0 ? "+" : ""}${hu(diff, 2)} $\nkörök a stratégiában:\n${rows.join("\n") || "• nincs zárás/díj"}\n(a valósban benne van a díj, a csúszás és a finanszírozás is; a kitöltések a naplóban, „kitöltés”)`, "cmp:" + day + acc, "a naplóban a „kitöltés” sorok mutatják, melyik vétel/eladás tért el a stratégia árától; ha díjszint-eltérés, a szimulátor díját igazítjuk");
   }
   saveState(); status.cmp = S.cmp.slice(-14); } catch (e) { log("figyelmeztetés", "napi összevetés: " + e.message); } }
+const EV_PAUSE = [{ from: Date.parse("2026-12-09T18:45:00Z"), to: Date.parse("2026-12-09T20:30:00Z"), why: "FOMC – csak a közlemény és a sajtótájékoztató ideje (19:45–21:30); előtte a rendes grid nyithat a jó szinteken (Zsófi, 14:36)" }];
 let rejects = 0, running = false;
 let lastWhyT = null;
 async function cycle() {
@@ -519,8 +548,12 @@ async function cycle() {
     //  a pozíciók és megbízások friss olvasása marad a számolás után (különben egy közben teljesült limitet duplán pótolna)
     const BALP = {}; for (const s0 of ONE ? [ONE] : Object.keys(cfg.accounts)) if (ex[s0] && cfg.mode !== "dry") BALP[s0] = ex[s0].balance().catch(e => e);
     const TT = { turn: Math.floor(t0 / 300000) * 300000, start: t0 };
+    if (TT.turn % 900000 === 0 && cfg.mode !== "dry" && !S.halt && !S.paused && !EV_PAUSE.some(e => Date.now() >= e.from && Date.now() < e.to)) {
+      try { await fastPath(TT); } catch (e) { log("figyelmeztetés", "gyors ág: " + e.message); } }
     const { sim, lastBar, price, ms: MS } = await eng.run(); TT.sim = Date.now();
-    LASTSIM = sim; PENDLIM = (sim.sb && sim.sb.pendLim) || [];
+    LASTSIM = sim; PENDLIM = (sim.sb && sim.sb.pendLim) || []; FASTPREP = (sim.sb && sim.sb.hegyPrep) || null;
+    if (S.fast && S.fast.T === TT.turn && !((sim.sb && sim.sb.trades) || []).some(t => t.hegy && t.dir === S.fast.dir && t.fills && t.fills[0] && t.fills[0].t === TT.turn - 300000))
+      (S.fastSkip = (S.fastSkip || []).concat(S.fast.id).slice(-50)), saveState(), baj("⚡ szezso – gyors ág: eltérés", `a gyors ág ${S.fast.dir > 0 ? "longot" : "shortot"} nyitott (${S.fast.sz} kontraktus), de a stratégia nem nyitotta meg a kört – a pozíció-igazítás most visszazárja; ennél a nyílnál a gyors ág többet nem nyit`, "fastdiff" + TT.turn, "nézd meg a naplót; ha ismétlődik, szólj");
     if (S.resumePending && S.paused) { let left = null; try { left = paperMismatch(); } catch {}   // (2026-12-18) „előbb lezárom, aztán folytat”
       if (left && !left.length) { S.paused = false; S.halt = false; S.resumePending = 0; try { fs.unlinkSync(path.join(DATA_DIR, "STOP")); } catch {} saveState(); log("folytatás", "a papírkörök lezárultak – a robot magától folytat"); notify("▶️ FOLYTATÁS", "a szünet alatt papíron nyílt kör(ök) lezárultak (a tőzsdén nem nyíltak meg) – a robot folytatja a kereskedést", "resume:" + Date.now()); }
       else if (Date.now() - S.resumePending > 30 * 60000) { S.resumePending = 0; saveState(); baj("⏸ szezso – a folytatás elmaradt", "a papírkörök 30 perc alatt sem zárultak le – a robot szünetben maradt", "resumefail", "Robot fül → Nyitott körök → „Kör zárása most (PIN)”, aztán Folytatás"); } } 
@@ -542,7 +575,7 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
     // 2026-12-09 (Zsófi: „a várakozást most tedd bele a robotba, amíg ezt megbeszéljük”): ESEMÉNY-SZÜNET – a megadott időablakban
     //  ÚJ kör nem nyílik (a már nyitottak a szabályaik szerint futnak tovább: TP, stop, DCA). Ma: FOMC (döntés 20:00, sajtótájékoztató 20:30).
     //  Az „eseménykereskedés” (az esemény körüli külön kereskedés) még nincs a robotban – mérés alatt.
-    const EV_PAUSE = [{ from: Date.parse("2026-12-09T18:45:00Z"), to: Date.parse("2026-12-09T20:30:00Z"), why: "FOMC – csak a közlemény és a sajtótájékoztató ideje (19:45–21:30); előtte a rendes grid nyithat a jó szinteken (Zsófi, 14:36)" }];
+    // (EV_PAUSE: modul-szinten, a gyors ág is látja)
     const evp = EV_PAUSE.find(e => Date.now() >= e.from && Date.now() < e.to); status.evPause = evp ? { ...evp } : null;
     if (evp && S.evLogged !== evp.from) { S.evLogged = evp.from; log("szünet", `esemény-szünet ${new Date(evp.to).toLocaleString("hu-HU", { timeZone: "Europe/Budapest" })}-ig: ${evp.why} – új kör nem nyílik, a nyitottak futnak`); }
     const keepEv = evp ? t => (t.fills[0] && t.fills[0].t < evp.from) || /Eseménykereskedés/.test(t.window || "") : null;   // az eseménykereskedés (v4.82) a szünetben is nyithat
@@ -725,6 +758,13 @@ http.createServer((req, res) => {
     const okPin = String(j.pin || "") === String(pin), r = (code, msg) => { res.statusCode = code; res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify({ msg })); };
     if (req.url === "/stop") { S.halt = true; saveState(); log("vészleállító", `a Robot fülről – minden függő megbízás törlése, új nem nyílik (forrás: ${who})`); cycle(); return r(200, "Vészleállító bekapcsolva."); }
     if (req.url === "/pause") { S.paused = true; S.pausedAt = Date.now(); saveState(); status.paused = true; log("szünet", `a Robot fülről (forrás: ${who})`); pushDrive(); return r(200, "Szünet."); }
+    // (2026-12-18, Zsófi: „Nem lehetne, hogy magától megkapja a robot a rajzot? És nem fél óra múlva?” – „Igen, automatikus küldés.”) az app minden
+    //  rajzolás után magától küldi a HYPE-rajzokat – hozzáférési kóddal, PIN nélkül; csak a rajzlista cserélődik, más nem (kártya, pozíció, beállítás nem)
+    if (req.url === "/drawings") { const dr = Array.isArray(j.drawings) ? j.drawings : null;
+      if (!dr || dr.length > 500 || !dr.every(x => x && typeof x === "object" && !Array.isArray(x) && Array.isArray(x.pts) && x.pts.length <= 60 && x.pts.every(q => q && Number.isFinite(q.t) && Number.isFinite(q.p)))) return r(400, "Hibás rajzlista.");
+      const same = JSON.stringify(dr) === JSON.stringify(S.rajzok || []); S.rajzAuto = Date.now();
+      if (!same) { S.rajzok = dr; S.elemzesAt = Date.now(); S.elemzesWho = `automatikus küldés az appból (${who})`; log("elemzés", `rajzok átvéve automatikusan az appból: ${dr.length} rajz – a következő ciklustól ezekkel számol (forrás: ${who})`); }
+      saveState(); return r(200, same ? "A rajzok változatlanok." : `${dr.length} rajz átvéve.`); }
     if (!okPin) { log("figyelmeztetés", `hibás PIN a Robot fülről (${req.url}; forrás: ${who})`); return r(403, "Hibás PIN."); }
     if (req.url === "/update") {
       if (!WATCHED) return r(409, "A robot nem a figyelővel fut – zárd be az ablakát, és indítsd a start-robot.cmd-vel.");
