@@ -20,7 +20,8 @@ export function desiredState(sim, { rkSplit = 0.5, keep = null, noPend = false }
     if (L && !L.off && L.p > 0 && t.unit > 0 && k < 4 && !t.tp1Hit) a.orders.push({ tid: t.id, kind: "L" + k, side, reduce: false, px: L.p, qty: (L.units || 1) * t.unit, why: `${t.window || "kör"} – ${L.why || "láb " + k}` });
     if (open > 0) {
       const tp = t.tp && t.tp.p, part = t.evt ? (t.evHalf || t.evFull ? 1 : 0.5) : t.rk && rkSplit && !t.splitDone && !t.ptp ? rkSplit : 1;
-      if (tp > 0) a.orders.push({ tid: t.id, kind: "T", side, reduce: true, px: tp, qty: open * part, why: `${t.window || "kör"} – TP${part < 1 ? " (rész)" : ""}: ${t.tp.why || ""}` });
+      // (2026-12-18) TP-limit csak akkor, ha a kör valódi átlagárához képest nyereséges – a stratégia is csak ekkor zár ott (sb.js)
+      if (tp > 0 && !(t.ravgNow > 0 && (t.dir > 0 ? tp <= t.ravgNow : tp >= t.ravgNow))) a.orders.push({ tid: t.id, kind: "T", side, reduce: true, px: tp, qty: open * part, why: `${t.window || "kör"} – TP${part < 1 ? " (rész)" : ""}: ${t.tp.why || ""}` });
       const sl = slOf(t);
       if (sl > 0) a.orders.push({ tid: t.id, kind: "S", side, reduce: true, stop: true, px: sl, qty: open, why: `${t.window || "kör"} – stop` });
     }

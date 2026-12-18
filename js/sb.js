@@ -1738,7 +1738,7 @@ export function* simulateSBGen(bars, cfg) {
   function pairStep(i, b) { const tk = tick;
     for (let j = pairRe.length - 1; j >= 0; j--) { const r = pairRe[j]; if (b.t > r.until || r.t.state !== "vár") { if (r.t.state === "vár" && b.t > r.until) { r.t.state = "lejárt"; r.t.closeT = b.t; } pairRe.splice(j, 1); } }
     const act = trades.filter(t => t.rk && !t.ext && !t.hg && !t.evt && !t.ido && t.state === "aktív" && t.open > 0 && t.tp && t.tp.p > 0);   // az eseménykereskedés saját szabályokkal fut – kimarad
-    for (const W of act) { const d = W.dir, P = W.tp.p; if (W.paired || !(d > 0 ? b.h >= P + tk : b.l <= P - tk) || d * (P - W.avg) <= 0) continue;
+    for (const W of act) { const d = W.dir, P = W.tp.p; if (W.paired || !(d > 0 ? b.h >= P + tk : b.l <= P - tk) || d * (P - ravg(W)) <= 0) continue;
       const Ls = act.filter(L => L.dir === -d && L.open > 0 && L.state === "aktív" && -d * (P - L.avg) < 0 && (V.pair !== "kis" || L.open * L.avg < W.open * W.avg));
       if (!Ls.length) continue;
       const cost = Ls.reduce((x, L) => x + d * (P - L.avg) * L.open + L.open * P * TAKER_, 0), per = d * (P - W.avg) - P * MAKER, want = cost + 0.001 * W.open * W.avg;
@@ -2330,7 +2330,10 @@ export function* simulateSBGen(bars, cfg) {
         t.stop = posStop(ravg(t), d); t.stopT = b.t;
         wlog(t, `${side(d)} a maradék pozitív stoppal (${f3(t.stop)}) fut a TP2-ig (${f3(t.tp2.p)})`);
       }
-      if (t.state === "aktív" && d * (t.tp2.p - t.avg) > 0 && hit(t.tp2.p)) {
+      // (2026-12-18, Zsófi: „A tp eltéréshez: írd meg, mérd le.”) a TP-n akkor zár, ha az a kör VALÓDI tőzsdei átlagárához (élesben cfg.realAvg)
+      //  képest nyereséges – a tőzsdére kitett TP-limit ugyanígy teljesül; eddig a stratégia saját átlagárát nézte, így 12-18 07:53-kor a tőzsdén
+      //  teljesült TP-t (63,742; valódi átlag 63,06) a stratégia nem zárta le (a saját átlaga 63,891 volt), és 09:00-kor visszavette a pozíciót
+      if (t.state === "aktív" && d * (t.tp2.p - ravg(t)) > 0 && hit(t.tp2.p)) {
         const tpP = t.tp2.p; if (t.cupS && !t.hOpened) { t.hOpened = true; cupHandle(t, b, tpP); }
         // kísérlet (V.rkSplit = arány, pl. 0.5): a KDJ-csoport köre a TP-n csak részben zár, a maradék pozitív stoppal fut a 2. célig
         // (a t.tpB2, ha van – pl. a csésze TP2-je –, különben a TP + (TP − átlagár) × V.rkSplitX)
@@ -3638,6 +3641,7 @@ export function* simulateSBGen(bars, cfg) {
   // V.hegyRk gyors ág (2026-12-18): a következő 15m záráskor nyíló hegy-kör számlája és mérete előre (a robot a zárás után ezzel nyit azonnal)
   const hegyPrep = (() => { const lb = bars[bars.length - 1]; if (!V.hegyRk || !lb || halted || V.noSB || sbDead) return null; const Tn = lb.t + 600000; if (Tn % 900000 !== 0) return null;
     return hegyPrepAt(lb, Tn); })();
+  for (const t of trades) if (t.state === "aktív" && t.open > 0) t.ravgNow = ravg(t);   // a robot TP-limitjéhez: csak a valódi átlaghoz képest nyereséges TP megy ki
   return { oneAcct: !!V.oneAcct, fltNow, pendLim: NYH.out || [], hegyPrep, hegyParna: HEGYP, hegyLog: V.hegyLog ? HPLOG : null, trades, events, last, windows, curve, start: START,   // start: a görbe (curve = realizált + lebegő EREDMÉNY) alapja – a tőke = start + curve
     halts, extNow, winTp, subStat, liqs: liqs || [], floorHits: floorHits || [], wdSum, wdLog, needLog, minEq, hstat, fundSum, ido: IDO ? idoSt : null, wob: CD ? WOB.map(o => ({ bull: o.bull, poc: +o.poc.toFixed(2), top: +o.top.toFixed(2), bot: +o.bot.toFixed(2), delta: Math.round(o.delta), from: new Date(o.from).toISOString().slice(0, 10), dead: o.dead === Infinity ? null : new Date(o.dead).toISOString().slice(0, 10) })) : null };
 }
