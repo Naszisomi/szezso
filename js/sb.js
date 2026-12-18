@@ -1444,7 +1444,7 @@ export function* simulateSBGen(bars, cfg) {
     return out; }
   // V.gapTp segédje: a T-ben nyitott rések széle a TP útjában (short: bikás rés teteje, long: medvés rés alja)
   var GPEC;
-  function gapEdges(T, d, spec) { const SP = String(spec ?? (V.gapTp === 1 ? "15m,1h" : V.gapTp)); GPEC = GPEC || {}; let GPE = GPEC[SP]; if (!GPE) { GPE = GPEC[SP] = []; const tfs = SP.split(","), MS = { "15m": 900000, "1h": 3600000, "4h": 14400000 };
+  function gapEdges(T, d, spec) { const SP = String(spec ?? (V.gapTp === 1 ? "15m,1h" : V.gapTp)); GPEC = GPEC || {}; let GPE = GPEC[SP]; if (!GPE) { GPE = GPEC[SP] = []; const tfs = SP.split(","), MS = { "15m": 900000, "1h": 3600000, "4h": 14400000, "1D": 86400000 };
       for (const nm of tfs) { const ms = MS[nm]; if (!ms) continue; const B = agg(ms), AA = atrG(B), ev = [], end = new Map();
         // a computeGaps csak a még nyitottakat adja vissza – a már lezártak a „close” eseményekből jönnek
         const open = computeGaps(B, ms / 1000, AA, { ...GAP_DEFAULTS, max: 1e9 }, ev), all = new Set(open);
@@ -1921,6 +1921,7 @@ export function* simulateSBGen(bars, cfg) {
         gaps4.splice(q, 1); if (globalThis.__dbg) globalThis.__dbg.push({ t: b.t, k: "gap", dir: g.d, lvl: g.lvl, sz: +g.sz.toFixed(2), from: g.from });
         // kísérlet (V.gapDca = min. résméret ATR-ben, V.gapDir: -1 csak short / 0 mindkét irány): nagy 4h gap zárása → DCA-s kör a Fő/Al1 számlán
         if (V.gapDca && g.sz >= V.gapDca && (!V.gapDir || g.d === V.gapDir)) { if (V.gapPre) { if (g.preT) commitPre(g.preT, b, `előre kitett limit ${f3(g.preT.legs[0].p)}`); }   // V.gapPre: a döntés az előző gyertya végén született
+          else if (V.gapClose) openRk(g.d, b, b.c, null, V.gapX || 1, "Gapzárás DCA", `4h gap (${g.sz.toFixed(1)} ATR) zárva ${f3(g.lvl)} – a gyertya záróárán (mérés: ahogy a robot most belép)`, atr[i], TAKER_, curLines);   // mérés V.gapClose (2026-12-18)
           else openRk(g.d, b, g.lvl + g.d * 0.02, null, V.gapX || 1, "Gapzárás DCA", `4h gap (${g.sz.toFixed(1)} ATR) zárva ${f3(g.lvl)}`, atr[i], MAKER, curLines); }
         if (!cfg.safeAcc) continue;
         const st1 = cfg.stAt ? cfg.stAt(b.t) : 0, pd1 = cfg.pdAt ? cfg.pdAt(b.t) : 0;
@@ -2609,6 +2610,7 @@ export function* simulateSBGen(bars, cfg) {
         const e = lvl, legs = [{ p: e, why: `${m > 0 ? "sell the first bounce" : "buy the first dip"} (${BNC})`, units: U0 }];
         for (let q = 1; q < 4; q++) { const prev = legs[q - 1].p, st = stepD(prev, 4); legs.push({ p: prev - dir * st, why: `DCA${q}`, units: LU[q] }); }
         if (V.dynL) dynLegs(dir, legs);   // Zsófi mély, fix helyű létrája (2026-12-07)
+        if (V.bncClose) { legs[0].p = b.c; legs[0].why += " – a gyertya záróárán (mérés: ahogy a robot most belép)"; }   // mérés V.bncClose (2026-12-18)
         const worst = legs[3].p - dir * stepD(legs[3].p, 4), wl = legs.reduce((y, l) => y + l.units * dir * (l.p - worst), 0), eq2 = sizeEq(sub, b.t);
         const cap = 10 * eq2 / legs.reduce((y, l) => y + l.units * l.p, 0), uFull = Math.min((RISK ?? 0.25) * eq2 / wl, cap), unit = Math.floor(Math.min(uFull, crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10;
         if (!(unit > 0) || unit < MINF * uFull) continue;
@@ -3367,7 +3369,13 @@ export function* simulateSBGen(bars, cfg) {
     const F = V.dlF ?? 0.5, q1 = (1 - F) / F, c2 = 1 + q1, U = legs[0].units || 1;
     legs.length = 1;
     const sn = obSnap(dir, e, P[0]); if (sn) P[0] = sn.p;
-    legs.push({ p: P[0], why: sn ? `DCA1 (${sn.why})` : "DCA1 (gyors szabadulás – az átlag a belépő és a DCA1 közé)", units: U * q1 }, { p: P[1], why: "DCA2 (mély, fix szint)", units: U * c2 }, { p: P[2], why: "DCA3 (legmélyebb, fix szint)", units: U * 2 * c2 }); }
+    // kísérlet V.gapDcaD (Zsófi, 2026-12-18 – „Mérd meg.”: a napi rések és a spring mint DCA-szint): a DCA2 és a DCA3 a DCA1 alatti (short: fölötti)
+    //  legközelebbi NYITOTT napi rés szélére kerül (long: bikás rés teteje + 2 tick), egymástól és a DCA1-től legalább 3 %-ra, legfeljebb a fix DCA3
+    //  mélységéig; ha nincs ilyen rés, marad a fix szint. A méretek nem változnak.
+    let gw = null; if (V.gapDcaD) { const G = [...new Set(gapEdges(tNow, -dir, "1D").map(g => +g.p.toFixed(3)))].map(p => p + dir * 2 * tick).sort((x, y) => dir * (y - x)), lim = P[2]; let prev = P[0]; const out = [];
+      for (const g of G) { if (out.length >= 2) break; if (dir * (prev - g) >= 0.03 * prev && dir * (g - lim) >= -1e-9) { out.push(g); prev = g; } }
+      if (out[0] != null) { P[1] = out[0]; gw = 1; } if (out[1] != null) { P[2] = out[1]; gw = 2; } else if (out[0] != null && dir * (P[1] - P[2]) < 0.03 * P[1]) P[2] = P[1] * (1 - dir * 0.03); }
+    legs.push({ p: P[0], why: sn ? `DCA1 (${sn.why})` : "DCA1 (gyors szabadulás – az átlag a belépő és a DCA1 közé)", units: U * q1 }, { p: P[1], why: gw ? "DCA2 (napi rés)" : "DCA2 (mély, fix szint)", units: U * c2 }, { p: P[2], why: gw === 2 ? "DCA3 (napi rés)" : "DCA3 (legmélyebb, fix szint)", units: U * 2 * c2 }); }
   // V.patGap (Zsófi, 2026-12-07 – „dca shortot is lehet betenni, ha a minták és a jelek indokolják (a trendvonaláttörés is az, és a felt
   //  a 15m piros rés állította meg) … az nem lehetett diszkont szint, az egy kisebb timeframe prémiumja volt”): a 15m/1h minta-indikátor
   //  (Minták v2) lefelé/felfelé törő vonalas mintája (ék, háromszög, csatorna, zászló, fej-váll) belépő, ha (1) előtte 6 órán belül az
