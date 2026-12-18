@@ -10,7 +10,7 @@ import { loadKeys, hasKeys } from "./keystore.mjs";
 import { GhState } from "./ghstate.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), OUT = path.join(HERE, "data-1m");
-const REST = "https://eea.okx.com", INST = ["HYPE-USD_UM_XPERP-310523", "HYPE-USDT-SWAP"];
+const REST = "https://eea.okx.com", INST = process.argv[3] ? process.argv[3].split(",") : ["HYPE-USD_UM_XPERP-310523", "HYPE-USDT-SWAP"];   // (2026-12-18) 3. paraméter: termékek vesszővel (pl. a BTC-hez)
 const FROM = Date.parse((process.argv[2] || "2024-12-01") + "T00:00:00Z");
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const ask = q => new Promise(res => { const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
