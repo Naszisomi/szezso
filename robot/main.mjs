@@ -336,6 +336,9 @@ if (cfg.mode !== "dry") {
     await beat(); setInterval(beat, 120000); } }
 // (2026-12-10, Zsófi) a napló (log.jsonl) óránként a privát tárolóba is: naplo/log-ÉÉÉÉ-HH-NN.jsonl (UTC-nap), így Somának nem kell
 //  külön elküldenie. Csak a log.jsonl sorai (config.json és keys.enc SOHA), tokenszűréssel; nap váltásakor az előző nap egyszer még véglegesítve.
+// (2026-12-18, Zsófi: „Igen.” – a 16:13-as GitHub 409) a két robot eddig UGYANABBA a naplo/… fájlba töltött, felülírták egymást és ütköztek:
+//  a névvel futó robot (pl. Zsofirobot) a saját alkönyvtárába tölt (naplo/Zsofirobot/…), Soma robotja (név nélkül) a régi helyre
+const NDIR = RID ? `naplo/${RID}` : "naplo";
 async function pushLogGh() {
   try {
     const st = fs.statSync(LOG_F), n = Math.min(st.size, 4e6), fd = fs.openSync(LOG_F, "r"), buf = Buffer.alloc(n);
@@ -345,17 +348,17 @@ async function pushLogGh() {
     const today = new Date().toISOString().slice(0, 10), days = Object.keys(byDay).sort();
     const todo = [today, ...days.filter(d => d < today && !(S.logDone || []).includes(d)).slice(-2)];
     for (const d of todo) { if (!byDay[d]) continue; let txt = byDay[d].join("\n") + "\n"; if (txt.length > 9e5) txt = txt.slice(-9e5).replace(/^[^\n]*\n/, "");
-      await gh.putText(`naplo/log-${d}.jsonl`, txt, `napló ${d} (${byDay[d].length} sor)`);
+      await gh.putText(`${NDIR}/log-${d}.jsonl`, txt, `napló ${d} (${byDay[d].length} sor)`);
       if (d < today) { S.logDone = [...(S.logDone || []), d].slice(-30); saveState(); } }
     // (2026-12-10, Zsófi: „nézd meg, milyen jelzéseket adott az order flow”) az order flow napló is (jelek + 5 perces vödrök), a vége ≤ 900 kB
     for (const fn of fs.readdirSync(DATA_DIR).filter(f => /^of-.*\.jsonl$/.test(f))) { const fp = path.join(DATA_DIR, fn), sz = fs.statSync(fp).size, n2 = Math.min(sz, 9e5);
       const b2 = Buffer.alloc(n2), fd2 = fs.openSync(fp, "r"); fs.readSync(fd2, b2, 0, n2, sz - n2); fs.closeSync(fd2);
-      let txt = b2.toString("utf8"); if (sz > n2) txt = txt.replace(/^[^\n]*\n/, ""); if (txt.trim()) await gh.putText(`naplo/${fn}`, txt, `order flow ${fn}`); }
+      let txt = b2.toString("utf8"); if (sz > n2) txt = txt.replace(/^[^\n]*\n/, ""); if (txt.trim()) await gh.putText(`${NDIR}/${fn}`, txt, `order flow ${fn}`); }
     // (2026-12-12, Zsófi: „Írd meg a letöltő szkriptet”) a robot/ofbackfill.mjs visszatöltött napi fájljai (robot/data/ofbf/), egyszer
     //  feltöltve (újra csak ha a fájl megváltozott); óránként legfeljebb 30 fájl, hogy a GitHub-korlát alatt maradjon
     const BF = path.join(DATA_DIR, "ofbf"); if (fs.existsSync(BF)) { S.ofbfUp = S.ofbfUp || {}; let k = 0;
       for (const fn of fs.readdirSync(BF).filter(f => /^[\w.-]+-\d{4}-\d{2}-\d{2}\.jsonl$/.test(f)).sort().reverse()) { const sz = fs.statSync(path.join(BF, fn)).size;
-        if (S.ofbfUp[fn] === sz || k >= 30) continue; await gh.putText(`naplo/ofbf/${fn}`, fs.readFileSync(path.join(BF, fn), "utf8"), `order flow visszatöltés ${fn}`); S.ofbfUp[fn] = sz; k++; }
+        if (S.ofbfUp[fn] === sz || k >= 30) continue; await gh.putText(`${NDIR}/ofbf/${fn}`, fs.readFileSync(path.join(BF, fn), "utf8"), `order flow visszatöltés ${fn}`); S.ofbfUp[fn] = sz; k++; }
       if (k) saveState(); }
   } catch (e) { if (!ghErr) log("figyelmeztetés", "napló-feltöltés (GitHub) sikertelen (a kereskedést nem érinti): " + e.message); }
 }
