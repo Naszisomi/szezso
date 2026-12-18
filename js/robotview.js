@@ -7,7 +7,7 @@ import { elemzesHtml, bindElemzes } from "./elemzes.js";
 const RK = "szezso.secret.robots";
 const robots = () => { try { const r = JSON.parse(localStorage.getItem(RK)); if (Array.isArray(r) && r.length) return r; } catch {} return [{ name: "Saját", url: "http://127.0.0.1:8787", token: "" }]; };
 const saveRobots = r => { try { localStorage.setItem(RK, JSON.stringify(r)); } catch {} };
-let cur = 0, timer = null, last = null, err = null, rtab = "esem", racc = null, ro = false, fb = null;
+let cur = 0, timer = null, last = null, err = null, rtab = "esem", rnap = "ma", racc = null, ro = false, fb = null;
 // 2026-12-08 (Zsófi: az appomban a Robot fül „nem érhető el”): ha a választott robot nem elérhető, és az app megadott tartalékot
 //  (a Drive-ra feltöltött állapot), azt mutatja – csak olvasva, gombok nélkül. A robot saját oldala ezt nem használja.
 export const setFallback = f => { fb = f; };
@@ -42,6 +42,24 @@ function fullView(s) {
   if (f) { const ch = p.first ? p.first.change : x.eq - f.eq0, re = p.first ? p.first.realized : ch - (p.upl || 0), oc = OPTC.filter(c => (s.oneAccount || c.acc === an) && s.mode !== "live" && c.t >= f.t)   /* (2026-12-13) a demó átállási költségei az élesben nem jelennek meg */, ocS = oc.reduce((y, c) => y + c.amt, 0);
     o.push(`<div style="border:2px solid #089981;border-radius:6px;padding:6px 8px;margin:6px 0"><b>Teljes eredmény a robot indulása óta</b> <span class="muted">(${tm(f.t)})</span><div style="font-size:16px">${usd(ch)} <span class="muted">· ${fmt(f.eq0)} $ → ${fmt(x.eq)} $</span></div><div>ebből realizált ${usd(re)} · lebegő ${usd(p.upl)}</div>`
       + (oc.length ? `<div style="margin-top:3px"><b>ebből optimalizációs költség (új rendszer bevezetése): ${usd(ocS)}</b></div><div class="muted" style="font-size:12px">${oc.map(c => `· ${esc(c.acc)}: ${esc(c.text)}: ${usd(c.amt)}`).join("<br>")}</div><div><b>A stratégia eredménye a költség nélkül: ${usd(ch - ocS)}</b></div>` : "") + `</div>`); }
+  // (2026-12-18, Zsófi: „Így sem látom át jól szerintem.” – „igen”) MAI NAP: egy sor egy tőzsdei töltés, emberi nyelven, a VALÓDI (OKX, díjjal)
+  //  eredménnyel; jelölve, ahol a tőzsde és a stratégia eltért (hibás töltés, amit a robot lezárt; TP, amit a robot később visszavett)
+  { const now = Date.now(), bp = new Date(new Date(now).toLocaleString("en-US", { timeZone: "Europe/Budapest" })), off = Math.round((bp.getTime() - now) / 60000) * 60000,
+      dm = new Date(bp.getFullYear(), bp.getMonth(), bp.getDate()).getTime() - off, d0 = rnap === "ossz" && f ? f.t : dm;   // „Mai nap” vagy „Indulás óta” (Zsófi: „És összesen ugyanez felírva?”)
+    const F = (s.events || []).filter(e => e.kind === "töltés" && e.t >= d0 && (!s.oneAccount || an === s.oneAccount || e.sub === an)).sort((a, b) => a.t - b.t);
+    const isOpen = e => (e.posSide === "long") === (e.side === "buy"), adj = e => /pozíció-igazítás/.test(e.why || ""), same = (x, y) => Math.abs(x.hype - y.hype) <= 0.15;
+    const mark = new Map();
+    for (const e of F) { if (isOpen(e) && /maker/.test(e.exec || "")) { const c = F.find(x => x.t > e.t && x.t <= e.t + 900000 && x.posSide === e.posSide && !isOpen(x) && adj(x) && /→ 0 /.test(x.why || "") && same(x, e));
+        if (c) { mark.set(e, "⚠️ hibás töltés: a függő limit teljesült, a stratégia nem vette át"); mark.set(c, "⚠️ a hibás töltés lezárása (a robot, piaci áron)"); } }
+      if (!isOpen(e) && /maker/.test(e.exec || "")) { const r = F.find(x => x.t > e.t && x.posSide === e.posSide && isOpen(x) && adj(x) && same(x, e));
+        if (r) { mark.set(e, "⚠️ a tőzsdén TP-limit teljesült, a stratégia viszont nem zárt"); mark.set(r, "⚠️ a robot visszavette, mert a stratégia szerint a kör teljes méretű"); } } }
+    const what = e => mark.get(e) || (isOpen(e) ? (adj(e) ? "nyitás / növelés a stratégia szerint (piaci)" : /maker/.test(e.exec || "") ? "belépő limit teljesült" : "nyitás (piaci)")
+      : /stop/.test(e.why || "") ? "stop" : /maker/.test(e.exec || "") ? "TP (limit) teljesült" : adj(e) ? "zárás a stratégia szerint (piaci)" : "zárás (piaci)");
+    const net = e => (e.pnl || 0) - (e.fee || 0), sum = F.reduce((y, e) => y + net(e), 0), dr = rnap === "ossz" ? (p.first ? p.first.realized : f ? x.eq - f.eq0 - (p.upl || 0) : sum) : p.dayReal != null ? p.dayReal : sum;
+    const rows = F.slice().reverse().map(e => [rnap === "ossz" ? tm(e.t) : new Date(e.t).toLocaleTimeString("hu-HU", { timeZone: "Europe/Budapest", hour: "2-digit", minute: "2-digit" }), `${isOpen(e) ? "nyit" : "zár"} ${side(e.posSide)}`, fmt(e.hype), Number(e.px).toFixed(3).replace(".", ","), esc(what(e)), usd(net(e))]);
+    o.push(`<div style="border:2px solid #2962ff;border-radius:6px;padding:6px 8px;margin:6px 0">${[["ma", "Mai nap"], ["ossz", "Indulás óta"]].map(([k, l]) => `<button data-rnap="${k}" ${k === rnap ? 'style="background:#111;color:#fff"' : ""}>${l}</button>`).join(" ")} <span class="muted">(${rnap === "ossz" && f ? tm(f.t) + " óta" : "magyar idő szerint éjfél óta"}, a tőzsde szerint, díjjal)</span>`
+      + `<div style="font-size:16px">lebegő nélkül (realizált): ${usd(dr)} · lebegővel: ${usd(dr + (p.upl || 0))}</div><div class="muted">lebegő most: ${usd(p.upl)}${p.open && p.open.length ? " · nyitva: " + p.open.map(q => `${q.side} ${fmt(q.hype)} HYPE @ ${fmt(q.avgPx)}`).join(", ") : " · nincs nyitott pozíció"}</div>`
+      + (rows.length ? tbl(["Idő", "Mi", "HYPE", "Ár", "Mi történt", "Eredmény"], rows) : '<p class="muted">Ebben az időszakban még nem volt tőzsdei töltés.</p>') + `</div>`); }
   const T = [["esem", "Események"], ["kiv", "Számlakivonat"], ["poz", "Pozíciók"], ["megb", "Megbízások"], ["ker", "Kereskedések"], ["egy", "Egyenlegtörténet"], ["okx", "OKX-kapcsolat"]];
   o.push(`<p>${T.map(([k, l]) => `<button data-rtab="${k}" ${k === rtab ? 'style="background:#111;color:#fff"' : ""}>${l}</button>`).join(" ")}</p>`);
   if (rtab === "esem") {
@@ -143,6 +161,7 @@ function draw(el) {
   const tk = el.querySelector("[data-tok]"); if (tk) tk.onclick = () => { const t = prompt(`Hozzáférési kód a(z) „${R().name}” robothoz:`, R().token || ""); if (t == null) return; const r = robots(); r[cur] = { ...R(), token: t.trim() }; saveRobots(r); poll(el); };
   bindElemzes(el, post); el.onelemzes = null; el.addEventListener("elemzes", () => draw(el), { once: true });
   el.querySelectorAll("[data-rtab]").forEach(b => b.onclick = () => { rtab = b.dataset.rtab; draw(el); });
+  el.querySelectorAll("[data-rnap]").forEach(b => b.onclick = () => { rnap = b.dataset.rnap; draw(el); });
   el.querySelectorAll("[data-racc]").forEach(b => b.onclick = () => { racc = b.dataset.racc; draw(el); });
   el.querySelectorAll("[data-fdel]").forEach(b => b.onclick = () => { if (!confirm("Ez a pénzmozgás téves volt, törlöd?")) return; const pin = prompt("PIN:"); if (pin) post(el, "/flowdel", { pin, idx: +b.dataset.fdel }); });
   el.querySelectorAll("[data-cr]").forEach(b => b.onclick = () => { const t = ((last && last.trades) || []).find(x => x.id === +b.dataset.cr); if (!t) return;
