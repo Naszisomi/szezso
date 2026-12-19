@@ -12,7 +12,7 @@ export function desiredState(sim, { rkSplit = 0.5, keep = null, noPend = false }
   const acc = sub => out[sub] || (out[sub] = { pos: { long: 0, short: 0 }, orders: [] });
   for (const t of sim.sb.trades) {
     // (2026-12-17) az előre kitett nyílhegy-limit (függő kör) is kimegy a tőzsdére – ugyanott tölt, ahol a stratégia számol vele
-    if (!(t.state === "aktív" || (t.state === "vár" && t.nyh && t.limExp)) || !t.sub || (keep && !keep(t))) continue;
+    if (!(t.state === "aktív" || (t.state === "vár" && (t.nyh || t.zs5) && t.limExp)) || !t.sub || (keep && !keep(t))) continue;
     const a = acc(t.sub), side = t.dir > 0 ? "long" : "short", open = t.open || 0;
     a.pos[side] += open;
     // következő láb (limit)

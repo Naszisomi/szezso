@@ -76,7 +76,12 @@ export const ALT_V = { crashDn: 0.75, crashUp: 1.0, noShortZ: 0.3 };
 // 2026-12-14 (Zsófi: „Igen” – a v4.93-jelölt papíron, a v4.92 mellett, összehasonlításnak): K2 = élő + a mintakereskedés megerősítés-küszöbe 1
 //  (3 helyett). Mérés: 14 piac mind jobb vagy egyenlő; vak próba 2. év 168 624 $ (v4.92: 152 203 $), legkisebb tőke 79 % mindkettőnél.
 // 2026-12-14 (Zsófi: „váltani is lehet a verziót, ha az optimálisabb”): a v4.93-jelölt (patTr: 1) élesítve → a K2 most megegyezik az élővel
-export const CAND_V = { tkX: 25 / 12 };   // K2 = v4.98 általános méret +9 % (25/12) – összehasonlításnak, papíron
+// 2026-12-19 (Zsófi 21:37: „Tedd fel” – az alapítvány-csomag PAPÍRON, a v5.02 mellett): K2 = élő + ALAPÍTVÁNY (mintafüzér: a nagy idősík
+//  mintájának következő pontja a cél, a kis idősík mintájának belépő- és DCA-zónája a belépő; vak tapasztalat sablon×idősík szerint, ≥ 30 eset, ≥ 50 %;
+//  72 órás limit, a silver bullet-ablak / Ázsia nem törli; a párna FELÉBŐL saját krach-kerettel; nem nyit, ha egy fő kör ≥ 3 lábon tölt; hír nem tiltja;
+//  lábtávolság-őr 0,5 %). A párna a mérések szerint 2 × 32 258 $. Mérés: munka/meresek.txt (szezso-allapot), 12 pálya: 10-en jobb, 2-n kicsit rosszabb.
+//  CSAK PAPÍR – a robot a REAL_V-vel (v5.02) fut, ezt nem használja. (A korábbi K2: tkX 25/12.)
+export const CAND_V = { depS: { amts: [32258, 32258], r: 0, l: 0.15 }, zs: 6, zs5H: 72, zs5Asia: 1, zsSub: "P", zsEv: 1, zsSepP: 1, zs5R: 0.5, zs5N: 30, zsPx: 0.5, zsPfree: 3, zsLeg: 0.005 };   // K2 = v4.98 általános méret +9 % (25/12) – összehasonlításnak, papíron
 export const CAND_NAME = "K2 (v4.98 + 9 % nagyobb méret)";
 export const ALT_V_MER = { mer: "up", merSolo: 1, merF: [1, 1, 1.1, 1.2, 1.3, 1.4], merMax: 1.5 };
 const osszBucket = (kind, t) => /^elo/.test(kind) ? Math.floor(t / 3600000) : Math.floor(t / 86400000);

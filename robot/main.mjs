@@ -610,8 +610,8 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
     const keeps = [keepEv, keepP, keepM].filter(Boolean);
     const want = desiredState(sim, { rkSplit: 0.5, noPend: !!(S.paused || S.halt), keep: keeps.length ? t => keeps.every(f => f(t)) : null }); status.actions = [];
     if (ONE) { const m = { pos: { long: 0, short: 0 }, orders: [] }; status.virtual = {};
-      for (const v of VIRT) { const w = want[v]; if (!w) continue; m.pos.long += w.pos.long; m.pos.short += w.pos.short; m.orders.push(...w.orders); status.virtual[v] = { long: w.pos.long, short: w.pos.short, orders: w.orders.length }; }
-      for (const k of Object.keys(want)) if (!VIRT.includes(k)) delete want[k]; for (const v of VIRT) delete want[v]; want[ONE] = m; status.oneAccount = ONE; }
+      for (const v of [...VIRT, ...(CUSH ? [CUSH] : [])]) { const w = want[v]; if (!w) continue; m.pos.long += w.pos.long; m.pos.short += w.pos.short; m.orders.push(...w.orders); status.virtual[v] = { long: w.pos.long, short: w.pos.short, orders: w.orders.length }; }
+      for (const k of Object.keys(want)) if (!VIRT.includes(k) && k !== CUSH) delete want[k]; for (const v of VIRT) delete want[v]; if (CUSH) delete want[CUSH]; want[ONE] = m; status.oneAccount = ONE; }
     for (const sub of ONE ? [ONE] : Object.keys(cfg.accounts)) {
       const d = want[sub] || { pos: { long: 0, short: 0 }, orders: [] };
       if (cfg.mode === "dry" || !ex[sub]) { status.accounts[sub] = { want: d.pos, orders: d.orders.length, note: "száraz futás" }; status.actions.push({ sub, plan: d.orders.map(o => `${o.kind} ${o.side} ${o.px.toFixed(3)} × ${o.qty.toFixed(1)} – ${o.why}`) }); continue; }
