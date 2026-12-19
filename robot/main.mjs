@@ -17,6 +17,11 @@ import { makeEngine, RULES, REAL_V } from "./engine.mjs";
 import { desiredState } from "./desired.mjs";
 import { plan, execute, readActual, idOf } from "./reconcile.mjs";
 import { pnlSummary, dayStartBudapest } from "./pnl.mjs";
+// (2026-12-19, Zsófi: „csinálj meg minden mást” – Zsofirobot 00:35 után hiba nélkül megfagyott, a port foglalt maradt): belső életjel-fájl
+//  a figyelőnek – 15 mp-enként a mostani idő; ha a robot programja megfagy, ez sem frissül, és a figyelő (run.mjs) újraindítja.
+//  Csak fájlírás: a kereskedést nem érinti. (A fájl a program legelején indul, hogy a lassú induló adatletöltés alatt se tűnjön megfagyottnak.)
+const ELET_F = path.join(DATA_DIR, "elet-belso.txt"), eletIr = () => { try { fs.writeFileSync(ELET_F, String(Date.now())); } catch {} };
+eletIr(); setInterval(eletIr, 15000);
 import { Drive, loadClient } from "./drive.mjs";
 import { GhState } from "./ghstate.mjs";
 import { whyNot } from "./why.mjs";
@@ -862,9 +867,14 @@ if (cfg.mode !== "dry") { log("indulás", `életjel: ${DEADMAN} mp-es visszaszá
 // (2026-12-13) külső életjel-figyelő (node robot/keys.mjs elet): percenként csönget, de CSAK ha az utolsó ciklus 3 percen belül sikeres volt –
 //  így a figyelő akkor is szól, ha a folyamat él, de beragadt vagy folyton hibázik. Vészleállásnál a „/fail” címre csönget (azonnali riasztás).
 if (keys.elet && keys.elet.url) { const U = keys.elet.url; let pErr = null;
-  const ping = async () => { const ok = status.last && Date.now() - status.last < 180000, bad = S.halt;
+  // (2026-12-19) vészleállásnál a „/fail” csak EGYSZER megy (azonnali riasztás); utána, ha a ciklusok rendben futnak, újra rendes
+  //  életjel jön („vészleállítva” szöveggel) – így a Healthchecks piros jelzése azt jelenti: a robot nem fut / megfagyott / hibázik
+  //  (00:35-kor a vészleállítás miatti piros elfedte, hogy Zsofirobot megfagyott). A vészleállásról a Telegram óránként külön szól.
+  let failSent = false;
+  const ping = async () => { const ok = status.last && Date.now() - status.last < 180000, halt = S.halt; if (!halt) failSent = false;
+    const bad = halt && !failSent;
     if (!ok && !bad) return;
-    try { const r = await fetch(bad ? U + "/fail" : U, { method: "POST", body: bad ? `vészleállás: ${S.haltWhy || ""}`.slice(0, 200) : `v${RULES.v} ${cfg.mode}` }); if (!r.ok) throw new Error("válasz " + r.status); if (pErr) { log("életjel", "külső figyelő: újra elérhető"); pErr = null; } }
+    try { const r = await fetch(bad ? U + "/fail" : U, { method: "POST", body: bad ? `vészleállás: ${S.haltWhy || ""}`.slice(0, 200) : `v${RULES.v} ${cfg.mode}${halt ? " – vészleállítva (a robot él)" : ""}` }); if (r.ok && bad) failSent = true; if (!r.ok) throw new Error("válasz " + r.status); if (pErr) { log("életjel", "külső figyelő: újra elérhető"); pErr = null; } }
     catch (e) { if (!pErr) log("figyelmeztetés", "külső életjel-figyelő nem érhető el (a kereskedést nem érinti): " + e.message); pErr = e.message; } };
   log("indulás", "külső életjel-figyelő: be (percenként)"); setInterval(ping, 60000); setTimeout(ping, 5000); }
 else if (cfg.mode === "live") log("figyelmeztetés", "nincs külső életjel-figyelő beállítva – ha a gép kiesik, senki nem szól (node robot/keys.mjs elet)");
