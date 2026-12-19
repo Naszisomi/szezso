@@ -151,6 +151,7 @@ class DataSet {
       if (this.dead) return;
       const gap = cached.length && fresh.length && fresh[0].t > cached[cached.length - 1].t;
       this.bars = gap ? fresh : merge(cached, fresh);
+      await this.fillGaps();
       this.emitReset();
       while (!this.dead && this.bars.length < 1000 && !this.noMoreOlder) {
         if (this.loadingOlder) { await new Promise(r => setTimeout(r, 200)); continue; }
@@ -328,6 +329,23 @@ class DataSet {
   // (2026-12-18 este, Zsófi: „Az 5mnél valami gond van” – „Az a sok nyíl egy helyen, egy vonalban” – „Igen”) ha az app sokáig a háttérben volt,
   //  a friss 300 gyertya és a memóriában lévő régi gyertyák között LYUK maradt (5m-en 300 gyertya csak ~25 óra) – a lyukba eső rajzok egy
   //  függőleges vonalba torlódtak. Most a lyukat a régebbi gyertyák lekérésével kitölti (legfeljebb 60 × 100 gyertya), mielőtt összefűzi.
+  // (2026-12-19, Zsófi 21:49: „A chart még mindig rossz egy adagon” – a 15m-en dec. 4. → dec. 15. ugrás): a korábban (a 12-18-i javítás
+  //  előtt) elmentett gyorsítótárban maradt BELSŐ lyukat a 12-18-i javítás nem látta (az csak a friss rész és a régi vége közti lyukat töltötte).
+  //  Most minden betöltéskor és frissítéskor végignézi a gyertyákat; minden lyukat a lyuk utáni gyertyától visszafelé kitölt (lyukanként legfeljebb
+  //  60 × 100 gyertya); ha nem sikerül, a lyuk előtti (régi) részt eldobja – inkább rövidebb a múlt, mint hogy egy lyukba torlódjanak a rajzok.
+  async fillGaps() {
+    if (!this.bars.length || BARS[this.tf].sec >= 86400) return false;
+    const step = BARS[this.tf].sec * 1000; let changed = false;
+    for (let guard = 0; guard < 20 && !this.dead; guard++) {
+      let gi = -1; for (let i = this.bars.length - 1; i > 0; i--) { const a = this.bars[i - 1], b = this.bars[i]; if (a.ext || b.ext) continue; if (b.t - a.t > step * 1.5) { gi = i; break; } }
+      if (gi < 0) break;
+      const lo = this.bars[gi - 1].t; let acc = this.bars.slice(gi), ok = false;
+      for (let k = 0; k < 60 && !this.dead; k++) { const older = await fetchOlder(this.inst.instId, this.tf, acc[0].t); if (!older.length) break; acc = merge(older, acc); if (acc[0].t <= lo + step) { ok = true; break; } }
+      if (this.dead) return changed;
+      this.bars = ok ? merge(this.bars.slice(0, gi), acc) : acc; changed = true; if (!ok) break;
+    }
+    return changed;
+  }
   async refreshLatest() {
     try {
       let fresh = await fetchLatest(this.inst.instId, this.tf);
@@ -344,6 +362,7 @@ class DataSet {
         this.emitReset(); this.save(); return;
       }
       this.bars = merge(this.bars, fresh);
+      if (await this.fillGaps()) { this.emitReset(); this.save(); return; }
       this.emitReset();
     } catch {}
   }
