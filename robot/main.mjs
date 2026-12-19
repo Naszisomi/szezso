@@ -796,6 +796,7 @@ http.createServer((req, res) => {
     if (!okPin) { log("figyelmeztetés", `hibás PIN a Robot fülről (${req.url}; forrás: ${who})`); return r(403, "Hibás PIN."); }
     if (req.url === "/update") {
       if (!WATCHED) return r(409, "A robot nem a figyelővel fut – zárd be az ablakát, és indítsd a start-robot.cmd-vel.");
+      if (!status.update.available) { try { await checkUpdate(); } catch {} }   // (2026-12-19, Zsófi 21:58: „Még nincs fent a frissítés.”) a gomb előbb rögtön ellenőriz, nem vár a 15 perces körre
       if (!status.update.available) return r(200, "Nincs új verzió.");
       requestUpdate(`a Robot oldalról (PIN; forrás: ${who})`); return r(200, "Frissítés: a robot a mostani ciklus után újraindul az új verzióval (kb. 1 perc)."); }
     // be-/kifizetés kézi rögzítése (ha a kivonatból nem ismerte fel) és egy téves tétel törlése – PIN-nel
