@@ -659,6 +659,8 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
       await logBills(sub, o);
       { const R = (S.reo || {})[sub]; if (R) for (const a of acts) if (a.type === "market" && R[a.posSide]) R[a.posSide].have += (a.reduceOnly ? -1 : 1) * a.sz; }   // a saját piaci megbízásunk utáni VÁRT méret – a következő ciklus csak az ettől való csökkenést tekinti tőzsdei zárásnak
       for (const r of res) log(r.ok ? "megbízás" : "elutasítva", `${sub}: ${r.type} ${r.side || ""} ${r.posSide || ""} ${r.px || ""} × ${r.sz || ""} – ${r.why}${r.ok ? "" : " – " + r.err}`);
+      // (2026-12-19, Zsófi 21:56: „Itt nem jelez”) a kitett FÜGGŐ belépő-limitről (pl. Nyílhegy) is szól Telegramon – eddig csak a töltésről
+      for (const r of res) if (r.ok && r.type === "limit" && /függő limit/.test(r.why || "")) notify(`📌 LIMIT KITÉVE – ${String(r.why).split(" – ")[0]}`, `számla: ${sub}\n${r.posSide === "short" ? "eladás (short)" : "vétel (long)"} ${hu(+r.px, 3)}-on, ${r.sz} kontraktus\n${r.why}\n(még nincs töltés – ha az ár odaér, a BELÉPÉS üzenet jön)`, "lim:" + (r.why || "").split(" – ")[0] + ":" + (+r.px).toFixed(2));
       const bad = res.filter(r => !r.ok).length; rejects = bad ? rejects + bad : 0;
       if (rejects >= 6 && !S.paused) { S.paused = true; S.pausedAt = Date.now(); saveState(); baj("⏸ szezso – SZÜNET: ismétlődő OKX-elutasítás", "6 elutasított megbízás egymás után", null, "nézd meg a naplóban az elutasítás okát (margin, kulcsjog, minimális méret); utána Folytatás (PIN)"); }
       const sw = safeWithdraw(eq, act, price, inst.ctVal);
@@ -824,7 +826,7 @@ http.createServer((req, res) => {
         S.resumePending = Date.now(); saveState(); cycle(); return r(200, "Rendben: a papírkörök a következő lezárt 5 perces gyertya után zárnak (a tőzsdén nem nyílnak meg), és utána a robot MAGÁTÓL folytat (legfeljebb ~5–10 perc). Addig szünetben marad."); }
       if (R0.length) { res.statusCode = 409; res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify({ msg: "Nyitott papírkör van.", paper: R0.map(t => ({ w: t.w, dir: t.dir, open: t.open, avg: t.avg })) })); return; }
     } catch (e) { log("figyelmeztetés", "folytatás-ellenőrzés: " + e.message); } }
-    if (req.url === "/resume") { S.paused = false; S.halt = false; S.warned = {}; try { fs.unlinkSync(path.join(DATA_DIR, "STOP")); } catch {} saveState(); log("folytatás", `a Robot fülről (PIN; forrás: ${who})`); cycle(); return r(200, "Folytatás."); }
+    if (req.url === "/resume") { S.paused = false; S.halt = false; S.warned = {}; try { fs.unlinkSync(path.join(DATA_DIR, "STOP")); } catch {} saveState(); log("folytatás", `a Robot fülről (PIN; forrás: ${who})`); notify("▶️ szezso – FOLYTATÁS", `a robot újra kereskedik (a Robot fülről, PIN; forrás: ${who})`, "resume:" + Date.now()); cycle(); return r(200, "Folytatás."); }
     if (req.url === "/closeall") { S.halt = true; saveState(); log("mindent lezár", `a Robot fülről (PIN, dupla megerősítés; forrás: ${who})`);
       for (const [sub, o] of Object.entries(ex)) { try { const a = await readActual(o, TRADE_ID); const acts = a.orders.filter(x => (x.clOrdId || "").startsWith("sz")).map(x => ({ type: "cancel", clOrdId: x.clOrdId, why: "mindent lezár" }))
           .concat(a.algos.filter(x => (x.algoClOrdId || "").startsWith("sz")).map(x => ({ type: "cancelAlgo", algoId: x.algoId, why: "mindent lezár" })))
