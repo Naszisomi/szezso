@@ -312,7 +312,17 @@ const status = { mode: cfg.mode, rules: RULES.v, instId: TRADE_ID, started: Date
 //  long, buy the first dip); a meglévő körök kezelése szünetben is megy
 const PAUSE_OK = /Gyors esés|V-visszapattanás|first dip/i;
 function guard(sub, eq) {
-  S.peak[sub] = Math.max(S.peak[sub] || 0, eq); const r = eq / S.peak[sub];
+  // (2026-12-19 javítás – Soma robotja: tőke 6352 $, „csúcs 8352 $ (76 %)”): a befizetés kétszer emelte a csúcsot – egyszer a ciklus, amikor a
+  //  tőke már a befizetéssel együtt jött (max), egyszer a kivonat-tétel (+összeg). Most a csúcs ciklusonként naplózva van (S.peakLog), és a
+  //  pénzmozgás a tétel IDEJE ELŐTTI csúcshoz adódik. Egyszeri javítás a már elrontott csúcsra: az utolsó 24 óra befizetéseinél, ha a csúcs
+  //  a befizetés nélkül sem lenne több a mostani tőkénél (+0,5 %), a csúcs = max(csúcs − befizetés, tőke).
+  S.pkFix = S.pkFix || {};
+  if (!S.pkFix[sub] && S.peak[sub] != null) { S.pkFix[sub] = 1;
+    for (const f of (S.flows || []).filter(f => f.to === sub && f.from === "Külső" && f.t > Date.now() - 86400000 && f.src === "OKX-kivonat"))
+      if (S.peak[sub] - f.amt <= eq * 1.005) { const was = S.peak[sub]; S.peak[sub] = Math.max(S.peak[sub] - f.amt, eq); log("beállítás", `${sub}: csúcs javítva ${was.toFixed(2)} → ${S.peak[sub].toFixed(2)} $ (a ${f.amt} $-os befizetés kétszer számított)`); } }
+  S.peak[sub] = Math.max(S.peak[sub] || 0, eq);
+  S.peakLog = S.peakLog || {}; const L = S.peakLog[sub] = S.peakLog[sub] || []; L.push({ t: Date.now(), pk: S.peak[sub], eq }); if (L.length > 48) L.splice(0, L.length - 48);
+  const r = eq / S.peak[sub];
   if (r <= cfg.warnPct) { const lvl = Math.floor(r * 100); if (S.warned[sub] == null || lvl < S.warned[sub]) { S.warned[sub] = lvl; baj("⚠️ szezso – visszaesés", `${sub}: a tőke a csúcs ${lvl} %-a (${Math.round(eq)} $)`, null, "ne nyiss kézzel új kört; a DCA-létra és a krach-keret kitart – ha a lebegő 55 % fölé megy, fontold meg a Szünetet"); } }
   else S.warned[sub] = null;
   if (r <= cfg.pausePct && !S.paused) { S.paused = true; S.pausedAt = Date.now(); baj("⏸ szezso – SZÜNET", `${sub}: a tőke a csúcs ${Math.round(r * 100)} %-a – új kör csak esés-alji longra`, null, "nézd át a nyitott köröket; ha rendben vannak, a Robot fülön Folytatás (PIN)"); }
@@ -417,7 +427,10 @@ function addFlow(sub, amt, src, t = Date.now(), billId = null) {
   if (!(Math.abs(amt) > 0.005)) return;
   const f = amt > 0 ? { t, from: "Külső", to: sub, amt: +amt.toFixed(2) } : { t, from: sub, to: "Külső", amt: +(-amt).toFixed(2) };
   S.flows.push({ ...f, src, billId }); if (billId) S.billSeen = [...S.billSeen, billId].slice(-500);
-  if (S.peak[sub] != null) S.peak[sub] = Math.max(0, S.peak[sub] + amt);
+  if (S.peak[sub] != null) { const L = ((S.peakLog || {})[sub] || []), pre = L.filter(e => e.t < t), post = L.filter(e => e.t >= t);
+    // (2026-12-19 javítás) a tétel ideje előtti csúcshoz adjuk; ha a tőke a tétel után már (a befizetéssel együtt) feljebb járt, az a csúcs
+    S.peak[sub] = pre.length && src !== "kézi" ? Math.max(0, pre[pre.length - 1].pk + amt, ...post.map(e => e.eq)) : Math.max(0, S.peak[sub] + amt);
+    if (pre.length && src !== "kézi") for (const e of post) e.pk = S.peak[sub]; }
   saveState(); eng.setFlows(engFlows());
   log("pénzmozgás", `${sub}: ${amt > 0 ? "befizetés" : "kivét"} ${Math.abs(amt).toFixed(2)} $ (${src}) – a stratégia innentől ezzel számol, a nyitott körök változatlanok`);
 }
