@@ -860,7 +860,7 @@ export function* simulateSBGen(bars, cfg) {
         const ps = [t0.legs[0].p, ...(u.dcas || []).filter(v => v > 0)], W = Array.isArray(u.w) && u.w.length === ps.length && u.w.every(v => v > 0 && v <= 16) ? u.w.map(Number) : ps.map((p, j) => j < 2 ? 1 : 2 ** (j - 1));
         t0.legs = ps.map((p, j) => j < t0.filled ? t0.legs[j] : { p, units: W[j], why: `DCA${j} (kártya-módosítás)` });
         if ((u.tps || []).length) { t0.cTps = cardTps(u); t0.cTpI = 0; }
-        t0.cInv = C.inval > 0 ? +C.inval : t0.cInv; t0.cDyn = !!u.dyn; if (u.stop === 0 || u.stop > 0) t0.cStop = u.stop > 0 ? u.stop : null;
+        t0.cInv = u.inval > 0 ? +u.inval : C.inval > 0 ? +C.inval : t0.cInv;   // (2026-12-20 11:43) u.inval: a kör saját érvénytelenítő szintje (rács) t0.cDyn = !!u.dyn; if (u.stop === 0 || u.stop > 0) t0.cStop = u.stop > 0 ? u.stop : null;
         wlog(t0, `kártya-módosítás: DCA ${ps.slice(1).map(f3).join(" / ")} (arány ${W.join(":")})${u.dyn ? ", érvénytelenedés után dinamikus TP" : ""}`); return; }
       const hit = brk ? (u.dir > 0 ? b.h >= u.entry : b.l <= u.entry) : (u.dir > 0 ? b.l <= u.entry : b.h >= u.entry);
       const { un, ps, W } = cardUnit(u, sub, T); if (!(un > 0)) return;
@@ -870,7 +870,7 @@ export function* simulateSBGen(bars, cfg) {
       const stop = u.stop > 0 ? u.stop : null, tps = cardTps(u);
       const t = { id: ++id, acc: "SB", sub, rk: true, dir: u.dir, legs, unit: un, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: "Elemzés",
         wkey: "rx" + b.t + u.dir + "elem" + k, fvg: null, target: null, L: null, atr: atr[i], fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true,
-        card: true, cInv: C.inval > 0 ? +C.inval : null, cDyn: !!u.dyn, cTps: tps, cTpI: 0, cTp: tps[0] ? tps[0].p : null, cTpPart: tps.length > 1 ? tps[0].pct / 100 : 1, cStop: stop, szDone: true, tgDone: true, rsDone: true, resDone: true, elDone: true,
+        card: true, cInv: u.inval > 0 ? +u.inval : C.inval > 0 ? +C.inval : null, cDyn: !!u.dyn, cTps: tps, cTpI: 0, cTp: tps[0] ? tps[0].p : null, cTpPart: tps.length > 1 ? tps[0].pct / 100 : 1, cStop: stop, szDone: true, tgDone: true, rsDone: true, resDone: true, elDone: true,
         why: `Elemzés${C.src === "claude" ? " (Claude-kártya)" : ""}: ${u.dir > 0 ? "long" : "short"} ${brk ? "kitörés " : ""}${f3(u.entry)}${(u.dcas || []).length ? ", DCA " + u.dcas.map(f3).join(" / ") : ""}${tps.length ? ", TP " + tps.map(z => f3(z.p) + (z.pct < 100 ? ` (${z.pct} %)` : "")).join(" / ") : ""}${stop ? ", stop " + f3(stop) : ""}${C.note ? " – " + C.note : ""}` };
       trades.push(t); fill(t, 0, b, brk ? TAKER_ : MAKER); (globalThis.__el = globalThis.__el || { ellen: 0, cel: 0, kor: 0 }).kor++; }); }
   function vbqStep(i, b) { for (let q = VBQ.length - 1; q >= 0; q--) { const o = VBQ[q]; if (b.t + 300000 > o.exp || (o.d > 0 ? b.l < o.ext : b.h > o.ext)) { VBQ.splice(q, 1); continue; }

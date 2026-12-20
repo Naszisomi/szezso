@@ -412,8 +412,10 @@ const ZERO_RAJZ = "Elutasítva: 0 rajz jött, a robotnál viszont vannak rajzok 
 //  és Telegramon elküldi, mit vett át. Az app saját kártyái (S.elemzes) mellett élnek; a legutóbb rögzített élő kártya számít (a régi szabály).
 let gcT = 0;
 function cardOk(c, px) { const okP = v => v > 0 && (!px || Math.abs(v / px - 1) <= 0.2);
-  if (!c || !c.id || !(c.at > 0) || ![1, -1].includes(c.dir) || !okP(c.inval)) return false;
+  const okW = v => v > 0 && (!px || Math.abs(v / px - 1) <= 0.4);   // (2026-12-20) a rács alja / körönkénti érvénytelenítés ±40 %-ig
+  if (!c || !c.id || !(c.at > 0) || ![1, -1].includes(c.dir) || !okW(c.inval) || !(!c.days || (c.days > 0 && c.days <= 30))) return false;
   for (const u of c.setups || []) { if (![1, -1].includes(u.dir) || !okP(u.entry) || (u.stop && !okP(u.stop)) || !(u.qty ? +u.qty > 0 && +u.qty <= 400 : +u.x > 0 && +u.x <= 1)) return false;
+    if (u.inval != null && !okW(u.inval)) return false;
     if (u.w && (!Array.isArray(u.w) || u.w.some(v => !(v > 0 && v <= 8)))) return false;
     if ((u.dcas || []).some(v => !(v > 0 && (!px || Math.abs(v / px - 1) <= 0.4))) ||   // (2026-12-20) a mély DCA (pl. 51 a 66-os árnál) ±40 %-ig
         (u.tps || []).some(z => !okP(z.p) || !(z.pct > 0 && z.pct <= 100))) return false; }
