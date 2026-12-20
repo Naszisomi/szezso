@@ -19,6 +19,9 @@ export function desiredState(sim, { rkSplit = 0.5, keep = null, noPend = false }
     const k = t.filled || 0, L = t.legs && t.legs[k];
     if (L && !L.off && L.p > 0 && t.unit > 0 && k < 4 && !t.tp1Hit) a.orders.push({ tid: t.id, kind: "L" + k, side, reduce: false, px: L.p, qty: (L.units || 1) * t.unit, why: `${t.window || "kör"} – ${L.why || "láb " + k}` });
     if (open > 0) {
+      // (v5.04) az Elemzés kártya köre: a saját TP-lépcsője (cTp / cTpPart) és stopja (cStop) megy ki a tőzsdére
+      if (t.card) { if (t.cTp > 0 && !(t.ravgNow > 0 && (t.dir > 0 ? t.cTp <= t.ravgNow : t.cTp >= t.ravgNow))) a.orders.push({ tid: t.id, kind: "T", side, reduce: true, px: t.cTp, qty: open * (t.cTpPart || 1), why: `Elemzés – TP${t.cTpI + 1}${t.cTpPart < 1 ? ` (${Math.round(t.cTpPart * 100)} %)` : ""}` });
+        if (t.cStop > 0) a.orders.push({ tid: t.id, kind: "S", side, reduce: true, stop: true, px: t.cStop, qty: open, why: "Elemzés – stop" }); continue; }
       const tp = t.tp && t.tp.p, part = t.evt ? (t.evHalf || t.evFull ? 1 : 0.5) : t.rk && rkSplit && !t.splitDone && !t.ptp ? rkSplit : 1;
       // (2026-12-18) TP-limit csak akkor, ha a kör valódi átlagárához képest nyereséges – a stratégia is csak ekkor zár ott (sb.js)
       if (tp > 0 && !(t.ravgNow > 0 && (t.dir > 0 ? tp <= t.ravgNow : tp >= t.ravgNow))) a.orders.push({ tid: t.id, kind: "T", side, reduce: true, px: tp, qty: open * part, why: `${t.window || "kör"} – TP${part < 1 ? " (rész)" : ""}: ${t.tp.why || ""}` });

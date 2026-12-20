@@ -820,23 +820,41 @@ export function* simulateSBGen(bars, cfg) {
       wkey: "rx" + b.t + s + "mscb", fvg: null, target: null, L: null, atr: atr[i], fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true, msc: true,
       why: `nagyobb forma (${hit.x.tf} ${hit.x.nm}) célja ${f3(p)} = ${hit.lv.tl ? "másik forma trendvonala" : "kulcsszint (1h " + (hit.x.d > 0 ? "csúcs" : "alj") + ")"} ${f3(hit.lv.p)} – ellenirányú skalp a párnával, DCA ${f3(dca)} (${dW})` };
     trades.push(t); fill(t, 0, b, MAKER); MSC.t = t; MSC.amt = amt; MSC.a = a; MSC.t0 = T; MSC.pos = null; MSC.stop = dca - s * a * (V.msc.d ?? 1); MSC.n++; }
-  // az Elemzés kártya szerkezeti belépői: limit a belépőn, a megadott DCA-k (1-1-2-… arányban), TP a megadott célon, zárás a stopnál; a kör kivétel a
-  //  gépi shortszabályok alól (a te elemzésed, nem a gép tippje). Méret: a szokásos kockázat (RISK × tőke) a stopig, legfeljebb 10× tőke.
-  const CARDU = new Set();
+  // az Elemzés kártya szerkezeti belépői (v5.04, Zsófi 2026-12-20 07:37–07:39: „Eztva 2 tervet meg tudod írni a robotnak?” · „Bővítsd, legyen
+  //  kisebb méret is, oldd meg, hogy te meg tudd mondani neki.”): egy kártyán TÖBB belépő (long és short is), belépőnként
+  //   • kind: "limit" (alap – longnál a belépőn vagy alatta, előre kitett limit) vagy "kitores" (longnál a belépő fölé érve, piaci),
+  //   • DCA-k (1-1-2-… arány), stop, és TÖBB TP: tps [{ p, pct }] – a pct a TP-nél még nyitott rész %-a (az utolsó TP mindig a teljes maradék);
+  //     TP1 után a maradék fut tovább, a DCA-k is maradnak (Zsófi 06:44: „Tp1 rész tp, maradék fut, legalább könnyebb lett volna dcazni.”),
+  //   • méret: x × a számla tőkéje a BELÉPŐ láb névértéke (alap 1; kisebb: 0,5 / 0,25; legfeljebb 2), a teljes kör legfeljebb 4 × tőke.
+  //  (Eddig: a kockázat a stopig × tőke, legfeljebb 10 × tőke – egy szűk stoppal ~2700 HYPE lett volna; élő kártya nem volt.)
+  //  A kör kivétel a gépi shortszabályok alól (a te elemzésed, nem a gép tippje).
+  const CARDU = new Set(); let CARDP = [];
+  const cardTps = u => { const L = (u.tps && u.tps.length ? u.tps : u.tp > 0 ? [{ p: u.tp, pct: 100 }] : []).filter(x => x && x.p > 0).map(x => ({ p: +x.p, pct: Math.max(1, Math.min(100, +x.pct || 100)) }));
+    return L.sort((x, y) => u.dir * (x.p - y.p)); };
+  const cardUnit = (u, sub, T) => { const eq2 = sizeEq(sub, T), x = Math.max(0.05, Math.min(2, +u.x || 1)), ps = [u.entry, ...(u.dcas || []).filter(v => v > 0)];
+    const W = ps.map((p, j) => j < 2 ? 1 : 2 ** (j - 1)), un = Math.min(x * eq2 / u.entry, 4 * eq2 / ps.reduce((a, p, j) => a + W[j] * p, 0));
+    return { un: Math.floor(un * 10) / 10, ps, W }; };
   function cardStep(i, b) { const T = b.t + 300000, C = cfg.elemAct ? cfg.elemAct(T) : null;
-    for (const t of trades) if (t.card && t.state === "aktív") { const d = t.dir, st = t.cStop, tp = t.cTp;
+    for (const t of trades) if (t.card && t.state === "aktív") { const d = t.dir, st = t.cStop;
       if (t.filled < t.legs.length && (d > 0 ? b.l <= t.legs[t.filled].p : b.h >= t.legs[t.filled].p)) fill(t, t.filled, b, MAKER);
-      if (t.open > 0 && tp && (d > 0 ? b.h >= tp : b.l <= tp)) closePart(t, t.open, tp, b, "Elemzés: TP", MAKER);
-      else if (t.open > 0 && st && (d > 0 ? b.l <= st : b.h >= st)) closePart(t, t.open, st, b, "Elemzés: stop / érvénytelenítés", TAKER_); }
-    if (!C || !C.setups) return; const S1 = SUBS1();
-    C.setups.forEach((u, k) => { const key = C.id + ":" + k; if (CARDU.has(key) || !(u.entry > 0) || !u.dir) return; if (!(u.dir > 0 ? b.l <= u.entry : b.h >= u.entry)) return; CARDU.add(key);
-      const ps = [u.entry, ...(u.dcas || []).filter(x => x > 0)], legs = ps.map((p, j) => ({ p, units: j < 2 ? 1 : 2 ** (j - 1), why: j ? "DCA" + j : "entry" }));
-      const sub = S1[0], eq2 = sizeEq(sub, T), stop = u.stop > 0 ? u.stop : null, wl = stop ? legs.reduce((x, l) => x + l.units * Math.abs(l.p - stop), 0) : legs.reduce((x, l) => x + l.units * l.p * 0.1, 0);
-      const unit = Math.floor(Math.min((RISK ?? 0.25) * eq2 / wl, 10 * eq2 / legs.reduce((x, l) => x + l.units * l.p, 0)) * 10) / 10; if (!(unit > 0)) return;
-      const t = { id: ++id, acc: "SB", sub, rk: true, dir: u.dir, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: "Elemzés",
+      while (t.open > 0 && t.cTpI < t.cTps.length) { const z = t.cTps[t.cTpI]; if (!(d > 0 ? b.h >= z.p : b.l <= z.p)) break;
+        const last = t.cTpI === t.cTps.length - 1, q = last ? t.open : Math.round(t.open * z.pct / 100 * 10) / 10;
+        if (q > 0) closePart(t, Math.min(q, t.open), z.p, b, `Elemzés: TP${t.cTpI + 1}${last ? "" : ` (${z.pct} %)`}`, MAKER); t.cTpI++; }
+      if (t.open > 0 && st && (d > 0 ? b.l <= st : b.h >= st)) closePart(t, t.open, st, b, "Elemzés: stop / érvénytelenítés", TAKER_);
+      const z = t.open > 0 && t.cTps[t.cTpI]; t.cTp = z ? z.p : null; t.cTpPart = z ? (t.cTpI === t.cTps.length - 1 ? 1 : z.pct / 100) : null; }
+    CARDP = []; if (!C || !C.setups) return; const S1 = SUBS1(), sub = S1[0];
+    C.setups.forEach((u, k) => { const key = C.id + ":" + k; if (CARDU.has(key) || !(u.entry > 0) || !u.dir) return; const brk = u.kind === "kitores";
+      const hit = brk ? (u.dir > 0 ? b.h >= u.entry : b.l <= u.entry) : (u.dir > 0 ? b.l <= u.entry : b.h >= u.entry);
+      const { un, ps, W } = cardUnit(u, sub, T); if (!(un > 0)) return;
+      if (!hit) { if (!brk && i === bars.length - 1) CARDP.push({ dir: u.dir, px: u.entry, qty: +(un * W[0]).toFixed(2), sub, why: `Elemzés ${u.dir > 0 ? "long" : "short"} – függő limit ${f3(u.entry)}${C.src === "claude" ? " (Claude-kártya)" : ""}` }); return; }
+      CARDU.add(key);
+      const px0 = brk ? (u.dir > 0 ? Math.max(u.entry, b.o) : Math.min(u.entry, b.o)) : u.entry, legs = ps.map((p, j) => ({ p: j ? p : px0, units: W[j], why: j ? "DCA" + j : brk ? "entry (kitörés)" : "entry" }));
+      const stop = u.stop > 0 ? u.stop : null, tps = cardTps(u);
+      const t = { id: ++id, acc: "SB", sub, rk: true, dir: u.dir, legs, unit: un, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: "Elemzés",
         wkey: "rx" + b.t + u.dir + "elem" + k, fvg: null, target: null, L: null, atr: atr[i], fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true,
-        card: true, cTp: u.tp > 0 ? u.tp : null, cStop: stop, szDone: true, tgDone: true, rsDone: true, resDone: true, elDone: true, why: `Elemzés: ${u.dir > 0 ? "long" : "short"} ${f3(u.entry)}${(u.dcas || []).length ? ", DCA " + u.dcas.map(f3).join(" / ") : ""}${u.tp ? ", TP " + f3(u.tp) : ""}${stop ? ", stop " + f3(stop) : ""}` };
-      trades.push(t); fill(t, 0, b, MAKER); (globalThis.__el = globalThis.__el || { ellen: 0, cel: 0, kor: 0 }).kor++; }); }
+        card: true, cTps: tps, cTpI: 0, cTp: tps[0] ? tps[0].p : null, cTpPart: tps.length > 1 ? tps[0].pct / 100 : 1, cStop: stop, szDone: true, tgDone: true, rsDone: true, resDone: true, elDone: true,
+        why: `Elemzés${C.src === "claude" ? " (Claude-kártya)" : ""}: ${u.dir > 0 ? "long" : "short"} ${brk ? "kitörés " : ""}${f3(u.entry)}${(u.dcas || []).length ? ", DCA " + u.dcas.map(f3).join(" / ") : ""}${tps.length ? ", TP " + tps.map(z => f3(z.p) + (z.pct < 100 ? ` (${z.pct} %)` : "")).join(" / ") : ""}${stop ? ", stop " + f3(stop) : ""}${C.note ? " – " + C.note : ""}` };
+      trades.push(t); fill(t, 0, b, brk ? TAKER_ : MAKER); (globalThis.__el = globalThis.__el || { ellen: 0, cel: 0, kor: 0 }).kor++; }); }
   function vbqStep(i, b) { for (let q = VBQ.length - 1; q >= 0; q--) { const o = VBQ[q]; if (b.t + 300000 > o.exp || (o.d > 0 ? b.l < o.ext : b.h > o.ext)) { VBQ.splice(q, 1); continue; }
       if (b.t < o.from || !(o.d > 0 ? b.l <= o.p : b.h >= o.p)) continue; VBQ.splice(q, 1);
       openRk(o.d, b, o.p, null, V.sigX ?? 1, o.d > 0 ? "V-visszapattanás long" : "Gyenge visszapattanás short", `${o.d > 0 ? "erős V-visszapattanás az esés után" : "gyenge visszapattanás / erős V-tető"} – belépő a visszatesztnél (${o.why}, ${f3(o.p)})`, atr[i], MAKER, curLines); } }
@@ -3939,6 +3957,6 @@ export function* simulateSBGen(bars, cfg) {
   const hegyPrep = (() => { const lb = bars[bars.length - 1]; if (!V.hegyRk || !lb || halted || V.noSB || sbDead) return null; const Tn = lb.t + 600000; if (Tn % 900000 !== 0) return null;
     return hegyPrepAt(lb, Tn); })();
   RBT = Infinity; for (const t of trades) if (t.state === "aktív" && t.open > 0) t.ravgNow = ravg(t);   // a robot TP-limitjéhez: csak a valódi átlaghoz képest nyereséges TP megy ki
-  return { oneAcct: !!V.oneAcct, fltNow, pendLim: NYH.out || [], hegyPrep, hegyParna: HEGYP, hegyLog: V.hegyLog ? HPLOG : null, trades, events, last, windows, curve, start: START,   // start: a görbe (curve = realizált + lebegő EREDMÉNY) alapja – a tőke = start + curve
+  return { oneAcct: !!V.oneAcct, fltNow, pendLim: [...(NYH.out || []), ...CARDP], hegyPrep, hegyParna: HEGYP, hegyLog: V.hegyLog ? HPLOG : null, trades, events, last, windows, curve, start: START,   // start: a görbe (curve = realizált + lebegő EREDMÉNY) alapja – a tőke = start + curve
     halts, extNow, winTp, subStat, liqs: liqs || [], floorHits: floorHits || [], wdSum, wdLog, needLog, minEq, hstat, fundSum, ido: IDO ? idoSt : null, wob: CD ? WOB.map(o => ({ bull: o.bull, poc: +o.poc.toFixed(2), top: +o.top.toFixed(2), bot: +o.bot.toFixed(2), delta: Math.round(o.delta), from: new Date(o.from).toISOString().slice(0, 10), dead: o.dead === Infinity ? null : new Date(o.dead).toISOString().slice(0, 10) })) : null };
 }

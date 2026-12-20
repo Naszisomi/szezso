@@ -406,6 +406,26 @@ let anaT = 0;
 //  így egy rajz nélküli vagy régi app egy-két rajzzal sem írhatja felül a 180-at; a kézi „Küldés a robotnak (PIN)” ettől függetlenül átmegy (csak a 0 tilos)
 const keves = dr => { const n = (S.rajzok || []).length; return Array.isArray(dr) && n > 0 && dr.length < n / 2; };
 const ZERO_RAJZ = "Elutasítva: 0 rajz jött, a robotnál viszont vannak rajzok – nem írom felül őket. A rajzok a „szezso” appban vannak: ott a Papír fülön a „Szinkron most” juttatja el őket.";
+// (v5.04, Zsófi 2026-12-20 07:39: „oldd meg, hogy te meg tudd mondani neki”) Claude-kártyák: Claude a privát tárolóba írja a te kérésedre megfogalmazott
+//  Elemzés kártyákat (kartyak/<robot>.json: { cards: [...] }); a robot 5 percenként átveszi, ellenőrzi (irány, árak az ár ±20 %-án belül, méret ≤ 1),
+//  és Telegramon elküldi, mit vett át. Az app saját kártyái (S.elemzes) mellett élnek; a legutóbb rögzített élő kártya számít (a régi szabály).
+let gcT = 0;
+function cardOk(c, px) { const okP = v => v > 0 && (!px || Math.abs(v / px - 1) <= 0.2);
+  if (!c || !c.id || !(c.at > 0) || ![1, -1].includes(c.dir) || !okP(c.inval)) return false;
+  for (const u of c.setups || []) { if (![1, -1].includes(u.dir) || !okP(u.entry) || (u.stop && !okP(u.stop)) || !(+u.x > 0 && +u.x <= 1)) return false;
+    if ((u.dcas || []).some(v => !okP(v)) || (u.tps || []).some(z => !okP(z.p) || !(z.pct > 0 && z.pct <= 100))) return false; }
+  return true; }
+async function pullCardsGh() {
+  if (!gh || Date.now() - gcT < 300000) return; gcT = Date.now();
+  try { const tx = await gh.getText(`kartyak/${RID || "robot"}.json`); if (tx == null) return; const j = JSON.parse(tx), L = Array.isArray(j.cards) ? j.cards.slice(-20) : [];
+    const ok = L.filter(c => cardOk(c, status.price)).map(c => ({ ...c, src: "claude" })), bad = L.length - ok.length;
+    if (JSON.stringify(ok) === JSON.stringify(S.elemzesC || [])) return; S.elemzesC = ok; saveState();
+    const last = ok[ok.length - 1], f = v => (+v).toLocaleString("hu-HU", { maximumFractionDigits: 3 });
+    const desc = last ? (last.setups || []).map(u => `${u.dir > 0 ? "long" : "short"}${u.kind === "kitores" ? " kitörés" : ""} ${f(u.entry)}${(u.dcas || []).length ? " · DCA " + u.dcas.map(f).join(" / ") : ""}${(u.tps || []).length ? " · TP " + u.tps.map(z => f(z.p) + (z.pct < 100 ? ` (${z.pct} %)` : "")).join(" / ") : ""}${u.stop ? " · stop " + f(u.stop) : ""} · méret ${f(u.x || 1)}×`).join("\n") : "";
+    log("elemzés", `Claude-kártyák átvéve a tárolóból: ${ok.length} db${bad ? ` (${bad} hibás, elutasítva)` : ""}${last ? ` – az utolsó: ${last.dir > 0 ? "fel" : "le"}, érvénytelen ${last.inval}` : ""}`);
+    notify("🗂 szezso – Claude-kártya átvéve", last ? `irány: ${last.dir > 0 ? "fel" : "le"} · érvénytelen: ${f(last.inval)} · ${last.days || 3} napig${last.note ? "\n" + last.note : ""}\n${desc}${bad ? `\n(${bad} hibás kártya elutasítva)` : ""}` : `a kártyák törölve${bad ? ` (${bad} hibás elutasítva)` : ""}`, "gc:" + Date.now()); }
+  catch (e) { log("figyelmeztetés", "Claude-kártyák (GitHub): " + e.message); }
+}
 async function pullAnalysis() {
   if (!drive || Date.now() - anaT < 600000) return; anaT = Date.now();
   try { const b = await drive.latestBackup(); if (!b || !b.data || !b.data.ls || !(b.t > (S.elemzesAt || 0))) return;
@@ -585,7 +605,7 @@ async function cycle() {
   try {
     if (fs.existsSync(path.join(DATA_DIR, "STOP"))) { if (!S.halt) { S.halt = true; saveState(); log("vészleállító", "STOP fájl – minden függő megbízás törlése, új nem nyílik"); } }
     try { eng.setRealAvg(realAvgMap()); } catch (e) { log("figyelmeztetés", "valódi átlagár: " + e.message); }
-    eng.setFlows(engFlows()); eng.setManual(S.manualClose || []); eng.setAnalysis(S.elemzes || []); eng.setDrawings(S.rajzok || []);
+    eng.setFlows(engFlows()); eng.setManual(S.manualClose || []); eng.setAnalysis([...(S.elemzes || []), ...(S.elemzesC || [])].sort((a, b) => a.at - b.at)); eng.setDrawings(S.rajzok || []);
     // (2026-12-18, Zsófi: „ez a 6-10 mp sok” – „Igen”) gyorsítás: az egyenleg-lekérdezés a stratégia számolásával PÁRHUZAMOSAN fut;
     //  a pozíciók és megbízások friss olvasása marad a számolás után (különben egy közben teljesült limitet duplán pótolna)
     const BALP = {}; for (const s0 of ONE ? [ONE] : Object.keys(cfg.accounts)) if (ex[s0] && cfg.mode !== "dry") BALP[s0] = ex[s0].balance().catch(e => e);
@@ -764,7 +784,7 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
     if (ONE) { status.oneBal = S.oneBal || null; status.oneSince = S.oneSince || null; }
     status.events = (S.events || []).slice(-150);
     status.manualClose = (S.manualClose || []).slice(-30);
-    status.elemzes = { kartyak: (S.elemzes || []).slice(-5), rajzok: (S.rajzok || []).length, at: S.elemzesAt || null, who: S.elemzesWho || null };   // (2026-12-11) a papír is átveszi a robot kézi zárásait
+    status.elemzes = { kartyak: [...(S.elemzes || []), ...(S.elemzesC || [])].sort((a, b) => a.at - b.at).slice(-5), rajzok: (S.rajzok || []).length, at: S.elemzesAt || null, who: S.elemzesWho || null };   // (2026-12-11) a papír is átveszi a robot kézi zárásait
     { const d0 = dayStartBudapest(), B = S.bills || [], T = B.filter(b => b.t >= d0), sum = {};
       for (const b of T) { const k = b.type === 2 ? "kereskedés" : b.type === 8 ? "funding" : b.type === 1 || b.type === 6 ? "átvezetés" : b.tn; const z = sum[k] = sum[k] || { pnl: 0, fee: 0, chg: 0, n: 0 }; z.pnl += b.pnl; z.fee += b.fee; z.chg += b.chg; z.n++; }
       status.bills = B.slice(-150); status.billDay = { t: d0, sum };
@@ -779,7 +799,7 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
     ERRN = 0; status.last = Date.now(); status.paused = S.paused; status.halt = S.halt; status.ms = Date.now() - t0;
     log("ciklus", `kész ${((Date.now() - t0) / 1000).toFixed(1)} mp alatt, ár ${price}, utolsó gyertya ${new Date(lastBar).toLocaleTimeString("hu-HU")}${MS ? ` · zárás után indult: ${((t0 % 300000) / 1000).toFixed(1)} mp · letöltés ${(MS.load / 1000).toFixed(1)} mp${MS.retry ? ` (${MS.retry}× újrakérve)` : ""} · számolás ${(MS.calc / 1000).toFixed(1)} mp` : ""}`);
   } catch (e) { status.errors++; ERRN++; log("hiba", e.stack || e.message); if (ERRN >= 3) baj("⚠️ szezso – ismétlődő hiba", `${ERRN} ciklus egymás után hibával ért véget: ${String(e.message).slice(0, 200)}`, "errn", "hálózati hibánál általában magától elmúlik; ha 15 perc után is tart, indítsd újra a robotot, és küldd el a naplót"); }
-  finally { running = false; for (const k in DGAP) delete DGAP[k]; if (updWant && WATCHED) doUpdate(); else { pushDrive(); pullAnalysis(); } }
+  finally { running = false; for (const k in DGAP) delete DGAP[k]; if (updWant && WATCHED) doUpdate(); else { pushDrive(); pullAnalysis(); pullCardsGh(); } }
 }
 
 // állapot a Robot fülnek (csak a tableten belül: 127.0.0.1)
