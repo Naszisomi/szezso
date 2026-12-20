@@ -1926,6 +1926,10 @@ export function* simulateSBGen(bars, cfg) {
     let path = 0; for (let q = k - N + 1; q <= k; q++) path += Math.abs(B[q].c - B[q - 1].c); const mv = B[k].c - B[k - N].c, er = path > 0 ? Math.abs(mv) / path : 0;
     return er < (V.rgEr ?? 0.3) ? "sav" : (mv > 0) === (d > 0) ? "trendirany" : "trendellen"; }
   const fill = (t, k, b, rate = MAKER) => {
+    // v5.05 (Zsófi, 2026-12-20 19:59–21:58: „ha van megbízhatóbb, akkor azt kellene nagyobb mérettel” · „Igen.”): V.wX = { <kereskedéstípus>: szorzó } – a
+    //  kör minden lába (a DCA-k is) a szorzóval nagyobb, az első töltéskor egyszer. Élesben: a 6 legmegbízhatóbb típus 2× (2 év alatt 97–100 % nyerő,
+    //  a legnagyobb veszteség ~0, a kör legmélyebb lebegője ≤ 26 %) – 15 piacon mérve, mindenütt jobb; egy számlán a legmélyebb pont 49 % (alap 51 %)
+    if (V.wX && k === 0 && t.filled === 0 && !t.wxDone) { t.wxDone = true; const m = V.wX[t.window]; if (m > 0 && m !== 1) { for (const l of t.legs) l.units *= m; wlog(t, `${side(t.dir)} megbízható típus (${t.window}) → méret × ${m}`); } }
     if ((V.rgW || V.rgLog) && k === 0 && t.filled === 0 && !t.rgDone) { t.rgDone = true; t.rg = rgAt(b.t, t.dir); const w = V.rgW && V.rgW[`${t.window}|${t.rg}`];
       if (w != null && w < 1) { for (const l of t.legs) l.units *= w; wlog(t, `${side(t.dir)} piaci állapot: ${t.rg} → méret × ${w}`); } }
     if (k === 0 && t.filled === 0 && !t.card && cardOnly(b.t + 300000)) { (globalThis.__el = globalThis.__el || { ellen: 0, cel: 0, kor: 0 }).csak = (globalThis.__el.csak || 0) + 1; t.state = "lejárt"; t.closeT = b.t; wlog(t, `${side(t.dir)} nem nyílik: Elemzés kártya él – most csak a kártya szerint kereskedünk`); return; }
