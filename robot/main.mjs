@@ -957,7 +957,7 @@ async function checkUpdate() {
 }
 function requestUpdate(why) { updWant = why; if (!running) setTimeout(doUpdate, 500); }
 function doUpdate() { if (!updWant || !WATCHED) return; log("frissítés", `újraindulás az új verzióval (${updWant})`); updWant = false; S.updRestart = { t: Date.now(), v: RULES.v }; saveState(); pushDrive().finally(() => process.exit(75)); }
-const UPD_MS = +process.env.SZEZSO_UPDATE_MS || 15 * 60000;   // (a környezeti változó csak tesztekhez)
+const UPD_MS = +process.env.SZEZSO_UPDATE_MS || 2 * 60000;   // (2026-12-20 09:56, Zsófi: „Gyakrabban is ránézhetne a robot.” – 15 perc helyett 2 perc)   // (a környezeti változó csak tesztekhez)
 // (2026-12-20 DCA-őr – Zsófi: „Igen, most nincs pozi.”): 05:42-kor a pozitív stop a tőzsdén zárta a longot, de a kör 64,886-os DCA-limitje
 //  a következő ciklusig (05:45) pozíció nélkül kint maradt – egy gyors esésnél a stratégián kívüli kört nyitott volna. Ezért 15 mp-enként:
 //  ha egy oldal pozíciója a tőzsdén csökkent (stop / TP) a két ciklus között, az ezen az oldalon NYITÓ robot-limiteket (DCA, belépő) azonnal
