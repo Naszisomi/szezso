@@ -572,7 +572,7 @@ function dailyCmp() { try {
   }
   saveState(); status.cmp = S.cmp.slice(-14); } catch (e) { log("figyelmeztetés", "napi összevetés: " + e.message); } }
 const EV_PAUSE = [{ from: Date.parse("2026-12-09T18:45:00Z"), to: Date.parse("2026-12-09T20:30:00Z"), why: "FOMC – csak a közlemény és a sajtótájékoztató ideje (19:45–21:30); előtte a rendes grid nyithat a jó szinteken (Zsófi, 14:36)" }];
-let rejects = 0, running = false;
+let rejects = 0, running = false; const DGAP = {};   // DGAP: a DCA-őr viszonyítási pozíciói (lent)
 let lastWhyT = null;
 async function cycle() {
   if (running) return; running = true; const t0 = Date.now();
@@ -773,7 +773,7 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
     ERRN = 0; status.last = Date.now(); status.paused = S.paused; status.halt = S.halt; status.ms = Date.now() - t0;
     log("ciklus", `kész ${((Date.now() - t0) / 1000).toFixed(1)} mp alatt, ár ${price}, utolsó gyertya ${new Date(lastBar).toLocaleTimeString("hu-HU")}${MS ? ` · zárás után indult: ${((t0 % 300000) / 1000).toFixed(1)} mp · letöltés ${(MS.load / 1000).toFixed(1)} mp${MS.retry ? ` (${MS.retry}× újrakérve)` : ""} · számolás ${(MS.calc / 1000).toFixed(1)} mp` : ""}`);
   } catch (e) { status.errors++; ERRN++; log("hiba", e.stack || e.message); if (ERRN >= 3) baj("⚠️ szezso – ismétlődő hiba", `${ERRN} ciklus egymás után hibával ért véget: ${String(e.message).slice(0, 200)}`, "errn", "hálózati hibánál általában magától elmúlik; ha 15 perc után is tart, indítsd újra a robotot, és küldd el a naplót"); }
-  finally { running = false; if (updWant && WATCHED) doUpdate(); else { pushDrive(); pullAnalysis(); } }
+  finally { running = false; for (const k in DGAP) delete DGAP[k]; if (updWant && WATCHED) doUpdate(); else { pushDrive(); pullAnalysis(); } }
 }
 
 // állapot a Robot fülnek (csak a tableten belül: 127.0.0.1)
@@ -930,6 +930,24 @@ async function checkUpdate() {
 function requestUpdate(why) { updWant = why; if (!running) setTimeout(doUpdate, 500); }
 function doUpdate() { if (!updWant || !WATCHED) return; log("frissítés", `újraindulás az új verzióval (${updWant})`); updWant = false; S.updRestart = { t: Date.now(), v: RULES.v }; saveState(); pushDrive().finally(() => process.exit(75)); }
 const UPD_MS = +process.env.SZEZSO_UPDATE_MS || 15 * 60000;   // (a környezeti változó csak tesztekhez)
+// (2026-12-20 DCA-őr – Zsófi: „Igen, most nincs pozi.”): 05:42-kor a pozitív stop a tőzsdén zárta a longot, de a kör 64,886-os DCA-limitje
+//  a következő ciklusig (05:45) pozíció nélkül kint maradt – egy gyors esésnél a stratégián kívüli kört nyitott volna. Ezért 15 mp-enként:
+//  ha egy oldal pozíciója a tőzsdén csökkent (stop / TP) a két ciklus között, az ezen az oldalon NYITÓ robot-limiteket (DCA, belépő) azonnal
+//  levesszük; a következő ciklus a stratégia szerint újraszámol és szükség esetén újra kiteszi. A ciklus alatt és után a viszonyítási alap törlődik.
+async function dcaGap() {
+  if (running || cfg.mode === "dry") return;
+  for (const [sub, o] of Object.entries(ex)) { try {
+    const a = await readActual(o, TRADE_ID), P = DGAP[sub];
+    if (running) return; DGAP[sub] = { long: a.pos.long, short: a.pos.short }; if (!P) continue;
+    for (const ps of ["long", "short"]) { if (!(a.pos[ps] < P[ps] - 1e-9)) continue;
+      const open = ps === "long" ? "buy" : "sell";
+      const acts = a.orders.filter(x => (x.clOrdId || "").startsWith("sz") && x.posSide === ps && x.side === open)
+        .map(x => ({ type: "cancel", clOrdId: x.clOrdId, why: `DCA-őr: a ${ps} pozíció a tőzsdén csökkent (${P[ps]} → ${a.pos[ps]} kontraktus, stop/TP) – a nyitó limit le (${x.px}), a következő ciklus újraszámol` }));
+      if (!acts.length) continue;
+      for (const x of await execute(o, TRADE_ID, acts, inst)) log(x.ok ? "megbízás" : "elutasítva", `${sub}: ${x.type} – ${x.why}${x.ok ? "" : " – " + x.err}`); } }
+  catch (e) { log("figyelmeztetés", "DCA-őr: " + e.message); } }
+}
+setInterval(dcaGap, 15000);
 setTimeout(checkUpdate, Math.min(60000, UPD_MS)); setInterval(checkUpdate, UPD_MS);
 
 // ütemezés (2026-12-11, Zsófi: „a tőzsde fix időben zárja a gyertyát”): a 20 mp-es várakozás helyett 1,5 mp-cel a forduló után indul,
