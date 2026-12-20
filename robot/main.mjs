@@ -82,7 +82,8 @@ const f4 = x => x == null ? "–" : (+x).toFixed(3), sideHu = d => d > 0 ? "LONG
 // 2026-12-10 (Zsófi): tartalmas üzenetek – belépés: ár, méret, TP1, következő DCA helye és mérete; DCA: melyik belépőhöz, méret, átlag,
 //  TP1, következő DCA; zárás: ár, méret, profit, várható új belépő. Az árak a stratégia árai (a robot ugyanazt tölti az OKX-en, piacinál pár centtel eltérhet).
 const hu = (x, d = 2) => x == null || !isFinite(x) ? "–" : (+x).toLocaleString("hu-HU", { minimumFractionDigits: d, maximumFractionDigits: d });
-const tpTxt = t => { const a = t.tp1 && t.tp1.p ? t.tp1 : t.tp; return a && a.p ? `${hu(a.p, 3)}${a.why ? " (" + String(a.why).slice(0, 60) + ")" : ""}${t.tp1 && t.tp2 && t.tp2.p && t.tp2 !== t.tp1 ? ` · TP2 ${hu(t.tp2.p, 3)}` : ""}` : "–"; };
+const tpTxt = t => { if (t.card && t.cTp > 0) return (t.cTps || []).slice(t.cTpI || 0).map((z, i) => `${i ? "TP" + ((t.cTpI || 0) + i + 1) + " " : ""}${hu(z.p, 3)}${z.pct < 100 && i < (t.cTps.length - (t.cTpI || 0) - 1) ? ` (${z.pct} %)` : ""}`).join(" · ") + " (Elemzés-kártya)";   // (2026-12-20) a kártyás kör saját TP-lépcsője
+  const a = t.tp1 && t.tp1.p ? t.tp1 : t.tp; return a && a.p ? `${hu(a.p, 3)}${a.why ? " (" + String(a.why).slice(0, 60) + ")" : ""}${t.tp1 && t.tp2 && t.tp2.p && t.tp2 !== t.tp1 ? ` · TP2 ${hu(t.tp2.p, 3)}` : ""}` : "–"; };
 // (2026-12-15, Zsófi: „0,0 HYPE” félrevezető) ha a krach-keret miatt a láb mérete 0, azt írja ki, hogy nincs DCA
 const nextDca = t => { const f = t.filled || 0, L = t.legs && t.legs[f]; if (L && L.p > 0 && !L.off && !((L.units || 1) * (t.unit || 0) >= 0.05)) return "nincs DCA (a krach-keret nem enged több lábat)"; return L && L.p > 0 && !L.off ? `${hu(L.p, 3)} · ${hu((L.units || 1) * (t.unit || 0), 1)} HYPE (${String(L.why || "").replace(/\s*\(.*$/, "").slice(0, 40)})` : "nincs több DCA-láb"; };
 let NEXTIN = [], STARTMSG = false, NEWSARGS = null, LASTSIM = null, PENDLIM = [];
@@ -623,7 +624,7 @@ async function cycle() {
       else if (Date.now() - S.resumePending > 30 * 60000) { S.resumePending = 0; saveState(); baj("⏸ szezso – a folytatás elmaradt", "a papírkörök 30 perc alatt sem zárultak le – a robot szünetben maradt", "resumefail", "Robot fül → Nyitott körök → „Kör zárása most (PIN)”, aztán Folytatás"); } } 
     // 2026-12-08 (Zsófi: „Somáét úgy mutatni, ahogy az enyémet a papíron”): a stratégia nyitott körei a Robot oldalhoz (körönként, virtuális számlával)
     try { status.trades = ((sim.sb && sim.sb.trades) || []).filter(t => t.state === "aktív" && t.sub && (t.open > 0 || (t.legs && t.filled < t.legs.length))).map(t => { const L = t.legs && t.legs[t.filled || 0];
-        return { id: t.id, sub: t.sub, w: t.window || "kör", dir: t.dir, open: +(t.open || 0).toFixed(2), avg: t.avg ? +t.avg.toFixed(4) : null, tp: t.tp && t.tp.p ? +t.tp.p.toFixed(4) : null, tpWhy: t.tp && t.tp.why ? String(t.tp.why).slice(0, 80) : "",
+        return { id: t.id, sub: t.sub, w: t.window || "kör", dir: t.dir, open: +(t.open || 0).toFixed(2), avg: t.avg ? +t.avg.toFixed(4) : null, tp: t.card && t.cTp > 0 ? +(+t.cTp).toFixed(4) : t.tp && t.tp.p ? +t.tp.p.toFixed(4) : null, tpWhy: t.tp && t.tp.why ? String(t.tp.why).slice(0, 80) : "",
           p0: t.fills && t.fills[0] ? +t.fills[0].p.toFixed(4) : null, next: L && L.p > 0 ? { p: +L.p.toFixed(4), q: +((L.units || 1) * (t.unit || 0)).toFixed(2), why: String(L.why || "").slice(0, 60) } : null, t0: t.fills && t.fills[0] ? t.fills[0].t : null }; }); } catch { status.trades = null; }
 status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary();
     // 2026-12-09 (Zsófi: „itt üzend meg, ha új kereskedés nyílik, zár, probléma van – az összes robotra és a paper trade-re”): a stratégia körei
