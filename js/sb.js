@@ -829,10 +829,14 @@ export function* simulateSBGen(bars, cfg) {
   //  (Eddig: a kockázat a stopig × tőke, legfeljebb 10 × tőke – egy szűk stoppal ~2700 HYPE lett volna; élő kártya nem volt.)
   //  A kör kivétel a gépi shortszabályok alól (a te elemzésed, nem a gép tippje).
   const CARDU = new Set(); let CARDP = [];
+  // (v5.04, Zsófi 08:02–08:12: „ha van kártyás kereskedés, akkor a robot csak azt kereskedi. Ha nincs, akkor az ő prigija szerint megy.” · „Mindenre igen.”):
+  //  amíg él egy kártya, amelyen van belépő, a robot saját új körei nem nyílnak (a már nyitottakat továbbra is kezeli)
+  const cardOnly = T => { if (!V.elem || !cfg.elemAct) return null; const C = cfg.elemAct(T); return C && (C.setups || []).length ? C : null; };
   const cardTps = u => { const L = (u.tps && u.tps.length ? u.tps : u.tp > 0 ? [{ p: u.tp, pct: 100 }] : []).filter(x => x && x.p > 0).map(x => ({ p: +x.p, pct: Math.max(1, Math.min(100, +x.pct || 100)) }));
     return L.sort((x, y) => u.dir * (x.p - y.p)); };
   const cardUnit = (u, sub, T) => { const eq2 = sizeEq(sub, T), x = Math.max(0.05, Math.min(2, +u.x || 1)), ps = [u.entry, ...(u.dcas || []).filter(v => v > 0)];
-    const W = ps.map((p, j) => j < 2 ? 1 : 2 ** (j - 1)), un = Math.min(x * eq2 / u.entry, 4 * eq2 / ps.reduce((a, p, j) => a + W[j] * p, 0));
+    const W = Array.isArray(u.w) && u.w.length === ps.length && u.w.every(v => v > 0 && v <= 8) ? u.w.map(Number) : ps.map((p, j) => j < 2 ? 1 : 2 ** (j - 1)),   // u.w: a lábak aránya (pl. [1, 2]), alap 1-1-2-…
+      un = Math.min(x * eq2 / u.entry, 4 * eq2 / ps.reduce((a, p, j) => a + W[j] * p, 0));
     return { un: Math.floor(un * 10) / 10, ps, W }; };
   function cardStep(i, b) { const T = b.t + 300000, C = cfg.elemAct ? cfg.elemAct(T) : null;
     for (const t of trades) if (t.card && t.state === "aktív") { const d = t.dir, st = t.cStop;
@@ -1454,7 +1458,9 @@ export function* simulateSBGen(bars, cfg) {
     const t = openRk(d, b, e, null, (V.zsX ?? 1) * xm, `Zsófi-olvasat ${d > 0 ? "long" : "short"}`, `irány ${d > 0 ? "fel" : "le"}, első szint ${f3(back[0].p)} (${back[0].tfs} idősík), cél ${f3(tp)} (${fwd[0].tfs} idősík)`, a, "LIMIT", curLines);
     if (!t) return; if (!prep(t, b)) { t.state = "lejárt"; t.closeT = b.t; return; } t.zs = true; t.limExp = T + 12 * 3600000; t.notBefore = T; setTp(t, tp, `az olvasat legerősebb célja (${fwd[0].tfs} idősík)`, b);
     const dz = back.slice(1).filter(z => d * (e - z.p) > 0.01 * e); for (let q = 1; q < t.legs.length && q <= dz.length; q++) { const z0 = dz.filter(z => d * (t.legs[q].p - z.p) >= 0)[0]; if (z0) dz[q - 1] = z0; else continue; if (d * (t.legs[q - 1].p - dz[q - 1].p) > 0) { t.legs[q].p = dz[q - 1].p * (1 + d * 0.001); t.legs[q].why = `DCA${q} (olvasat-szint ${f3(dz[q - 1].p)})`; } } }
-  function nyhStep(i, b) { const T = b.t + 300000, a = atr[i] || 0; if (cfg.startT && T < cfg.startT - 86400000) return;   // a papírban csak az élő kezdés előtti naptól (gyorsabb)
+  function nyhStep(i, b) { const T = b.t + 300000, a = atr[i] || 0; if (cfg.startT && T < cfg.startT - 86400000) return;
+    // (v5.04, Zsófi 2026-12-20 08:02: „A saját nyílhegyet olyankor vesse el, ha claude kártyánk van. Akkor a kártya szerint kereskedünk.”)
+    if (cardOnly(T)) return;   // a papírban csak az élő kezdés előtti naptól (gyorsabb)
     if (T % 900000 === 0) { const k15 = i15.get(T - 900000), h = Math.floor(T / 3600000) * 3600000 - 3600000, k1 = i1h.get(h), arrows = [];
       if (k15 != null && k15 >= 160 && (T % 3600000 === 0 || V.nyh === 2)) { try { arrows.push(...nyhArrows(bigShapes(b15.slice(k15 - 159, k15 + 1), 900, { look: 160, k: 2 }), "15m", T)); } catch (e) { } }
       if (k1 != null && k1 >= 240 && T % 14400000 === 0) { try { arrows.push(...nyhArrows(bigShapes(b1h.slice(k1 - 239, k1 + 1), 3600), "1h", T)); } catch (e) { } }
@@ -1539,7 +1545,7 @@ export function* simulateSBGen(bars, cfg) {
     t.szDone = true; if (V.rgW || V.rgLog) { t.rgDone = true; t.rg = rgAt(b.t, t.dir); const w = V.rgW && V.rgW[`${t.window}|${t.rg}`]; if (w != null && w < 1) for (const l of t.legs) l.units *= w; }
     return t; }
   function commitPre(t, b, note) { t.id = ++id; trades.push(t); logs.push({ key: t.wkey, idx: -2, t: b.t, fvg: null, placed: {}, miss: {}, log: [`${t.window} ${side(t.dir)} → ${t.sub} (${note})`] }); fill(t, 0, b, MAKER); return t.state === "aktív"; }
-  function nyhPendOut(i, b) { if (!(cfg.pendOut || V.nyhPre) || (i !== bars.length - 1 && !(cfg.pendTest || V.pendTest || V.nyhPre))) return; const T = b.t + 300000, a = atr[i] || 0; NYH.out = [];
+  function nyhPendOut(i, b) { if (!(cfg.pendOut || V.nyhPre) || (i !== bars.length - 1 && !(cfg.pendTest || V.pendTest || V.nyhPre))) return; const T = b.t + 300000, a = atr[i] || 0; NYH.out = []; if (cardOnly(T)) return;   // Claude-kártya alatt nincs saját nyílhegy-limit
     for (const o of NYH.pend) { if (cfg.pendTest || V.pendTest) (globalThis.__pq = globalThis.__pq || new Map()).set(o, 0);   // mérés: a legutóbbi kiírás számít (0 = nem lenne kint limit)
       if (T > o.exp || !(o.dir > 0 ? b.c > o.e : b.c < o.e)) continue;
       // (2026-12-18, gyorsítás – Zsófi: „Most csináld.”) a múltbeli gyertyákon a próba-méretezés (dryRun) eredményét (o.preT) KIZÁRÓLAG az használja,
@@ -1908,6 +1914,7 @@ export function* simulateSBGen(bars, cfg) {
   const fill = (t, k, b, rate = MAKER) => {
     if ((V.rgW || V.rgLog) && k === 0 && t.filled === 0 && !t.rgDone) { t.rgDone = true; t.rg = rgAt(b.t, t.dir); const w = V.rgW && V.rgW[`${t.window}|${t.rg}`];
       if (w != null && w < 1) { for (const l of t.legs) l.units *= w; wlog(t, `${side(t.dir)} piaci állapot: ${t.rg} → méret × ${w}`); } }
+    if (k === 0 && t.filled === 0 && !t.card && cardOnly(b.t + 300000)) { (globalThis.__el = globalThis.__el || { ellen: 0, cel: 0, kor: 0 }).csak = (globalThis.__el.csak || 0) + 1; t.state = "lejárt"; t.closeT = b.t; wlog(t, `${side(t.dir)} nem nyílik: Elemzés kártya él – most csak a kártya szerint kereskedünk`); return; }
     if (V.elem && cfg.elemAct && k === 0 && t.filled === 0 && !t.ext && t.sub && !t.card && !t.elDone) { t.elDone = true; const C = cfg.elemAct(b.t + 300000), e = t.legs[0].p;
       if (C) { if (t.dir === -C.dir) { (globalThis.__el = globalThis.__el || { ellen: 0, cel: 0, kor: 0 }).ellen++; t.state = "lejárt"; t.closeT = b.t; wlog(t, `${side(t.dir)} nem nyílik: az Elemzés ${C.dir > 0 ? "felfelé" : "lefelé"} mutat (érvénytelen ${f3(C.inval)} ${C.dir > 0 ? "alatti" : "feletti"} zárásnál)`); return; }
         const tg = (C.targets || []).filter(x => x > 0); if (tg.some(x => C.dir * (e - x) >= -0.005 * x)) { (globalThis.__el = globalThis.__el || { ellen: 0, cel: 0, kor: 0 }).cel++; t.state = "lejárt"; t.closeT = b.t; wlog(t, `${side(t.dir)} nem nyílik: az Elemzés céljánál – ott visszateszt jön`); return; } } }
@@ -3954,7 +3961,7 @@ export function* simulateSBGen(bars, cfg) {
   if (S4) for (const a of [...cfg.sbAccs, cfg.safeAcc].filter(Boolean)) subStat[a] = statAt(a, last.c, Infinity);
   let fltNow = null; try { if (V.sigVb || V.sigRs || V.flt) { const T = last.t + 300000, k = fltPrep().idx.get(T - T % 3600000); const F = FLT; if (k != null) fltNow = { t: F.H[k].t, rs: F.rsZ[k], vb: F.vb[k], mtf: F.mtf[k] }; } } catch { }
   // V.hegyRk gyors ág (2026-12-18): a következő 15m záráskor nyíló hegy-kör számlája és mérete előre (a robot a zárás után ezzel nyit azonnal)
-  const hegyPrep = (() => { const lb = bars[bars.length - 1]; if (!V.hegyRk || !lb || halted || V.noSB || sbDead) return null; const Tn = lb.t + 600000; if (Tn % 900000 !== 0) return null;
+  const hegyPrep = (() => { const lb = bars[bars.length - 1]; if (!V.hegyRk || !lb || halted || V.noSB || sbDead) return null; const Tn = lb.t + 600000; if (Tn % 900000 !== 0) return null; if (cardOnly(Tn)) return null;
     return hegyPrepAt(lb, Tn); })();
   RBT = Infinity; for (const t of trades) if (t.state === "aktív" && t.open > 0) t.ravgNow = ravg(t);   // a robot TP-limitjéhez: csak a valódi átlaghoz képest nyereséges TP megy ki
   return { oneAcct: !!V.oneAcct, fltNow, pendLim: [...(NYH.out || []), ...CARDP], hegyPrep, hegyParna: HEGYP, hegyLog: V.hegyLog ? HPLOG : null, trades, events, last, windows, curve, start: START,   // start: a görbe (curve = realizált + lebegő EREDMÉNY) alapja – a tőke = start + curve
