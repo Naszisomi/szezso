@@ -379,6 +379,12 @@ async function pushLogGh() {
       let txt = b2.toString("utf8"); if (sz > n2) txt = txt.replace(/^[^\n]*\n/, ""); if (txt.trim()) await gh.putText(`${NDIR}/${fn}`, txt, `order flow ${fn}`); }
     // (2026-12-12, Zsófi: „Írd meg a letöltő szkriptet”) a robot/ofbackfill.mjs visszatöltött napi fájljai (robot/data/ofbf/), egyszer
     //  feltöltve (újra csak ha a fájl megváltozott); óránként legfeljebb 30 fájl, hogy a GitHub-korlát alatt maradjon
+    // (2026-12-20, Zsófi: „Hol tudom megmutatni neked? Most újra kellett rajzolnom.” · „Igen.”) a rajzok (S.rajzok – amit a robot az appból átvett)
+    //  óránként a privát tárolóba: naplo/<robot>/rajzok/rajzok-<nap>.json (a nap utolsó változata, így a később letörölt rajz is megmarad
+    //  az aznapi fájlban) – csak ha változott. Kulcs, PIN nincs benne: pontok (idő, ár), típus, szín, rajzolás ideje.
+    { const R = S.rajzok || [], js = JSON.stringify({ t: Date.now(), at: S.elemzesAt || null, who: S.elemzesWho || null, n: R.length, rajzok: R }),
+        sig = R.length + ":" + JSON.stringify(R).length + ":" + (S.elemzesAt || 0), day = new Date(Date.now() + 3600000).toISOString().slice(0, 10);
+      if (R.length && S.rajzUp !== day + "|" + sig) { await gh.putText(`${NDIR}/rajzok/rajzok-${day}.json`, js, `rajzok ${day} (${R.length})`); S.rajzUp = day + "|" + sig; saveState(); } }
     const BF = path.join(DATA_DIR, "ofbf"); if (fs.existsSync(BF)) { S.ofbfUp = S.ofbfUp || {}; let k = 0;
       for (const fn of fs.readdirSync(BF).filter(f => /^[\w.-]+-\d{4}-\d{2}-\d{2}\.jsonl$/.test(f)).sort().reverse()) { const sz = fs.statSync(path.join(BF, fn)).size;
         if (S.ofbfUp[fn] === sz || k >= 30) continue; await gh.putText(`${NDIR}/ofbf/${fn}`, fs.readFileSync(path.join(BF, fn), "utf8"), `order flow visszatöltés ${fn}`); S.ofbfUp[fn] = sz; k++; }
