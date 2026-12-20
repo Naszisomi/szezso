@@ -412,7 +412,7 @@ const ZERO_RAJZ = "Elutasítva: 0 rajz jött, a robotnál viszont vannak rajzok 
 let gcT = 0;
 function cardOk(c, px) { const okP = v => v > 0 && (!px || Math.abs(v / px - 1) <= 0.2);
   if (!c || !c.id || !(c.at > 0) || ![1, -1].includes(c.dir) || !okP(c.inval)) return false;
-  for (const u of c.setups || []) { if (![1, -1].includes(u.dir) || !okP(u.entry) || (u.stop && !okP(u.stop)) || !(+u.x > 0 && +u.x <= 1)) return false;
+  for (const u of c.setups || []) { if (![1, -1].includes(u.dir) || !okP(u.entry) || (u.stop && !okP(u.stop)) || !(u.qty ? +u.qty > 0 && +u.qty <= 400 : +u.x > 0 && +u.x <= 1)) return false;
     if (u.w && (!Array.isArray(u.w) || u.w.some(v => !(v > 0 && v <= 8)))) return false;
     if ((u.dcas || []).some(v => !okP(v)) || (u.tps || []).some(z => !okP(z.p) || !(z.pct > 0 && z.pct <= 100))) return false; }
   return true; }
@@ -422,7 +422,7 @@ async function pullCardsGh() {
     const ok = L.filter(c => cardOk(c, status.price)).map(c => ({ ...c, src: "claude" })), bad = L.length - ok.length;
     if (JSON.stringify(ok) === JSON.stringify(S.elemzesC || [])) return; S.elemzesC = ok; saveState();
     const last = ok[ok.length - 1], f = v => (+v).toLocaleString("hu-HU", { maximumFractionDigits: 3 });
-    const desc = last ? (last.setups || []).map(u => `${u.dir > 0 ? "long" : "short"}${u.kind === "kitores" ? " kitörés" : ""} ${f(u.entry)}${(u.dcas || []).length ? " · DCA " + u.dcas.map(f).join(" / ") + (u.w ? ` (arány ${u.w.join(":")})` : "") : ""}${(u.tps || []).length ? " · TP " + u.tps.map(z => f(z.p) + (z.pct < 100 ? ` (${z.pct} %)` : "")).join(" / ") : ""}${u.stop ? " · stop " + f(u.stop) : ""} · méret ${f(u.x || 1)}×`).join("\n") : "";
+    const desc = last ? (last.setups || []).map(u => `${u.dir > 0 ? "long" : "short"}${u.kind === "kitores" ? " kitörés" : ""} ${f(u.entry)}${(u.dcas || []).length ? " · DCA " + u.dcas.map(f).join(" / ") + (u.w ? ` (arány ${u.w.join(":")})` : "") : ""}${(u.tps || []).length ? " · TP " + u.tps.map(z => f(z.p) + (z.pct < 100 ? ` (${z.pct} %)` : "")).join(" / ") : ""}${u.stop ? " · stop " + f(u.stop) : ""} · ${u.qty ? "első láb " + f(u.qty) + " HYPE" : "méret " + f(u.x || 1) + "×"}`).join("\n") : "";
     log("elemzés", `Claude-kártyák átvéve a tárolóból: ${ok.length} db${bad ? ` (${bad} hibás, elutasítva)` : ""}${last ? ` – az utolsó: ${last.dir > 0 ? "fel" : "le"}, érvénytelen ${last.inval}` : ""}`);
     notify("🗂 szezso – Claude-kártya átvéve", last ? `irány: ${last.dir > 0 ? "fel" : "le"} · érvénytelen: ${f(last.inval)} · ${last.days || 3} napig${last.note ? "\n" + last.note : ""}\n${desc}${bad ? `\n(${bad} hibás kártya elutasítva)` : ""}` : `a kártyák törölve${bad ? ` (${bad} hibás elutasítva)` : ""}`, "gc:" + Date.now()); }
   catch (e) { log("figyelmeztetés", "Claude-kártyák (GitHub): " + e.message); }

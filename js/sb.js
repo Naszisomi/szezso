@@ -836,7 +836,7 @@ export function* simulateSBGen(bars, cfg) {
     return L.sort((x, y) => u.dir * (x.p - y.p)); };
   const cardUnit = (u, sub, T) => { const eq2 = sizeEq(sub, T), x = Math.max(0.05, Math.min(2, +u.x || 1)), ps = [u.entry, ...(u.dcas || []).filter(v => v > 0)];
     const W = Array.isArray(u.w) && u.w.length === ps.length && u.w.every(v => v > 0 && v <= 8) ? u.w.map(Number) : ps.map((p, j) => j < 2 ? 1 : 2 ** (j - 1)),   // u.w: a lábak aránya (pl. [1, 2]), alap 1-1-2-…
-      un = Math.min(x * eq2 / u.entry, 4 * eq2 / ps.reduce((a, p, j) => a + W[j] * p, 0));
+      cap = 4 * eq2 / ps.reduce((a, p, j) => a + W[j] * p, 0), un = Math.min(u.qty > 0 ? +u.qty : x * eq2 / u.entry, cap);   // u.qty (2026-12-20 08:41): az első láb pontos HYPE-mennyisége – nem függ a belső tőkeszámítástól
     return { un: Math.floor(un * 10) / 10, ps, W }; };
   function cardStep(i, b) { const T = b.t + 300000, C = cfg.elemAct ? cfg.elemAct(T) : null;
     for (const t of trades) if (t.card && t.state === "aktív") { const d = t.dir, st = t.cStop;
