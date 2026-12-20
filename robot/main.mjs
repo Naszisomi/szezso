@@ -417,7 +417,7 @@ function cardOk(c, px) { const okP = v => v > 0 && (!px || Math.abs(v / px - 1) 
     if ((u.dcas || []).some(v => !okP(v)) || (u.tps || []).some(z => !okP(z.p) || !(z.pct > 0 && z.pct <= 100))) return false; }
   return true; }
 async function pullCardsGh() {
-  if (!gh || Date.now() - gcT < 300000) return; gcT = Date.now();
+  if (!gh || Date.now() - gcT < 20000) return; gcT = Date.now(); // (2026-12-20) 20 mp-enként, nem 5 percenként: a kártya azonnal éljen
   try { const tx = await gh.getText(`kartyak/${RID || "robot"}.json`); if (tx == null) return; const j = JSON.parse(tx), L = Array.isArray(j.cards) ? j.cards.slice(-20) : [];
     const ok = L.filter(c => cardOk(c, status.price)).map(c => ({ ...c, src: "claude" })), bad = L.length - ok.length;
     if (JSON.stringify(ok) === JSON.stringify(S.elemzesC || [])) return; S.elemzesC = ok; saveState();
@@ -975,6 +975,7 @@ async function dcaGap() {
   catch (e) { log("figyelmeztetés", "DCA-őr: " + e.message); } }
 }
 setInterval(dcaGap, 15000);
+setInterval(() => { if (!running) pullCardsGh(); }, 20000); // (2026-12-20) Claude-kártya: ciklustól függetlenül, 20 mp-enként
 setTimeout(checkUpdate, Math.min(60000, UPD_MS)); setInterval(checkUpdate, UPD_MS);
 
 // ütemezés (2026-12-11, Zsófi: „a tőzsde fix időben zárja a gyertyát”): a 20 mp-es várakozás helyett 1,5 mp-cel a forduló után indul,
