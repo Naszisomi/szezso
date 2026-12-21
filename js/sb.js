@@ -863,7 +863,10 @@ export function* simulateSBGen(bars, cfg) {
       if (u.upd) { const t0 = trades.filter(x => x.card && x.state === "aktív" && x.dir === u.dir && x.open > 0).pop(); if (!t0) return; CARDU.add(key);
         const ps = [t0.legs[0].p, ...(u.dcas || []).filter(v => v > 0)], W = Array.isArray(u.w) && u.w.length === ps.length && u.w.every(v => v > 0 && v <= 16) ? u.w.map(Number) : ps.map((p, j) => j < 2 ? 1 : 2 ** (j - 1));
         t0.legs = ps.map((p, j) => j < t0.filled ? t0.legs[j] : { p, units: W[j], why: `DCA${j} (kártya-módosítás)` });
-        if ((u.tps || []).length) { t0.cTps = cardTps(u); t0.cTpI = 0; }
+        // (2026-12-21 16:32–16:36, Zsófi: „Mindent csinálj meg.”) a módosítás NEM élesíti újra a már teljesült TP-ket: az új lépcsőből kimarad minden
+        //  olyan szint, amelyen ez a kör már zárt (eddig a lépcső elölről indult, így egy teljesült TP1 újra zárhatott volna)
+        if ((u.tps || []).length) { const hit = (t0.cTps || []).slice(0, t0.cTpI).map(z => z.p).concat(t0.cTpHit || []); t0.cTpHit = hit;
+          t0.cTps = cardTps(u).filter(z => !hit.some(p => Math.abs(p - z.p) < 1e-6)); t0.cTpI = 0; }
         t0.cInv = u.inval > 0 ? +u.inval : C.inval > 0 ? +C.inval : t0.cInv;   // (2026-12-20 11:43) u.inval: a kör saját érvénytelenítő szintje (rács)
         // (2026-12-21 javítás: ez a sor eddig a fenti megjegyzés végére csúszott, így a módosító kártya a dinamikus TP-t és a stopot nem írta át)
         t0.cDyn = !!u.dyn; t0.cDynL = u.dynLeg > 0 ? +u.dynLeg : 0; if (u.stop === 0 || u.stop > 0) t0.cStop = u.stop > 0 ? u.stop : null;
