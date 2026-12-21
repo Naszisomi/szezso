@@ -22,6 +22,8 @@ if (process.env.BAL) { st['szezso.paper.bal7'] = process.env.BAL; st['szezso.pap
 if (process.env.FUND) globalThis.szezsoFund = JSON.parse(fs.readFileSync(process.env.FUND, 'utf8'));
 { const Bt = JSON.parse(fs.readFileSync(path.join(ROOT, BTCF), 'utf8')); globalThis.szezsoBtc1h = Bt.b1h.map(x => ({ t: x[0], c: x[4] })); }
 if (process.env.CME) globalThis.szezsoCme = JSON.parse(fs.readFileSync(process.env.CME, 'utf8'));   // a BTC CME-rései (teszt/cme: a BTC 1h gyertyákból)
+// (2026-12-21) OFAT=<mappa>: az order flow 5 perces vödrei (napi .jsonl) – a kártyás söprés-megerősítés (u.kind = "sopres") teszteléséhez
+if (process.env.OFAT) { const M = new Map(); for (const f of fs.readdirSync(process.env.OFAT).filter(f => f.endsWith('.jsonl')).sort()) for (const l of fs.readFileSync(path.join(process.env.OFAT, f), 'utf8').split('\n')) if (l.trim()) { const x = JSON.parse(l); M.set(x.t, x); } globalThis.szezsoOfAt = t => M.get(t) || null; }
 const { PlanManager, REAL_V, NEW_V_476 } = await import(path.join(ROOT, 'js/plans.js'));
 // v4.76-tól a REAL_V már az új szabályokat tartalmazza; a mérések (VJ) a régi alapra (v4.75) épülnek, hacsak NEWV=1 nincs megadva
 if (NEW_V_476 && process.env.NEWV !== '1') for (const k of Object.keys(NEW_V_476)) delete REAL_V[k];

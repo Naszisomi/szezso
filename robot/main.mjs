@@ -305,6 +305,8 @@ let OFL = null; try { const { startOfLog } = await import("./oflog.mjs"); OFL = 
     evt({ kind: "of", t: e.t + TF, sub: "", w: `medvés delta-divergencia (${e.tf})`, px: e.px, why: `order flow jelecske – csak jelzés, a kereskedést nem változtatja (delta ${e.delta}, volumen ${e.v})` });
     if (e.tf === "1h") notify(`🟣 jelecske – medvés delta-divergencia (${e.tf})`, `ár: ${hu(e.px, 3)}\n${e.tf === "1h" ? "az órás" : "a 15 perces"} gyertya felfelé zárt, de az eladók voltak többen (delta ${e.delta} / volumen ${e.v})\ncsak jelzés – a robot kereskedését nem változtatja`); },
   insts: [...new Set([cfg.instId, "HYPE-USDT-SWAP"])].map(instId => ({ instId, step: 0.01 })) }); } catch (e) { log("figyelmeztetés", "order flow napló: " + e.message); }
+// (2026-12-21, Zsófi: „Főméret short söprés utános.” · „Kódváltoztatás.”) a kártyás söprés-megerősítés az éles termék (cfg.instId) order flow-ját nézi
+if (OFL && OFL.at) globalThis.szezsoOfAt = t => OFL.at(cfg.instId, t);
 if (ONE) log("indulás", `EGY CROSS SZÁMLA: ${ONE} – virtuális számlák: ${VIRT.map(v => `${v} ${Math.round((S.oneBal || cfg.accounts)[v])} $`).join(", ")}`);
 const status = { mode: cfg.mode, rules: RULES.v, instId: TRADE_ID, started: Date.now(), last: null, lastBar: null, price: null, accounts: {}, actions: [], paused: S.paused, halt: S.halt, errors: 0 };
 

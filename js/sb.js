@@ -852,7 +852,7 @@ export function* simulateSBGen(bars, cfg) {
       if (t.open > 0 && st && (d > 0 ? b.l <= st : b.h >= st)) closePart(t, t.open, st, b, "Elemzés: stop / érvénytelenítés", TAKER_);
       const z = t.open > 0 && t.cTps[t.cTpI]; t.cTp = z ? z.p : null; t.cTpPart = z ? (t.cTpI === t.cTps.length - 1 ? 1 : z.pct / 100) : null; }
     CARDP = []; if (!C || !C.setups) return; const S1 = SUBS1(), sub = S1[0];
-    C.setups.forEach((u, k) => { const key = C.id + ":" + k; if (CARDU.has(key) || !(u.entry > 0) || !u.dir) return; const brk = u.kind === "kitores";
+    C.setups.forEach((u0, k) => { let u = u0; const key = C.id + ":" + k; if (CARDU.has(key) || !(u.entry > 0) || !u.dir) return; const brk = u.kind === "kitores", sp = u.kind === "sopres";
       // (2026-12-20 09:30–09:38, Zsófi: „a mostani entry, dca 1 60.9, 2 dca 55.6, 3 dca 51” – „Úgy kell méretezni a dcat, hogy beleférjen”) u.upd: nem nyit kört –
       //  a már nyitott, azonos irányú kártyás kör még nem töltött DCA-lábait írja át (ár: u.dcas, arány: u.w az egész létrára; a töltött lábak változatlanok),
       //  és ha megadva, a TP-lépcsőjét (u.tps) és a dinamikus TP-t (u.dyn); ha nincs ilyen kör, nem csinál semmit
@@ -862,17 +862,38 @@ export function* simulateSBGen(bars, cfg) {
         if ((u.tps || []).length) { t0.cTps = cardTps(u); t0.cTpI = 0; }
         t0.cInv = u.inval > 0 ? +u.inval : C.inval > 0 ? +C.inval : t0.cInv;   // (2026-12-20 11:43) u.inval: a kör saját érvénytelenítő szintje (rács) t0.cDyn = !!u.dyn; if (u.stop === 0 || u.stop > 0) t0.cStop = u.stop > 0 ? u.stop : null;
         wlog(t0, `kártya-módosítás: DCA ${ps.slice(1).map(f3).join(" / ")} (arány ${W.join(":")})${u.dyn ? ", érvénytelenedés után dinamikus TP" : ""}`); return; }
-      const hit = brk ? (u.dir > 0 ? b.h >= u.entry : b.l <= u.entry) : (u.dir > 0 ? b.l <= u.entry : b.h >= u.entry);
+      // (2026-12-21, Zsófi 10:21–10:23: „Főméret short söprés utános.” · „Kódváltoztatás.”) u.kind = "sopres": SÖPRÉS-MEGERŐSÍTÉSES belépő. Nem limit: a kör
+      //  csak 15 perces záráskor nyílik (a záróáron, piaci), ha az a 15m gyertya a zónában (short: u.entry–u.zhi, alap a legfelső DCA; long tükrözve) kisöpörte
+      //  az előző 24 óra csúcsát / alját vagy egy megadott szintet (u.lvls), és visszazárt alá / fölé, MIKÖZBEN az order flow szerint a söprés gyertyáján
+      //  a delta a söprés irányába mutatott (short: vételi delta > 0 – a vevőket fent elnyelték; long: eladói delta) és a volumen legalább 2× az előző 24 óra
+      //  15 perces mediánja. Az order flow a robot élő naplójából jön (cfg.ofAt; a visszatesztben nincs, ott ez a belépő nem nyílik). A DCA-k (u.dcas) közül
+      //  csak a belépőn túliak maradnak. Mérés (99 nap order flow, 15m, a 24h csúcs söprése +delta, ≥2× volumen, visszazárás → short): 49 eset, 4 óra
+      //  múlva medián −0,65 %, 63 % lejjebb; 8 óránál 65 %. A tükre (aljsöprés → long) a mérésben nem volt jobb a véletlennél – kártyán megadható, de óvatosan.
+      if (sp) { const T15 = b.t + 300000; if (T15 % 900000 !== 0 || i < 300 || typeof cfg.ofAt !== "function") return; const d = u.dir;
+        const H15 = Math.max(bars[i].h, bars[i - 1].h, bars[i - 2].h), L15 = Math.min(bars[i].l, bars[i - 1].l, bars[i - 2].l), C15 = b.c;
+        const all = [u.entry, ...(u.dcas || []).filter(v => v > 0)], zlo = u.zlo > 0 ? +u.zlo : Math.min(...all), zhi = u.zhi > 0 ? +u.zhi : Math.max(...all);
+        if (d < 0 ? !(H15 >= zlo && H15 <= zhi * 1.005) : !(L15 <= zhi && L15 >= zlo * 0.995)) return;
+        let ext = d < 0 ? -Infinity : Infinity; for (let j = i - 290; j <= i - 3; j++) ext = d < 0 ? Math.max(ext, bars[j].h) : Math.min(ext, bars[j].l);
+        const sw = [ext, ...(u.lvls || []).map(Number).filter(v => v > 0)].filter(p => d < 0 ? H15 > p && C15 < p : L15 < p && C15 > p); if (!sw.length) return;
+        const of3 = [T15 - 900000, T15 - 600000, T15 - 300000].map(t => cfg.ofAt(t)); if (of3.some(x => !x)) return;
+        const del = of3.reduce((a, x) => a + (x.buy - x.sell), 0), vol = of3.reduce((a, x) => a + x.buy + x.sell, 0), VV = [];
+        for (let q = 1; q <= 96; q++) { let s2 = 0, ok = true; for (let r = 0; r < 3; r++) { const x = cfg.ofAt(T15 - 900000 * (q + 1) + 300000 * r); if (!x) { ok = false; break; } s2 += x.buy + x.sell; } if (ok) VV.push(s2); }
+        if (VV.length < 48) return; VV.sort((a, c) => a - c); const med = VV[VV.length >> 1];
+        if (!(d < 0 ? del > 0 : del < 0) || !(vol >= 2 * med)) return;
+        const e0 = +C15.toFixed(3), rest = (u.dcas || []).map(Number).filter(v => v > 0 && d * (e0 - v) > 0), w0 = Array.isArray(u.w) ? u.w.map(Number) : null;
+        u = { ...u, entry: e0, dcas: rest, w: w0 && w0.length === (u.dcas || []).length + 1 ? [w0[0], ...w0.slice(1).filter((_, j) => d * (e0 - u.dcas[j]) > 0)] : undefined,
+          swWhy: `söprés ${f3(sw[0])} (${d < 0 ? "csúcs" : "alj"} ${f3(d < 0 ? H15 : L15)}, záró ${f3(C15)}), delta ${Math.round(del)}, volumen ${Math.round(vol)} (≥ 2 × ${Math.round(med)})` }; }
+      const hit = sp ? true : brk ? (u.dir > 0 ? b.h >= u.entry : b.l <= u.entry) : (u.dir > 0 ? b.l <= u.entry : b.h >= u.entry);
       const { un, ps, W } = cardUnit(u, sub, T); if (!(un > 0)) return;
       if (!hit) { if (!brk && i === bars.length - 1) CARDP.push({ dir: u.dir, px: u.entry, qty: +(un * W[0]).toFixed(2), sub, why: `Elemzés ${u.dir > 0 ? "long" : "short"} – függő limit ${f3(u.entry)}${C.src === "claude" ? " (Claude-kártya)" : ""}` }); return; }
       CARDU.add(key);
-      const px0 = brk ? (u.dir > 0 ? Math.max(u.entry, b.o) : Math.min(u.entry, b.o)) : u.entry, legs = ps.map((p, j) => ({ p: j ? p : px0, units: W[j], why: j ? "DCA" + j : brk ? "entry (kitörés)" : "entry" }));
+      const px0 = sp ? u.entry : brk ? (u.dir > 0 ? Math.max(u.entry, b.o) : Math.min(u.entry, b.o)) : u.entry, legs = ps.map((p, j) => ({ p: j ? p : px0, units: W[j], why: j ? "DCA" + j : sp ? "entry (söprés után)" : brk ? "entry (kitörés)" : "entry" }));
       const stop = u.stop > 0 ? u.stop : null, tps = cardTps(u);
       const t = { id: ++id, acc: "SB", sub, rk: true, dir: u.dir, legs, unit: un, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: "Elemzés",
         wkey: "rx" + b.t + u.dir + "elem" + k, fvg: null, target: null, L: null, atr: atr[i], fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true,
         card: true, cInv: u.inval > 0 ? +u.inval : C.inval > 0 ? +C.inval : null, cDyn: !!u.dyn, cTps: tps, cTpI: 0, cTp: tps[0] ? tps[0].p : null, cTpPart: tps.length > 1 ? tps[0].pct / 100 : 1, cStop: stop, szDone: true, tgDone: true, rsDone: true, resDone: true, elDone: true,
-        why: `Elemzés${C.src === "claude" ? " (Claude-kártya)" : ""}: ${u.dir > 0 ? "long" : "short"} ${brk ? "kitörés " : ""}${f3(u.entry)}${(u.dcas || []).length ? ", DCA " + u.dcas.map(f3).join(" / ") : ""}${tps.length ? ", TP " + tps.map(z => f3(z.p) + (z.pct < 100 ? ` (${z.pct} %)` : "")).join(" / ") : ""}${stop ? ", stop " + f3(stop) : ""}${C.note ? " – " + C.note : ""}` };
-      trades.push(t); fill(t, 0, b, brk ? TAKER_ : MAKER); (globalThis.__el = globalThis.__el || { ellen: 0, cel: 0, kor: 0 }).kor++; }); }
+        why: `Elemzés${C.src === "claude" ? " (Claude-kártya)" : ""}: ${u.dir > 0 ? "long" : "short"} ${sp ? "söprés után " : brk ? "kitörés " : ""}${f3(u.entry)}${u.swWhy ? " [" + u.swWhy + "]" : ""}${(u.dcas || []).length ? ", DCA " + u.dcas.map(f3).join(" / ") : ""}${tps.length ? ", TP " + tps.map(z => f3(z.p) + (z.pct < 100 ? ` (${z.pct} %)` : "")).join(" / ") : ""}${stop ? ", stop " + f3(stop) : ""}${C.note ? " – " + C.note : ""}` };
+      trades.push(t); fill(t, 0, b, brk || sp ? TAKER_ : MAKER); (globalThis.__el = globalThis.__el || { ellen: 0, cel: 0, kor: 0 }).kor++; }); }
   function vbqStep(i, b) { for (let q = VBQ.length - 1; q >= 0; q--) { const o = VBQ[q]; if (b.t + 300000 > o.exp || (o.d > 0 ? b.l < o.ext : b.h > o.ext)) { VBQ.splice(q, 1); continue; }
       if (b.t < o.from || !(o.d > 0 ? b.l <= o.p : b.h >= o.p)) continue; VBQ.splice(q, 1);
       openRk(o.d, b, o.p, null, V.sigX ?? 1, o.d > 0 ? "V-visszapattanás long" : "Gyenge visszapattanás short", `${o.d > 0 ? "erős V-visszapattanás az esés után" : "gyenge visszapattanás / erős V-tető"} – belépő a visszatesztnél (${o.why}, ${f3(o.p)})`, atr[i], MAKER, curLines); } }
