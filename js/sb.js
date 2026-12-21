@@ -866,7 +866,7 @@ export function* simulateSBGen(bars, cfg) {
         // (2026-12-21 16:32–16:36, Zsófi: „Mindent csinálj meg.”) a módosítás NEM élesíti újra a már teljesült TP-ket: az új lépcsőből kimarad minden
         //  olyan szint, amelyen ez a kör már zárt (eddig a lépcső elölről indult, így egy teljesült TP1 újra zárhatott volna)
         if ((u.tps || []).length) { const hit = (t0.cTps || []).slice(0, t0.cTpI).map(z => z.p).concat(t0.cTpHit || []); t0.cTpHit = hit;
-          t0.cTps = cardTps(u).filter(z => !hit.some(p => Math.abs(p - z.p) < 1e-6)); t0.cTpI = 0; }
+          t0.cTps = cardTps(u).filter(z => !hit.some(p => Math.abs(p - z.p) < 1e-6) && !(ravg(t0) > 0 && t0.dir * (z.p - ravg(t0)) < ravg(t0) * (MAKER + TAKER_) * 2)); t0.cTpI = 0; }   // (v5.09) a módosításnál is: az átlagár rossz oldalán / a díjakon belül lévő TP kimarad
         t0.cInv = u.inval > 0 ? +u.inval : C.inval > 0 ? +C.inval : t0.cInv;   // (2026-12-20 11:43) u.inval: a kör saját érvénytelenítő szintje (rács)
         // (2026-12-21 javítás: ez a sor eddig a fenti megjegyzés végére csúszott, így a módosító kártya a dinamikus TP-t és a stopot nem írta át)
         t0.cDyn = !!u.dyn; t0.cDynL = u.dynLeg > 0 ? +u.dynLeg : 0; if (u.stop === 0 || u.stop > 0) t0.cStop = u.stop > 0 ? u.stop : null;
@@ -882,6 +882,7 @@ export function* simulateSBGen(bars, cfg) {
         const H15 = Math.max(bars[i].h, bars[i - 1].h, bars[i - 2].h), L15 = Math.min(bars[i].l, bars[i - 1].l, bars[i - 2].l), C15 = b.c;
         const all = [u.entry, ...(u.dcas || []).filter(v => v > 0)], zlo = u.zlo > 0 ? +u.zlo : Math.min(...all), zhi = u.zhi > 0 ? +u.zhi : Math.max(...all);
         if (d < 0 ? !(H15 >= zlo && H15 <= zhi * 1.005) : !(L15 <= zhi && L15 >= zlo * 0.995)) return;
+        if (d < 0 ? C15 < zlo : C15 > zhi) return;   // (v5.09, Zsófi 2026-12-21 20:11–20:38: „De akkor 72nél is belép majd, nem?” – „Oké.”) a 15m záró is a zónán belül legyen: egy hosszú kanóc után (csúcs a zónában, záró alatta) nem lép be
         let ext = d < 0 ? -Infinity : Infinity; for (let j = i - 290; j <= i - 3; j++) ext = d < 0 ? Math.max(ext, bars[j].h) : Math.min(ext, bars[j].l);
         const sw = [ext, ...(u.lvls || []).map(Number).filter(v => v > 0)].filter(p => d < 0 ? H15 > p && C15 < p : L15 < p && C15 > p); if (!sw.length) return;
         const of3 = [T15 - 900000, T15 - 600000, T15 - 300000].map(t => cfg.ofAt(t)); if (of3.some(x => !x)) return;
@@ -897,7 +898,7 @@ export function* simulateSBGen(bars, cfg) {
       if (!hit) { if (!brk && i === bars.length - 1) CARDP.push({ dir: u.dir, px: u.entry, qty: +(un * W[0]).toFixed(2), sub, why: `Elemzés ${u.dir > 0 ? "long" : "short"} – függő limit ${f3(u.entry)}${C.src === "claude" ? " (Claude-kártya)" : ""}` }); return; }
       CARDU.add(key);
       const px0 = sp ? u.entry : brk ? (u.dir > 0 ? Math.max(u.entry, b.o) : Math.min(u.entry, b.o)) : u.entry, legs = ps.map((p, j) => ({ p: j ? p : px0, units: W[j], why: j ? "DCA" + j : sp ? "entry (söprés után)" : brk ? "entry (kitörés)" : "entry" }));
-      const stop = u.stop > 0 ? u.stop : null, tps = cardTps(u);
+      const stop = u.stop > 0 ? u.stop : null, tps = cardTps(u).filter(z => u.dir * (z.p - px0) >= px0 * (MAKER + TAKER_) * 2);   // (v5.09) TP-biztosíték: a belépő rossz oldalán vagy a díjakon belül lévő TP kimarad
       const t = { id: ++id, acc: "SB", sub, rk: true, dir: u.dir, legs, unit: un, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: "Elemzés",
         wkey: "rx" + b.t + u.dir + "elem" + k, fvg: null, target: null, L: null, atr: atr[i], fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true,
         card: true, cInv: u.inval > 0 ? +u.inval : C.inval > 0 ? +C.inval : null, cDyn: !!u.dyn, cDynL: u.dynLeg > 0 ? +u.dynLeg : 0, cTps: tps, cTpI: 0, cTp: tps[0] ? tps[0].p : null, cTpPart: tps.length > 1 ? tps[0].pct / 100 : 1, cStop: stop, szDone: true, tgDone: true, rsDone: true, resDone: true, elDone: true,
@@ -3953,6 +3954,11 @@ export function* simulateSBGen(bars, cfg) {
     const T = b.t + 300000, k = i15.get(T - 900000); if (k == null || k < 30) return;
     for (const dir of [1, -1]) {
       if (!(dir > 0 ? r15[k] < 30 && J15[k] < 15 : r15[k] > 70 && J15[k] > 85)) continue;
+      // (v5.09, Zsófi 2026-12-21 20:41–21:12: „Lehet, hogy a nyílhegynél is nézni kellene ezeket?” – „Igen”) a hegy-kör csak ELNYELŐ deltánál nyílik:
+      //  a lezárt 15m delta a belépő irányába mutat (long: vételi, short: eladói). Mérés (99 nap order flow): szélső RSI-KDJ + a mozgás irányába mutató
+      //  delta után a fordulós belépő 4–8 órán át rendre ellenünk ment (short: 8 eset, 24h-nál 25 % nyert; long: 51 eset, 8h −0,18 %), elnyelésnél jobb volt
+      { if (typeof cfg.ofAt !== "function") continue; const o3 = [T - 900000, T - 600000, T - 300000].map(t => cfg.ofAt(t)); if (o3.some(x => !x)) continue;
+        if (!(dir * o3.reduce((a2, x) => a2 + x.buy - x.sell, 0) > 0)) continue; }
       if (trades.some(t => t.hegy && t.dir === dir && (t.state === "aktív" || t.state === "vár"))) continue;
       const hz = cfg.arrowsZone(T).find(a => a.dir === -dir && !HEGY.has(a.id) && (dir < 0 ? b15[k].c >= a.tip * 0.995 : b15[k].c <= a.tip * 1.005)); if (!hz) continue;
       if (V.dirOnly && dir !== V.dirOnly) continue;
