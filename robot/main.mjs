@@ -424,16 +424,16 @@ let anaT = 0;
 const keves = dr => { const n = (S.rajzok || []).length; return Array.isArray(dr) && n > 0 && dr.length < n / 2; };
 const ZERO_RAJZ = "Elutasítva: 0 rajz jött, a robotnál viszont vannak rajzok – nem írom felül őket. A rajzok a „szezso” appban vannak: ott a Papír fülön a „Szinkron most” juttatja el őket.";
 // (v5.04, Zsófi 2026-12-20 07:39: „oldd meg, hogy te meg tudd mondani neki”) Claude-kártyák: Claude a privát tárolóba írja a te kérésedre megfogalmazott
-//  Elemzés kártyákat (kartyak/<robot>.json: { cards: [...] }); a robot 5 percenként átveszi, ellenőrzi (irány, árak az ár ±20 %-án belül, méret ≤ 1),
+//  Elemzés kártyákat (kartyak/<robot>.json: { cards: [...] }); a robot 5 percenként átveszi, ellenőrzi (irány, árak a mostani ár fele és kétszerese között – v5.09, méret ≤ 1),
 //  és Telegramon elküldi, mit vett át. Az app saját kártyái (S.elemzes) mellett élnek; a legutóbb rögzített élő kártya számít (a régi szabály).
 let gcT = 0;
-function cardOk(c, px) { const okP = v => v > 0 && (!px || Math.abs(v / px - 1) <= 0.2);
-  const okW = v => v > 0 && (!px || Math.abs(v / px - 1) <= 0.4);   // (2026-12-20) a rács alja / körönkénti érvénytelenítés ±40 %-ig
+function cardOk(c, px) { const okP = v => v > 0 && (!px || (v / px >= 0.5 && v / px <= 2));   // (v5.09, Zsófi 2026-12-21 22:07–22:09: „Igen.”) minden kártyaár a mostani ár fele és kétszerese között (a rács mély long körei és a magas short együtt: pl. 44 és 82,31 a 41,2–88 közötti árnál is; az elírást – pl. 6,5 a 65 helyett – így is megfogja)
+  const okW = okP;   // (2026-12-20) a rács alja / körönkénti érvénytelenítés – v5.09: ugyanígy
   if (!c || !c.id || !(c.at > 0) || ![1, -1].includes(c.dir) || !okW(c.inval) || !(!c.days || (c.days > 0 && c.days <= 30))) return false;
-  for (const u of c.setups || []) { if (![1, -1].includes(u.dir) || !okP(u.entry) || (u.stop && !okP(u.stop)) || !(u.qty ? +u.qty > 0 && +u.qty <= 400 : +u.x > 0 && +u.x <= 1)) return false;
+  for (const u of c.setups || []) { if (![1, -1].includes(u.dir) || !okW(u.entry) || (u.stop && !okP(u.stop)) || !(u.qty ? +u.qty > 0 && +u.qty <= 400 : +u.x > 0 && +u.x <= 1)) return false;
     if (u.inval != null && !okW(u.inval)) return false;
     if (u.w && (!Array.isArray(u.w) || u.w.some(v => !(v > 0 && v <= 8)))) return false;
-    if ((u.dcas || []).some(v => !(v > 0 && (!px || Math.abs(v / px - 1) <= 0.4))) ||   // (2026-12-20) a mély DCA (pl. 51 a 66-os árnál) ±40 %-ig
+    if ((u.dcas || []).some(v => !okP(v)) ||   // (2026-12-20) a mély DCA (pl. 51 a 66-os árnál) – v5.09: fele–kétszerese
         (u.tps || []).some(z => !okP(z.p) || !(z.pct > 0 && z.pct <= 100))) return false; }
   return true; }
 async function pullCardsGh() {
