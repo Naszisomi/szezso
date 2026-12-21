@@ -77,7 +77,29 @@ export async function startOfLog({ dataDir, root, insts, log, onBdd }) {
   // ha egy ideig nem jön kötés, a nyitott vödör akkor is záruljon le (percenként ellenőrizve)
   setInterval(() => { for (const [id, b] of S.cur) if (b && Date.now() >= b.t + BUCKET + 15000) { S.cur.delete(id); close(id, b); } }, 60000);
   connect();
+  // (2026-12-21 13:52–13:53, Zsófi: „nem csak a divergenciára utalok, hanem bizonyos nagyobb megbízásokra is. Ugyanis az ár azokat a helyeket keresi meg.” – „Igen.”)
+  //  MÉLY KÖNYV NAPLÓ: percenként a nyilvános OKX-könyv (books-full, legfeljebb 5000 szint; ha az nem megy, books 400 szint), kulcs nélkül.
+  //  Nem a teljes könyvet mentjük, hanem 0,05 $-os sávokba összegezve: a FALAKAT (a sáv mérete ≥ 5 × az oldal sávmediánja, oldalanként a 12 legnagyobb),
+  //  a lefedett ártartományt és a mélységet ±1 / ±2 / ±5 %-on belül. Fájl: robot/data/konyv/konyv-<instId>-<nap>.jsonl (UTC-nap) – ebből mérjük majd,
+  //  hogy az ár odamegy-e a falakhoz, és az inverzét (visszafordul-e előttük), illetve hogy a falat elhúzzák-e, mielőtt odaér. Kereskedni NEM kereskedik belőle.
+  const KDIR = path.join(dataDir, "konyv"); try { fs.mkdirSync(KDIR, { recursive: true }); } catch { }
+  S.book = { n: 0, err: null, last: null };
+  async function bookOnce(id) {
+    let j = null;
+    for (const u of [`https://www.okx.com/api/v5/market/books-full?instId=${id}&sz=5000`, `https://www.okx.com/api/v5/market/books?instId=${id}&sz=400`]) {
+      try { const r = await fetch(u, { signal: AbortSignal.timeout(15000) }); const x = await r.json(); if (x && x.code === "0" && x.data && x.data[0] && (x.data[0].bids || []).length) { j = x.data[0]; break; } } catch (e) { S.book.err = e.message; } }
+    if (!j) return;
+    const bids = j.bids.map(r => [+r[0], +r[1]]), asks = j.asks.map(r => [+r[0], +r[1]]); if (!bids.length || !asks.length) return;
+    const mid = (bids[0][0] + asks[0][0]) / 2, BIN = 0.05;
+    const side = (L, dir) => { const m = new Map(); for (const [p, q] of L) { const k = (dir > 0 ? Math.floor(p / BIN) : Math.ceil(p / BIN)) * BIN; m.set(k, (m.get(k) || 0) + q); }
+      const A = [...m.entries()], v = A.map(x => x[1]).sort((a, b) => a - b), med = v.length ? v[v.length >> 1] : 0;
+      const walls = A.filter(x => med > 0 && x[1] >= 5 * med).sort((a, b) => b[1] - a[1]).slice(0, 12).map(x => [+x[0].toFixed(2), +x[1].toFixed(1)]);
+      const dep = f => +L.filter(([p]) => Math.abs(p / mid - 1) <= f).reduce((a, x) => a + x[1], 0).toFixed(1);
+      return { walls, med: +med.toFixed(1), d1: dep(0.01), d2: dep(0.02), d5: dep(0.05), ext: L[L.length - 1][0] }; };
+    const t = +j.ts || Date.now(), e = { t, inst: id, mid: +mid.toFixed(4), bb: bids[0][0], ba: asks[0][0], nb: bids.length, na: asks.length, b: side(bids, 1), a: side(asks, -1) };
+    try { fs.appendFileSync(path.join(KDIR, `konyv-${id}-${new Date(t).toISOString().slice(0, 10)}.jsonl`), JSON.stringify(e) + "\n"); S.book.n++; S.book.last = t; S.book.err = null; } catch (er) { S.book.err = "írás: " + er.message; } }
+  setInterval(async () => { for (const x of insts) { try { await bookOnce(x.instId); } catch (e) { S.book.err = e.message; } } }, 60000);
   log("indulás", `order flow napló: ${insts.map(x => x.instId).join(", ")} → ${path.join(dataDir, "of-jelek.jsonl")} (jelek 5m/15m/1h), nyers 5 perces adat is`);
   // (2026-12-21) a lezárt 5 perces vödrök a kártyás söprés-megerősítéshez (js/sb.js, u.kind = "sopres"): at(id, t) → a t-kor kezdődő vödör
-  return { at: (id, t) => { const H = S.hist.get(id) || []; for (let q = H.length - 1; q >= 0; q--) { if (H[q].t === t) return H[q]; if (H[q].t < t) break; } return null; }, summary: () => ({ live: !!S.lastTs && Date.now() - S.lastTs < 120000, n: S.n, err: S.err, last: S.last.slice(-12).map(({ key, ...e }) => e), bdd: S.bdd.slice(-10).map(({ key, ...e }) => e) }) };
+  return { at: (id, t) => { const H = S.hist.get(id) || []; for (let q = H.length - 1; q >= 0; q--) { if (H[q].t === t) return H[q]; if (H[q].t < t) break; } return null; }, summary: () => ({ live: !!S.lastTs && Date.now() - S.lastTs < 120000, n: S.n, err: S.err, book: S.book, last: S.last.slice(-12).map(({ key, ...e }) => e), bdd: S.bdd.slice(-10).map(({ key, ...e }) => e) }) };
 }
