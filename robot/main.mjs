@@ -124,6 +124,12 @@ function paperMismatch() { if (!LASTSIM) return []; const W = desiredState(LASTS
   const wl = Object.values(W).reduce((a, x) => a + (x.pos.long || 0), 0), ws = Object.values(W).reduce((a, x) => a + (x.pos.short || 0), 0);
   const hl = Object.values(status.accounts).reduce((a, x) => a + ((x.haveHype && x.haveHype.long) || 0), 0), hs = Object.values(status.accounts).reduce((a, x) => a + ((x.haveHype && x.haveHype.short) || 0), 0);
   const dl = wl - hl, ds = ws - hs; return (status.trades || []).filter(t => t.open > 0 && ((t.dir > 0 && dl > 0.05) || (t.dir < 0 && ds > 0.05))); }
+const FUNDP = {};
+// (2026-12-21) a kör valódi átlagára a FUNDINGGAL eltolva (mint az OKX breakeven ára): long: átlag − funding / HYPE (fizetett funding → feljebb),
+//  short: átlag + funding / HYPE (fizetett → lejjebb). Csak ha a tőzsdei pozíció a kör első töltése körül nyílt (egy kör egy pozíció), és legfeljebb ±2 %.
+function fundAdj(t, a) { const ps = t.dir > 0 ? "long" : "short", F = FUNDP[ps];
+  if (!F || !(F.hype > 0) || !F.f || !(a > 0) || (F.cT && F.cT < t.fills[0].t - 600000)) return { a, f: 0 };
+  const d = -t.dir * F.f / F.hype; return Math.abs(d) <= a * 0.02 ? { a: +(a + d).toFixed(4), f: +F.f.toFixed(4) } : { a, f: 0 }; }
 function realAvgMap() { const all = (NEWSARGS && NEWSARGS[2]) || [], out = {};
   const act = all.filter(t => t.state === "aktív" && t.open > 0 && t.fills && t.fills.length);
   for (const t of act) { const ps = t.dir > 0 ? "long" : "short", t0 = t.fills[0].t - 120000;
@@ -131,7 +137,9 @@ function realAvgMap() { const all = (NEWSARGS && NEWSARGS[2]) || [], out = {};
     const F = (S.events || []).filter(e => e.kind === "töltés" && e.posSide === ps && (e.side === "buy") === (t.dir > 0) && e.t >= t0), q = F.reduce((a, e) => a + e.hype, 0);
     const E0 = F.filter(e => e.t <= t.fills[0].t + 600000), qe = E0.reduce((a, e) => a + e.hype, 0);   // a belépő (első) töltései: a DCA-igazításhoz
     // t: az első valódi töltés ideje – a stratégia csak az ezután záruló gyertyákra használja a valódi átlagot (2026-12-18 este)
-    if (q > 0) out[`${t.window || ""}|${t.dir}|${t.fills[0].t}|${t.sub || ""}`] = { a: +(F.reduce((a, e) => a + e.px * e.hype, 0) / q).toFixed(4), e: qe > 0 ? +(E0.reduce((a, e) => a + e.px * e.hype, 0) / qe).toFixed(4) : null, t: Math.min(...F.map(e => e.t)) }; }
+    const a0 = q > 0 ? +(F.reduce((a, e) => a + e.px * e.hype, 0) / q).toFixed(4) : 0, FA = fundAdj(t, a0);
+    if (FA.f && S.fundLog !== `${t.fills[0].t}|${FA.f}`) { S.fundLog = `${t.fills[0].t}|${FA.f}`; log("valódi átlagár", `${t.window || "kör"} ${t.dir > 0 ? "long" : "short"}: funding eddig ${FA.f.toFixed(2)} $ → a nyereségességi ár ${a0} → ${FA.a} (a TP / pluszban zárás ehhez mér)${FUNDP[t.dir > 0 ? "long" : "short"] && FUNDP[t.dir > 0 ? "long" : "short"].be ? ` · az OKX breakeven ára: ${FUNDP[t.dir > 0 ? "long" : "short"].be} (összevetéshez)` : ""}`); }
+    if (q > 0) out[`${t.window || ""}|${t.dir}|${t.fills[0].t}|${t.sub || ""}`] = { a: FA.a, a0, fund: FA.f, e: qe > 0 ? +(E0.reduce((a, e) => a + e.px * e.hype, 0) / qe).toFixed(4) : null, t: Math.min(...F.map(e => e.t)) }; }
   return out; }
 function realIn(t) { const ps = t.dir > 0 ? "long" : "short", t0 = t.fills[0].t - 120000, t1 = t.fills[0].t + 600000;
   const F = (S.events || []).filter(e => e.kind === "töltés" && e.posSide === ps && (e.side === "buy") === (t.dir > 0) && e.t >= t0 && e.t <= t1), q = F.reduce((a, e) => a + e.hype, 0);
@@ -668,6 +676,10 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
       const d = want[sub] || { pos: { long: 0, short: 0 }, orders: [] };
       if (cfg.mode === "dry" || !ex[sub]) { status.accounts[sub] = { want: d.pos, orders: d.orders.length, note: "száraz futás" }; status.actions.push({ sub, plan: d.orders.map(o => `${o.kind} ${o.side} ${o.px.toFixed(3)} × ${o.qty.toFixed(1)} – ${o.why}`) }); continue; }
       const o = ex[sub], act = await readActual(o, TRADE_ID); TT.read = Date.now();
+      // (2026-12-21 17:41–17:43, Zsófi: „De bele kellene számítania.” · „Ezt a tőzsde a breakeven ár eltolásával mutatja.”) a pozíciók eddigi fundingja
+      //  (OKX positions: fundingFee, oldalanként, a pozíció nyitása óta; − = fizetett) – a valódi átlagár ebből tolódik el (realAvgMap)
+      try { for (const p of act.raw.pos || []) { const c = Math.abs(+p.pos || 0); if (!(c > 0)) continue; FUNDP[p.posSide] = { f: +p.fundingFee || 0, hype: c * inst.ctVal, cT: +p.cTime || 0, be: +p.bePx || null, t: Date.now() }; }
+        for (const ps of ["long", "short"]) if (!(act.raw.pos || []).some(p => p.posSide === ps && Math.abs(+p.pos || 0) > 0)) delete FUNDP[ps]; } catch { }
       let BR = await BALP[sub]; if (!BR || BR instanceof Error) BR = await o.balance();
       const [bal] = BR, MC = [].concat(cfg.marginCcy || ["USDC", "USD"]);
       const eq = (bal.details || []).filter(d => MC.includes(d.ccy)).reduce((t, d) => t + (+d.eqUsd || +d.eq || 0), 0);
