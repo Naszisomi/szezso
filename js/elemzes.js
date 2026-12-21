@@ -12,9 +12,10 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "
 const num = v => { const x = parseFloat(String(v || "").replace(",", ".")); return isFinite(x) && x > 0 ? x : null; };
 const nums = v => String(v || "").split(/[;\s]+|,(?=\s)|,(?=\d+[.,]\d)/).map(num).filter(x => x != null);
 const tm = t => t ? new Date(t).toLocaleString("hu-HU", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }) : "–";
+// (2026-12-21 15:28–15:29, Zsófi: „Csináld meg most”) a kártyasor a söprés-belépőt, a módosítást és a dinamikus TP-t is mutatja; a robotnál külön látszik a rajzok és a Claude-kártya átvétele
 const cardLine = c => `${c.src === "claude" ? "🗂 <b>Claude-kártya</b> · " : ""}${c.dir > 0 ? '<b style="color:#089981">FEL</b>' : '<b style="color:#F23645">LE</b>'} · rögzítve ${tm(c.at)} · érvénytelen: ${c.dir > 0 ? "zárás" : "zárás"} ${c.dir > 0 ? "<" : ">"} ${esc(c.inval)}`
   + (c.conf ? ` · megerősítés: ${esc(c.conf)}` : "") + (c.targets && c.targets.length ? ` · célok: ${c.targets.map(esc).join(" / ")}` : "") + ` · ${c.days || 3} napig`
-  + (c.setups && c.setups.length ? `<br>&nbsp;&nbsp;szerkezeti: ${c.setups.map(u => `${u.dir > 0 ? "long" : "short"}${u.kind === "kitores" ? " kitörés" : ""} ${esc(u.entry)}${u.dcas && u.dcas.length ? ", DCA " + u.dcas.map(esc).join(" / ") : ""}${u.tps && u.tps.length ? ", TP " + u.tps.map(z => esc(z.p) + (z.pct < 100 ? ` (${esc(z.pct)} %)` : "")).join(" / ") : u.tp ? ", TP " + esc(u.tp) : ""}${u.stop ? ", stop " + esc(u.stop) : ""}${u.x && u.x !== 1 ? `, méret ${esc(u.x)}×` : ""}`).join("; ")}` : "")
+  + (c.setups && c.setups.length ? `<br>&nbsp;&nbsp;szerkezeti: ${c.setups.map(u => `${u.upd ? "módosítás a nyitott körön: " : ""}${u.dir > 0 ? "long" : "short"}${u.kind === "kitores" ? " kitörés" : u.kind === "sopres" ? ` söprés után (zóna ${esc(u.zlo || Math.min(u.entry, ...(u.dcas || [])))}–${esc(u.zhi || Math.max(u.entry, ...(u.dcas || [])))}, nem limit)` : ""} ${esc(u.entry)}${u.dcas && u.dcas.length ? ", DCA " + u.dcas.map(esc).join(" / ") : ""}${u.tps && u.tps.length ? ", TP " + u.tps.map(z => esc(z.p) + (z.pct < 100 ? ` (${esc(z.pct)} %)` : "")).join(" / ") : u.tp ? ", TP " + esc(u.tp) : ""}${u.stop ? ", stop " + esc(u.stop) : ""}${u.dyn ? ", érvénytelenedés után dinamikus TP" : ""}${u.dynLeg > 0 ? `, a ${esc(u.dynLeg)}. DCA után dinamikus TP is` : ""}${u.x && u.x !== 1 ? `, méret ${esc(u.x)}×` : ""}`).join("; ")}` : "")
   + (c.note ? `<br>&nbsp;&nbsp;<span class="muted">${esc(c.note)}</span>` : "");
 export function elemzesHtml(s, ro) {
   const L = loadCards().slice(-5).reverse(), R = s && s.elemzes;
@@ -22,7 +23,7 @@ export function elemzesHtml(s, ro) {
   return `<h3>Elemzés kártya</h3><p class="muted" style="margin:.2em 0">A te elemzésed a robotnak: az irány ellen nem nyit kört, a célnál nem nyit a kártya irányába (ott visszateszt jön),
  és ha az ár 1 órás záróval az érvénytelenítő szint túloldalára kerül, a kártya kikapcsol. A szerkezeti belépő (pl. short a forma célján, DCA a nagyobb formák céljain) kivétel a gépi shortszabályok alól.</p>`
     + (L.length ? `<p style="margin:.2em 0"><b>A tableten:</b></p>${L.map(c => `<p style="margin:.1em 0 .1em .5em">${cardLine(c)}</p>`).join("")}` : `<p class="muted">Még nincs kártya.</p>`)
-    + (R ? `<p style="margin:.4em 0"><b>A robotnál:</b> ${R.kartyak && R.kartyak.length ? R.kartyak.length + " kártya" : "nincs kártya"}, ${R.rajzok || 0} rajz${R.at ? ` · átvéve ${tm(R.at)}` : ""}</p>`
+    + (R ? `<p style="margin:.4em 0"><b>A robotnál:</b> ${R.kartyak && R.kartyak.length ? R.kartyak.length + " kártya" : "nincs kártya"}, ${R.rajzok || 0} rajz${R.at ? ` · rajzok átvéve ${tm(R.at)}` : ""}${R.cAt ? ` · Claude-kártya átvéve ${tm(R.cAt)}` : ""}</p>`
       + (R.kartyak && R.kartyak.length ? R.kartyak.slice().reverse().map(c => `<p style="margin:.1em 0 .1em .5em">${cardLine(c)}</p>`).join("") : "") : "")
     + (ro ? "" : `<div style="border:1px solid #ddd;border-radius:6px;padding:6px;margin:.4em 0">
  <p style="margin:.2em 0">Irány: <select data-el="dir"><option value="1">fel</option><option value="-1">le</option></select>

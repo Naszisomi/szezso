@@ -147,7 +147,7 @@ function tradeNews(trades, price, all) {
   // (2026-12-10) szabályváltáskor a stratégia a múltat újraszámolja – a régi körök új kulccsal jöhetnek: ilyenkor csendben megjelöli őket
   const first = !S.tn || S.tnV !== RULES.v; if (S.tnV !== RULES.v) { S.tnV = RULES.v; S.tn = {}; } S.tn = S.tn || {}; let ch = false; const old = Date.now() - 30 * 60000;
   try { NEXTIN = (all || []).filter(t => t.state === "aktív" && !(t.filled > 0) && t.legs && t.legs[0] && t.legs[0].p > 0).slice(-4).map(t => `${/\b(long|short)\b/i.test(t.window || "") ? t.window : (t.window || "kör") + " " + sideHu(t.dir)} @ ${hu(t.legs[0].p, 3)}`)
-    .concat((S.paused || S.halt) ? [] : (PENDLIM || []).map(p => `Nyílhegy ${p.dir > 0 ? "long" : "short"} – függő limit @ ${hu(p.px, 3)} · ${hu(p.qty, 1)} HYPE`)); } catch { NEXTIN = []; }   // (2026-12-18) a tőzsdére kitett függő nyílhegy-limitek is
+    .concat((S.paused || S.halt) ? [] : (PENDLIM || []).map(p => `${p.why ? String(p.why).replace(/ – függő limit.*$/, "") : "Nyílhegy " + (p.dir > 0 ? "long" : "short")} – függő limit @ ${hu(p.px, 3)} · ${hu(p.qty, 1)} HYPE`)   /* (2026-12-21) a függő belépő saját neve (pl. Elemzés short), nem mindig „Nyílhegy” */); } catch { NEXTIN = []; }   // (2026-12-18) a tőzsdére kitett függő nyílhegy-limitek is
   // JAVÍTVA 2026-12-15: a kulcsban a számla és a belépő oka is benne van – két azonos nevű, azonos idejű kör (pl. 03:30-kor a 15m eső csatorna a Fő-n és
   //  a 15m eső ék az Al1-en) eddig egy kulcsot kapott, így a második BELÉPÉS (és később a ZÁRÁS-a) elmaradt
   for (const t of trades) { const k = `${t.window || ""}|${t.dir}|${t.fills[0].t}|${t.sub || ""}|${String(t.why || "").slice(0, 40)}`, was = S.tn[k], closed = t.state !== "aktív" && t.state !== "vár", f = t.filled || 0;
@@ -432,7 +432,7 @@ async function pullCardsGh() {
   if (!gh || Date.now() - gcT < 20000) return; gcT = Date.now(); // (2026-12-20) 20 mp-enként, nem 5 percenként: a kártya azonnal éljen
   try { const tx = await gh.getText(`kartyak/${RID || "robot"}.json`); if (tx == null) return; const j = JSON.parse(tx), L = Array.isArray(j.cards) ? j.cards.slice(-20) : [];
     const ok = L.filter(c => cardOk(c, status.price)).map(c => ({ ...c, src: "claude" })), bad = L.length - ok.length;
-    if (JSON.stringify(ok) === JSON.stringify(S.elemzesC || [])) return; S.elemzesC = ok; saveState();
+    if (JSON.stringify(ok) === JSON.stringify(S.elemzesC || [])) return; S.elemzesC = ok; S.elemzesCAt = Date.now(); saveState();   // (2026-12-21) cAt: a Claude-kártya átvételének ideje (az app eddig csak a rajzokét mutatta)
     const last = ok[ok.length - 1], f = v => (+v).toLocaleString("hu-HU", { maximumFractionDigits: 3 });
     const desc = last ? (last.setups || []).map(u => `${u.upd ? "MÓDOSÍTÁS a nyitott körön: " : ""}${u.dir > 0 ? "long" : "short"}${u.kind === "kitores" ? " kitörés" : u.kind === "sopres" ? ` SÖPRÉS UTÁN (zóna ${f(u.zlo || Math.min(u.entry, ...(u.dcas || [])))}–${f(u.zhi || Math.max(u.entry, ...(u.dcas || [])))}; nem limit)` : ""} ${u.upd ? "" : f(u.entry)}${(u.dcas || []).length ? " · DCA " + u.dcas.map(f).join(" / ") + (u.w ? ` (arány ${u.w.join(":")})` : "") : ""}${(u.tps || []).length ? " · TP " + u.tps.map(z => f(z.p) + (z.pct < 100 ? ` (${z.pct} %)` : "")).join(" / ") : ""}${u.stop ? " · stop " + f(u.stop) : ""}${u.dyn ? " · érvénytelenedés után dinamikus TP (RSI-KDJ, csak pluszban)" : ""}${u.dynLeg > 0 ? ` · a ${u.dynLeg}. DCA töltése után dinamikus TP is (RSI-KDJ, csak pluszban)` : ""} · ${u.upd ? "a töltött lábak változatlanok" : u.qty ? "első láb " + f(u.qty) + " HYPE" : "méret " + f(u.x || 1) + "×"}`).join("\n") : "";
     log("elemzés", `Claude-kártyák átvéve a tárolóból: ${ok.length} db${bad ? ` (${bad} hibás, elutasítva)` : ""}${last ? ` – az utolsó: ${last.dir > 0 ? "fel" : "le"}, érvénytelen ${last.inval}` : ""}`);
@@ -797,7 +797,7 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
     if (ONE) { status.oneBal = S.oneBal || null; status.oneSince = S.oneSince || null; }
     status.events = (S.events || []).slice(-150);
     status.manualClose = (S.manualClose || []).slice(-30);
-    status.elemzes = { kartyak: [...(S.elemzes || []), ...(S.elemzesC || [])].sort((a, b) => a.at - b.at).slice(-5), rajzok: (S.rajzok || []).length, at: S.elemzesAt || null, who: S.elemzesWho || null };   // (2026-12-11) a papír is átveszi a robot kézi zárásait
+    status.elemzes = { kartyak: [...(S.elemzes || []), ...(S.elemzesC || [])].sort((a, b) => a.at - b.at).slice(-5), rajzok: (S.rajzok || []).length, at: S.elemzesAt || null, cAt: S.elemzesCAt || null, who: S.elemzesWho || null };   // (2026-12-11) a papír is átveszi a robot kézi zárásait
     { const d0 = dayStartBudapest(), B = S.bills || [], T = B.filter(b => b.t >= d0), sum = {};
       for (const b of T) { const k = b.type === 2 ? "kereskedés" : b.type === 8 ? "funding" : b.type === 1 || b.type === 6 ? "átvezetés" : b.tn; const z = sum[k] = sum[k] || { pnl: 0, fee: 0, chg: 0, n: 0 }; z.pnl += b.pnl; z.fee += b.fee; z.chg += b.chg; z.n++; }
       status.bills = B.slice(-150); status.billDay = { t: d0, sum };
