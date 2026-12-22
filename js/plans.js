@@ -68,7 +68,9 @@ export const NEW_V_502 = { hegyRk: 1, hegyX: 0.1 };   // (2026-12-18 15:12, Zsó
 export const NEW_V_503 = { altUt: 1 };
 // v5.05 (Zsófi, 2026-12-20 21:58: „Igen.”): a 6 legmegbízhatóbb kereskedéstípus kétszeres mérettel (a többi változatlan)
 export const NEW_V_505 = { wX: { "Gyors esés long (DCA)": 2, "Mintakereskedés": 2, "CME gap long": 2, "Szerkezet long": 2, "Relatív erő long": 2, "Gapzárás DCA": 2 } };
-export const REAL_V = { ...REAL_V_475, ...NEW_V_476, ...NEW_V_502, ...NEW_V_503, ...NEW_V_505 };
+// v5.11 (Zsófi, 2026-12-22 23:12–23:24: „Az a célom, hogy a robot azt lássa, amit én.” · „Most is megírhatod.” · „Most is feltölthetjük.”) nyíl ↔ vonal, két irány
+const NEW_V_511 = { arwVon: 1 };
+export const REAL_V = { ...NEW_V_511, ...REAL_V_475, ...NEW_V_476, ...NEW_V_502, ...NEW_V_503, ...NEW_V_505 };
 export const WIN_BAL = { Fő: 0, Al1: 0, Al2: 0, Al3: 0, Al4: 0, SB: 102000 };
 // v4.68: mikor kell újraszámolni egy összesítő nézetet – a rögzített (180 nap / 18 hónap / 2 év) nézetek naponta egyszer
 //  (a „Számold újra” gomb bármikor), az Élő óránként; addig az eltárolt eredmény látszik
@@ -112,9 +114,10 @@ export function altSegments(all, bars5, kt) {
       if (h == null) break;
       out.push({ id: `${x.id}#${k}`, type: "arrow", alt: true, color: x.color, pts: [q, P[k + 1]], at: h, fin: h }); from = h; } }
   return out; }
-export const RULES = { v: 5.1, name: "Hegy + RSI-KDJ belépő, gyors ág, lehetséges utak, bővített Elemzés kártya, megbízható típusok 2×, söprés-megerősítéses kártyabelépő, DCA utáni dinamikus TP, mély könyv napló, a kártya-módosítás nem élesíti újra a teljesült TP-t, söprés-belépő csak zónán belüli záróval, kártya TP-biztosíték, hegy-kör elnyelő deltával, azonnali kártya", date: "2026-12-22", reset: 58,   // reset 45: javítás – a pozitív stop résnél a nyitóáron teljesül (a független ellenőrző találta)
+export const RULES = { v: 5.11, name: "Hegy + RSI-KDJ belépő, gyors ág, lehetséges utak, bővített Elemzés kártya, megbízható típusok 2×, söprés-megerősítéses kártyabelépő, DCA utáni dinamikus TP, mély könyv napló, a kártya-módosítás nem élesíti újra a teljesült TP-t, söprés-belépő csak zónán belüli záróval, kártya TP-biztosíték, hegy-kör elnyelő deltával, azonnali kártya, nyíl és vonala, két irányú nyíl nem tilt", date: "2026-12-22", reset: 58,   // reset 45: javítás – a pozitív stop résnél a nyitóáron teljesül (a független ellenőrző találta)
   note: "felosztás (v4.55-től): Fő és Al1 51 000–51 000 $ – SB-rács, RSI-KDJ-csoport, gapzárás és reverse körök; SB és Al2–Al4 0 $. A részleteket a változásnapló sorolja fel",
   changes: [
+    { v: 5.11, note: "Zsófi döntése (2026-12-22 23:12–23:24: „Az a célom, hogy a robot azt lássa, amit én.” · „Most is megírhatod.” · „Most is feltölthetjük.”). NYÍL ÉS VONALA: 1) a rajzolt nyíl a saját színű vonalához tartozik: akkor él, ha az ár 15 perces záróval átment a vonalon, és érvényét veszti, ha záróval visszatöri. 2) Ha felfelé és lefelé is van élő nyíl, mindkettő lehetséges út, a robot egyik irányt sem tiltja (eddig a legutóbb rajzolt nyíl döntött). Mérés (12-02 – 12-22, a rajzok időhű állapotával, kártya nélkül): 11 133 $ → 16 504 $, legnagyobb visszaesés −3 528 → −2 882 $. Rajz nélkül a stratégia bitre azonos a v5.10-zel. 3) A már ismert kártyák nem esnek ki a robot memóriájából, amikor új jön (eddig az utolsó 20 maradt; egy régi, saját kör utólag nyitottnak látszhatott volna). Amíg Elemzés kártya él, a robot csak azt kereskedi, ezért addig ez nem változtat." },
     { v: 5.1, note: "Zsófi kérése (2026-12-22 17:35, 21:29–21:31: „Csak ilyen lassússággal ezt nem lehet.” · „Olyan későn teszi ki?” · „Most írd meg.”) – AZONNALI KÁRTYA (v5.10). 1) A robot 10 mp-enként nézi a kártyát, és az átvétel után rögtön kiteszi az új TP-t, DCA-t és belépőt (eddig a következő 5 perces zárásnál, az új TP pedig még egy gyertyával később). Ha a szinten az ár már túl van, sima limitként megy: a szintnél rosszabb áron nem tölt. A gyertya közbeni töltéseket a tőzsde saját adata alapján könyveli. 2) Gyertyánként egy kártya; ha a gyertyán belül már volt töltés, a kártya a zárásig vár. 3) A nyitott kör nyitó kártyája nem eshet ki az utolsó 20-ból (2026-12-22 15:35: emiatt zárta le a robot tévesen a longot). 4) Gyertya közbeni indítás vagy gombnyomás nem adja vissza piaci áron a közben teljesült DCA-t. 5) Egy hosszabb ciklus miatt nem marad ki a zárás utáni ciklus. 6) A módosító kártyán megadható, pontosan melyik nyitott kört írja át (eddig mindig a legutóbb nyíltat, több nyitott longnál ez a rossz kör is lehetett). Kártya nélkül a stratégia bitre azonos a v5.09-cel." },
     { v: 5.09, note: "Zsófi döntése (2026-12-21 20:11–21:12: „De akkor 72nél is belép majd, nem?” · „Oké.” · „Lehet, hogy a nyílhegynél is nézni kellene ezeket?” · „Igen, aztán ha jó, bekerül.”). 1) A söprés-megerősítéses kártyabelépő (pl. a fő short a 73,20–78 zónában) csak akkor nyílik, ha a 15 perces ZÁRÓ is a zónán belül van – egy hosszú kanóc után (csúcs a zónában, záró 72-n) nem lép be. 2) Kártya TP-biztosíték: ha egy TP a belépő (módosításnál az átlagár) rossz oldalára esik vagy a díjakon belül van, az a TP kimarad, és a következő lesz az első. 3) A Hegy + RSI-KDJ kör csak elnyelő deltánál nyílik (a lezárt 15m delta a belépő irányába mutat); mérés 99 nap order flow-n: szélső RSI-KDJ + a mozgás irányába mutató delta után a fordulós belépő rendre ellenünk ment. 4) A robot a kártya minden árát (belépő, DCA, TP, stop, érvénytelenítés) akkor fogadja el, ha a mostani ár fele és kétszerese között van (eddig belépő/TP ±20 %, DCA/érvénytelenítés ±40 %) – a rács mély long körei (44-ig) és a magas short (82,31) így 41,2 és 88 között együtt élnek; az elírást továbbra is megfogja. Ellenőrzés: kártya nélkül a stratégia eredménye bitre azonos a v5.08-cal." },
     { v: 5.08, note: "Zsófi döntése (2026-12-21 16:32–16:36: „Pontosan így, mehet.” · „Mindent csinálj meg.”). JAVÍTÁS: az Elemzés kártya módosítása (upd) eddig a nyitott kör TP-lépcsőjét elölről indította, így egy már teljesült TP (pl. a 16:15-kor teljesült 67,23-as TP1) újra élesedett, és az ár visszatérésekor a maradék egy részét ott újra lezárta volna. Mostantól a módosítás új lépcsőjéből kimarad minden szint, amelyen a kör már zárt. Ellenőrzés: kártya nélkül a stratégia eredménye bitre azonos a v5.07-tel (18 hó 448 979 $, 2 év 1 445 619 $); próbakártyán (long 87,01, TP1 88,05, módosítás a TP1 után) a régi kód 2026-11-04 15:05-kor másodszor is zárt 88,05-ön (7,2 HYPE), az új nem." },
@@ -473,18 +476,34 @@ export class PlanManager {
       ZH.set(a, h); return h; };
     // (2026-12-18, javítás) a nyíl a RAJZOLÁS idejétől (at) él – eddig a „fin” mezőt nézte, ami sok nyílnál hiányzott, így azok a múltban is
     //  élőnek számítottak (a mérésben előretekintés), és a „legutóbb rajzolt” sorrend véletlenszerű lett
-    const arrowAct = t => { let best = null; for (const a of arrows) { const q = a.pts[a.pts.length - 1], p0 = a.pts[0], ka = kt(a); if (ka > t || q.p === p0.p) continue;
+    // v5.11 V.arwVon (Zsófi, 2026-12-22 19:18: „Zöld nyilak érvényesek, mert még nem törte át az ár a trendvonalukat, feketék is, mert még nem ért le az ár
+    //  a trendvonalig.”) 1) NYÍL ↔ VONAL: a nyíl a saját vonaláról indul (azonos szín, a kezdőpontnál 1 %-on belül; ha nincs, bármely szín 0,3 %-on belül).
+    //  Várakozik, amíg az ár 15 perces záróval a nyíl oldalára nem kerül; onnantól él; ha záróval (0,1 %-nál jobban) visszatöri a vonalat, érvényét veszti.
+    //  Vonal nélküli nyíl: a régi szabály. 2) KÉT IRÁNY: ha felfelé és lefelé is van élő nyíl, mindkettő lehetséges út – egyik sem tilt.
+    //  Mérés (12-02 – 12-22, a rajzok időhű állapotával, a robot kártya nélkül): eddigi 11 133 $ → 16 504 $, legnagyobb visszaesés −3 528 → −2 882 $
+    const vonalai = V.arwVon ? all.filter(x => (x.type === "trend" && x.pts.length === 2 && x.pts[0].t !== x.pts[1].t) || x.type === "hline") : [];
+    const vAt = (l, t) => l.type === "hline" ? l.pts[0].p : lnAt(l.pts[0], l.pts[1], t);
+    const par = a => { const s0 = a.pts[0], C = vonalai.map(l => ({ l, d: Math.abs(vAt(l, s0.t) / s0.p - 1), same: l.color === a.color }))
+      .filter(z => z.l.type === "hline" ? z.d < 0.003 : s0.t >= Math.min(z.l.pts[0].t, z.l.pts[1].t) - 3600000 && z.d < (z.same ? 0.01 : 0.003)).sort((p, q) => (q.same - p.same) || p.d - q.d); return C[0] ? C[0].l : null; };
+    let zarok = null; const zar15 = () => { if (!zarok) { const m = new Map(); for (const b of d.bars5 || []) if (b.done !== false) m.set(Math.floor(b.t / 900000) * 900000 + 900000, b.c); zarok = [...m.entries()]; } return zarok; };
+    const ERV = new Map(), erv = a => { if (ERV.has(a)) return ERV.get(a); const l = par(a); let r = { from: -Infinity, to: Infinity };
+      if (l) { const dr = Math.sign(a.pts[a.pts.length - 1].p - a.pts[0].p), ka = kt(a), s0 = Math.min(a.pts[0].t, ka); let from = Infinity, to = Infinity;
+        for (const [zt, zc] of zar15()) { if (zt < s0) continue; const v = vAt(l, zt), k = dr * (zc - v) / v; if (from === Infinity) { if (k > 0.001) from = Math.max(zt, ka); } else if (k < -0.001) { if (zt <= ka) { from = Infinity; continue; } to = zt; break; } }
+        r = { from, to }; } ERV.set(a, r); return r; };
+    const ervOk = (a, t) => { if (!V.arwVon) return true; const e = erv(a); return t >= e.from && t < e.to; };
+    const arrowAct = t => { if (V.arwVon) { let f = 0, l = 0; for (const a of arrows) { const q = a.pts[a.pts.length - 1], p0 = a.pts[0]; if (kt(a) > t || q.p === p0.p || !ervOk(a, t) || zHit(a) <= t || Math.max(...a.pts.map(z => z.t)) + 86400000 < t) continue; if (q.p > p0.p) f++; else l++; } if (f && l) return null; }
+      let best = null; for (const a of arrows) if (ervOk(a, t)) { const q = a.pts[a.pts.length - 1], p0 = a.pts[0], ka = kt(a); if (ka > t || q.p === p0.p) continue;
         if (zHit(a) <= t) continue; if (Math.max(...a.pts.map(z => z.t)) + 86400000 < t) continue;
         if (!best || ka > best.k) best = { k: ka, dir: q.p > p0.p ? 1 : -1, tip: q.p }; } return best; };
     // V.nyhRajz (Zsófi, 2026-12-18 13:34 / 13:41 / 13:53: „A nyíl a célnál tiltson, mert akkor ott fordulhat a mozdulat.” – „A nyilak hegye körüli
     //  zóna az érdekes!” – „ott fordulhat az ár”): a t-kor élő rajzolt nyilak (rajzolva, a hegy ±0,5 %-a még nem teljesült, a hegy ideje + 24 óra
     //  nem telt le) – a stratégia nyílhegy-belépője (V.nyh) ezek hegyénél is belép a nyíllal szemben
-    const arrowsLive = t => { const out = []; for (const a of arrows) { const q = a.pts[a.pts.length - 1], p0 = a.pts[0], ka = kt(a); if (ka > t || q.p === p0.p) continue;
+    const arrowsLive = t => { const out = []; for (const a of arrows) { if (!ervOk(a, t)) continue; const q = a.pts[a.pts.length - 1], p0 = a.pts[0], ka = kt(a); if (ka > t || q.p === p0.p) continue;
         if (zHit(a) <= t) continue; if (Math.max(...a.pts.map(z => z.t)) + 86400000 < t) continue;
         out.push({ id: a.id, k: ka, dir: q.p > p0.p ? 1 : -1, tip: q.p, o: p0.p, exp: Math.max(...a.pts.map(z => z.t)) + 86400000 }); } return out; };
     // V.hegyRk (Zsófi, 2026-12-18 14:06–14:20: „a robot rsikdjt használhat a megerősítéshez” – „ha ez a kettő stimmel, akkor megnyithatja”):
     //  azok a rajzolt nyilak, amelyek hegyét (±0,5 %) az ár az utolsó 4 órában érte el (a nyíl élete alatt) – a hegyzónás RSI-KDJ belépőhöz
-    const arrowsZone = t => { const out = []; for (const a of arrows) { const q = a.pts[a.pts.length - 1], p0 = a.pts[0]; if (kt(a) > t || q.p === p0.p) continue;
+    const arrowsZone = t => { const out = []; for (const a of arrows) { if (kt(a) > t || !ervOk(a, Math.min(t, zHit(a)))) continue; const q = a.pts[a.pts.length - 1], p0 = a.pts[0]; if (kt(a) > t || q.p === p0.p) continue;
         const h = zHit(a); if (!(h <= t && t <= h + 4 * 3600000) || h > Math.max(...a.pts.map(z => z.t)) + 86400000) continue;
         out.push({ id: a.id, dir: q.p > p0.p ? 1 : -1, tip: q.p, o: p0.p, hit: h }); } return out; };
     // v4.98 Elemzés kártya (Zsófi, 2026-12-17 – „a tegnapi elemzésem általad leírt verzióját kellett volna megkapnia” → „Megépíthetjük most”):

@@ -466,7 +466,9 @@ async function pullCardsGh() {
   if (!gh || Date.now() - gcT < 9000) return; gcT = Date.now(); // (2026-12-20) 20 mp-enként, nem 5 percenként: a kártya azonnal éljen
   try { const tx = await gh.getText(`kartyak/${RID || "robot"}.json`); if (tx == null) return; const j = JSON.parse(tx), AL = Array.isArray(j.cards) ? j.cards : [],
       // (v5.10) az utolsó 20 kártya, DE a nyitott kör nyitó kártyájától mindenképp (2026-12-22 15:35: a nyitó kártya kicsúszott a 20-ból, a stratégia nem látta a kört, és a robot lezárta a longot)
-      i0 = AL.findIndex(c => c && (S.cardOpen || []).includes(c.id)), L = AL.slice(i0 >= 0 ? Math.min(i0, Math.max(0, AL.length - 20)) : -20);
+      // (v5.11) és a már ismert kártyák sem esnek ki, amikor új jön: különben a robot utólag „elfelejtené”, hogy akkor kártya élt, és egy régi, saját kör
+      //  nyitottnak látszana (piaci áron megnyitná). Legfeljebb 300 kártya.
+      tart = new Set([...(S.cardOpen || []), ...(S.elemzesC || []).map(c => c.id)]), i0 = AL.findIndex(c => c && tart.has(c.id)), L = AL.slice(i0 >= 0 ? Math.max(AL.length - 300, Math.min(i0, Math.max(0, AL.length - 20))) : -20);
     const ok = L.filter(c => cardOk(c, status.price)).map(c => ({ ...c, src: "claude" })), bad = L.length - ok.length;
     if (JSON.stringify(ok) === JSON.stringify(S.elemzesC || [])) return;
     { const regi = S.elemzesC || [], ids = new Set(ok.map(c => c.id)), rg = new Set(regi.map(c => c.id)); S.elemzesC = ok; S.elemzesCAt = Date.now(); S.cardQ = (S.cardQ || []).filter(id => ids.has(id));
