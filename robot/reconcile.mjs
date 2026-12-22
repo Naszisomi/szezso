@@ -9,7 +9,7 @@ export function fmt(x, s) { return roundTo(x, s).toFixed(dec(s)); }
 export function idOf(o) { return (PREFIX + o.tid + o.kind + Math.round(o.px * 1000)).replace(/[^A-Za-z0-9]/g, "").slice(0, 32); }
 
 // actual: { pos: { long: kontraktus, short: kontraktus }, orders: [{ clOrdId, px, sz, posSide }], algos: [{ algoClOrdId, algoId, px, sz, posSide }] }
-export function plan(desired, actual, inst, { posTol = 0.02, price = null } = {}) {
+export function plan(desired, actual, inst, { posTol = 0.02, price = null, cross = false } = {}) {
   const ct = q => roundTo(q / inst.ctVal, inst.lotSz), acts = [];
   for (const side of ["long", "short"]) {
     const want = ct(desired.pos[side] || 0), have = actual.pos[side] || 0, dq = want - have;
@@ -41,8 +41,9 @@ export function plan(desired, actual, inst, { posTol = 0.02, price = null } = {}
     const h = haveO.get(id); if (h && Math.abs(h.sz - o.sz) < inst.lotSz / 2) continue; if (h) acts.push({ type: "cancel", clOrdId: id, why: "méret változott" });
     // ha az ár már túl van a szinten, nem tesszük ki (a post-only úgyis elutasítaná) – a stratégia ilyenkor kötést számol, és azt
     //  a pozíció-igazítás hozza be piaci áron
-    if (price != null && (side === "buy" ? o.px >= price : o.px <= price)) continue;
-    acts.push({ type: "limit", clOrdId: id, posSide: o.side, side, reduceOnly: !!o.reduce, sz: o.sz, px: fmt(o.px, inst.tickSz), why: o.why });
+    //  (v5.10) kivétel a most érkezett kártya (cross): ott a szintet az ár a kártya előtt lépte át, ezért rögtön mehet – sima limitként: a szintnél rosszabb áron nem tölt
+    const at = price != null && (side === "buy" ? o.px >= price : o.px <= price); if (at && !(cross && o.card)) continue;
+    acts.push({ type: "limit", ...(at ? { taker: true } : {}), clOrdId: id, posSide: o.side, side, reduceOnly: !!o.reduce, sz: o.sz, px: fmt(o.px, inst.tickSz), why: o.why });
   }
   // sorrend: előbb törlés, aztán pozíció-igazítás, végül az új megbízások
   const rank = a => a.type.startsWith("cancel") ? 0 : a.type === "market" ? 1 : 2;
@@ -76,7 +77,7 @@ export async function execute(ex, instId, acts, inst) {
         if (left >= min) throw new Error(`részben teljesült: ${fmt(sent, lot)} / ${fmt(a.sz, lot)} (${parts} részlet) – a többit a következő ciklus pótolja`);
         if (parts > 1) a = { ...a, why: `${a.why || ""} (${parts} részletben, részlet ≤ ${fmt(chunk, lot)})` };
       }
-      else if (a.type === "limit") await ex.order({ instId, tdMode: "cross", side: a.side, posSide: a.posSide, ordType: a.reduceOnly ? "limit" : "post_only", px: a.px, sz: fmt(a.sz, inst.lotSz), clOrdId: a.clOrdId, ...(a.reduceOnly ? { reduceOnly: true } : {}) });
+      else if (a.type === "limit") await ex.order({ instId, tdMode: "cross", side: a.side, posSide: a.posSide, ordType: a.reduceOnly || a.taker ? "limit" : "post_only", px: a.px, sz: fmt(a.sz, inst.lotSz), clOrdId: a.clOrdId, ...(a.reduceOnly ? { reduceOnly: true } : {}) });
       else if (a.type === "stop") await ex.algo({ instId, tdMode: "cross", side: a.side, posSide: a.posSide, ordType: "conditional", sz: fmt(a.sz, inst.lotSz), slTriggerPx: a.px, slOrdPx: "-1", slTriggerPxType: "last", reduceOnly: true, algoClOrdId: a.algoClOrdId });
       res.push({ ...a, ok: true });
     } catch (e) { res.push({ ...a, ok: false, err: e.message }); }

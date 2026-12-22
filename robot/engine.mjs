@@ -57,6 +57,8 @@ export async function makeEngine(cfg, f = okx) {
     setManual(list) { localStorage.setItem("szezso.paper.manualClose", JSON.stringify((list || []).map(m => ({ t0: m.t0, dir: m.dir, T: m.T })))); },
     // (2026-12-17, Zsófi: „a robotnak is látnia kellett”) az app Elemzés kártyái és rajzai – a Robot fülről PIN-nel küldve
     setAnalysis(list) { localStorage.setItem("szezso.elemzes.HYPE", JSON.stringify(list || [])); },
+    // (v5.10) azonnali kártya: prev – a most érkezett, még gyertyazárás előtti kártya; run – a gyertya közben kitett kártyák tőzsdei töltései
+    setCardLive(o) { localStorage.setItem("szezso.elemzes.HYPE.live", JSON.stringify(o || null)); },
     // (2026-12-17) a körök valódi tőzsdei átlagára (a pozitív stop ebből számol)
     setRealAvg(map) { localStorage.setItem("szezso.paper.realAvg", JSON.stringify(map || {})); },
     setDrawings(list) { localStorage.setItem("szezso.draw.HYPE", JSON.stringify(list || [])); },
