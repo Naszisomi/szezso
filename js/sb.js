@@ -841,10 +841,24 @@ export function* simulateSBGen(bars, cfg) {
   // (v5.10, Zsófi 2026-12-22 21:29–21:31: „Olyan későn teszi ki?” · „Most írd meg.”) AZONNALI KÁRTYA: a robot az új kártyát a gyertya közben is kiteszi
   //  (cardPreview: csak a szintek változnak, töltést nem számol). cfg.cardRun(id, bar): az így kitett kártya gyertyáján NEM a gyertya csúcsa / alja dönt
   //  (abban a kártya előtti ár is benne van), hanem a tőzsdei töltések: fills [{ kind: "L" | "T", dir, kor (a kör első töltésének ideje – a sorszáma két számolás közt eltolódhat), k, p, q }] (belépőnél kind "E", p = a limit ára)
-  const cardTpNow = t => { const z = t.open > 0 && t.cTps[t.cTpI]; t.cTp = z ? z.p : null; t.cTpPart = z ? (t.cTpI === t.cTps.length - 1 ? 1 : z.pct / 100) : null; };
+  const cardTpNow = t => { const z = t.open > 0 && t.cTps[t.cTpI]; t.cTp = z ? z.p : null; t.cTpPart = z ? (t.cTpI === t.cTps.length - 1 ? 1 : t.cAnch > 0 ? cardTpQ(t, z) / t.open : z.pct / 100) : null; };
+  // (v5.13, Zsófi 2026-12-23 09:28: „ez lehet egy horgony long” · 09:31: „a felét zárjuk 71.47en, a maradék fut 97.7ig” · 11:10: „Ha nagy esés van, mindig a legalsó
+  //  long a horgony. Ha ez feljebb van, kiszedheti.”) u.anch: a kör horgony része HYPE-ban. A dinamikus TP ezt a részt NEM zárja, amíg ez a kör a legalsó nyitott
+  //  kártyás long (shortnál a legfelső). Ha lejjebb már nyitva van egy másik, a horgony az, és ezt a kört a dinamikus TP egészben zárja (csak nyereségben).
+  //  Az utolsó előtti fix TP a horgony kivételével mindent zár (a DCA-t is), az utolsó fix TP (a horgonyé) a váltás után is megmarad.
+  //  (11:18: „a horgony mindig max 40 százaléka az eredeti entrynek”) felső korlát: az első belépő 40 %-a – a DCA-k nem számítanak bele
+  const cardAnch = (u, q0) => u.anch > 0 ? Math.min(+u.anch, Math.floor(q0 * 4 + 1e-6) / 10) : 0;
+  const cardEnt = t => t.cEntry ?? t.legs[0].p, cardOuter = t => !trades.some(x => x !== t && x.card && x.state === "aktív" && x.open > 0 && x.dir === t.dir && t.dir * (cardEnt(t) - cardEnt(x)) > 0);
+  const cardAnchQ = t => t.cAnch > 0 && cardOuter(t) ? Math.min(t.open, t.cAnch) : 0;
+  function cardTpQ(t, z) { return t.cAnch > 0 && t.cTpI === t.cTps.length - 2 && t.open > t.cAnch ? Math.round((t.open - t.cAnch) * 10) / 10 : t.open * z.pct / 100; }
+  const cardDynOn = t => { if (t.cDyn) { t.cTps = t.cAnch > 0 ? t.cTps.slice(-1) : []; t.cTpI = 0; } };
   //  u.upd: true = a legutóbb nyílt azonos irányú kártyás kör (a régi szabály); szöveg = PONTOSAN az a kör, amelyet ez a belépő nyitott ("<kártya-azonosító>:<sorszám>") –
   //  több nyitott long körnél (pl. fő kör + rács) így nem a rossz kör szintjei íródnak át
   const cardUpdT = u => trades.filter(x => x.card && x.state === "aktív" && x.dir === u.dir && x.open > 0 && (typeof u.upd !== "string" || x.cardKey === u.upd)).pop();
+  // (v5.13, Zsófi 2026-12-23 09:32–09:34: „A 65.3as egyórás zárás szerintem kis idő.” · „Kódmódosítás kell, figyelnie kell a 4h, 1dt is.”) u.invs: [{ h, p }] –
+  //  a kör érvénytelenítő szintjei nagyobb idősíkon: h = 1 / 4 / 24 órás (UTC-hez igazított) gyertya ZÁRÁSA a p túloldalán. Bármelyik teljesül, a hatása ugyanaz, mint az
+  //  u.inval 1 órás zárásáé (u.dyn mellett: a fix TP-k helyett dinamikus TP, csak nyereségben). A kanóc nem számít. Az u.inval mellettük tovább él.
+  const cardInvs = u => { const L = (u.invs || []).filter(z => z && [1, 4, 24].includes(+z.h) && z.p > 0).map(z => ({ h: +z.h, p: +z.p })); return L.length ? L : null; };
   function cardUpd(u, C, t0) {
         const ps = [t0.legs[0].p, ...(u.dcas || []).filter(v => v > 0)], W = Array.isArray(u.w) && u.w.length === ps.length && u.w.every(v => v > 0 && v <= 16) ? u.w.map(Number) : ps.map((p, j) => j < 2 ? 1 : 2 ** (j - 1));
         t0.legs = ps.map((p, j) => j < t0.filled ? t0.legs[j] : { p, units: W[j], why: `DCA${j} (kártya-módosítás)` });
@@ -853,8 +867,10 @@ export function* simulateSBGen(bars, cfg) {
         if ((u.tps || []).length) { const hit = (t0.cTps || []).slice(0, t0.cTpI).map(z => z.p).concat(t0.cTpHit || []); t0.cTpHit = hit;
           t0.cTps = cardTps(u).filter(z => !hit.some(p => Math.abs(p - z.p) < 1e-6) && !(ravg(t0) > 0 && t0.dir * (z.p - ravg(t0)) < ravg(t0) * (MAKER + TAKER_) * 2)); t0.cTpI = 0; }   // (v5.09) a módosításnál is: az átlagár rossz oldalán / a díjakon belül lévő TP kimarad
         t0.cInv = u.inval > 0 ? +u.inval : C.inval > 0 ? +C.inval : t0.cInv;   // (2026-12-20 11:43) u.inval: a kör saját érvénytelenítő szintje (rács)
+        t0.cInvs = cardInvs(u); t0.cAnch = cardAnch(u, t0.legs[0].units * t0.unit);   // (v5.13) 4 órás / napi érvénytelenítő zárások
         // (2026-12-21 javítás: ez a sor eddig a fenti megjegyzés végére csúszott, így a módosító kártya a dinamikus TP-t és a stopot nem írta át)
         t0.cDyn = !!u.dyn; t0.cDynL = u.dynLeg > 0 ? +u.dynLeg : 0; if (u.stop === 0 || u.stop > 0) t0.cStop = u.stop > 0 ? u.stop : null;
+        if (t0.cAnch > 0 && t0.open <= t0.cAnch + 0.04) { t0.cTps = t0.cTps.slice(-1); t0.cTpI = 0; }   // (v5.13) ha már csak a horgony van nyitva, a módosítás sem ad neki közelebbi TP-t
         cardTpNow(t0);   // (v5.10) az új TP rögtön ez a kör TP-je (eddig a tőzsdére csak a KÖVETKEZŐ 5 perces záráskor került ki)
         wlog(t0, `kártya-módosítás: DCA ${ps.slice(1).map(f3).join(" / ")} (arány ${W.join(":")})${u.dyn ? ", érvénytelenedés után dinamikus TP" : ""}${u.dynLeg > 0 ? `, a ${u.dynLeg}. DCA töltése után dinamikus TP is` : ""}`); }
   const cardPend = (C, u, k, un, W, sub) => CARDP.push({ key: C.id + ":" + k, dir: u.dir, px: u.entry, qty: +(un * W[0]).toFixed(2), sub, why: `Elemzés ${u.dir > 0 ? "long" : "short"} – függő limit ${f3(u.entry)}${C.src === "claude" ? " (Claude-kártya)" : ""}` });
@@ -871,9 +887,9 @@ export function* simulateSBGen(bars, cfg) {
       const stop = u.stop > 0 ? u.stop : null, tps = cardTps(u).filter(z => u.dir * (z.p - px0) >= px0 * (MAKER + TAKER_) * 2);   // (v5.09) TP-biztosíték: a belépő rossz oldalán vagy a díjakon belül lévő TP kimarad
       const t = { id: ++id, acc: "SB", sub, rk: true, dir: u.dir, legs, unit: un, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: "Elemzés",
         wkey: "rx" + b.t + u.dir + "elem" + k, fvg: null, target: null, L: null, atr: atr[i], fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true,
-        card: true, cardId: C.id, cardKey: key, cEntry: +u.entry, cInv: u.inval > 0 ? +u.inval : C.inval > 0 ? +C.inval : null, cDyn: !!u.dyn, cDynL: u.dynLeg > 0 ? +u.dynLeg : 0, cTps: tps, cTpI: 0, cTp: tps[0] ? tps[0].p : null, cTpPart: tps.length > 1 ? tps[0].pct / 100 : 1, cStop: stop, szDone: true, tgDone: true, rsDone: true, resDone: true, elDone: true,
+        card: true, cardId: C.id, cardKey: key, cEntry: +u.entry, cInv: u.inval > 0 ? +u.inval : C.inval > 0 ? +C.inval : null, cInvs: cardInvs(u), cAnch: cardAnch(u, W[0] * un), cDyn: !!u.dyn, cDynL: u.dynLeg > 0 ? +u.dynLeg : 0, cTps: tps, cTpI: 0, cTp: tps[0] ? tps[0].p : null, cTpPart: tps.length > 1 ? tps[0].pct / 100 : 1, cStop: stop, szDone: true, tgDone: true, rsDone: true, resDone: true, elDone: true,
         why: `Elemzés${C.src === "claude" ? " (Claude-kártya)" : ""}: ${u.dir > 0 ? "long" : "short"} ${sp ? "söprés után " : brk ? "kitörés " : ""}${f3(u.entry)}${u.swWhy ? " [" + u.swWhy + "]" : ""}${(u.dcas || []).length ? ", DCA " + u.dcas.map(f3).join(" / ") : ""}${tps.length ? ", TP " + tps.map(z => f3(z.p) + (z.pct < 100 ? ` (${z.pct} %)` : "")).join(" / ") : ""}${stop ? ", stop " + f3(stop) : ""}${C.note ? " – " + C.note : ""}` };
-      trades.push(t); fill(t, 0, b, brk || sp ? TAKER_ : MAKER); (globalThis.__el = globalThis.__el || { ellen: 0, cel: 0, kor: 0 }).kor++; }
+      trades.push(t); fill(t, 0, b, brk || sp ? TAKER_ : MAKER); if (t.cAnch > 0) cardTpNow(t); (globalThis.__el = globalThis.__el || { ellen: 0, cel: 0, kor: 0 }).kor++; }
   // (v5.12, Zsófi 2026-12-23 06:31–06:41: „És ezt miért nem lehetett azonnal?” · „Igen, írd meg.”) EGY GYERTYÁN BELÜL TÖBB KÁRTYA: a szakaszok (kártya → az alatta
   //  történt valódi töltések → következő kártya → …) időrendben. Ilyen gyertyán a kártyás körök DCA-ja, TP-je és belépője CSAK a tőzsdei töltésekből könyvelődik,
   //  a gyertya csúcsa / alja nem számít. Ugyanez fut a záráskor (lezárt gyertya) és közben is (cardNow: a még nyitott gyertya), ezért a kettő egyezik.
@@ -899,17 +915,21 @@ export function* simulateSBGen(bars, cfg) {
       // (2026-12-20 09:38, Zsófi: „Amíg nem érvenytelenedik a forma, addig marad az eredeti tp.” – „dinamikus tp, ami akár rsikdj, de legyen pluszos”)
       //  u.dyn: a kártya érvénytelenítő szintjén túli 1 órás zárás után a fix TP-k helyett dinamikus TP: az első 15m RSI-KDJ ellenjel, ha a kör a valódi
       //  átlagárhoz képest legalább 2 × (maker + taker) nyereségben van – különben vár (nem zár mínuszban)
-      if (t.cInv > 0 && !t.cInvHit && (b.t + 300000) % 3600000 === 0 && d * (b.c - t.cInv) < 0) { t.cInvHit = true; if (t.cDyn) { t.cTps = []; t.cTpI = 0; } wlog(t, `${d > 0 ? "long" : "short"} a forma érvénytelenedett (1h zárás ${f3(b.c)} a ${f3(t.cInv)} túloldalán)${t.cDyn ? " – innentől dinamikus TP (RSI-KDJ, csak nyereségben)" : ""}`); }
+      if (t.cInv > 0 && !t.cInvHit && (b.t + 300000) % 3600000 === 0 && d * (b.c - t.cInv) < 0) { t.cInvHit = true; t.cInvW = `1 órás zárás ${f3(b.c)}, a szint ${f3(t.cInv)}`; cardDynOn(t); wlog(t, `${d > 0 ? "long" : "short"} a forma érvénytelenedett (1h zárás ${f3(b.c)} a ${f3(t.cInv)} túloldalán)${t.cDyn ? " – innentől dinamikus TP (RSI-KDJ, csak nyereségben)" : ""}`); }
+      if (t.cInvs && !t.cInvHit) { const z = t.cInvs.find(z => (b.t + 300000) % (z.h * 3600000) === 0 && d * (b.c - z.p) < 0);   // (v5.13) 4 órás / napi zárás
+        if (z) { t.cInvHit = true; t.cInvW = `${z.h === 24 ? "napi" : z.h + " órás"} zárás ${f3(b.c)}, a szint ${f3(z.p)}`; cardDynOn(t); wlog(t, `${d > 0 ? "long" : "short"} a forma érvénytelenedett (${z.h === 24 ? "napi" : z.h + "h"} zárás ${f3(b.c)} a ${f3(z.p)} túloldalán)${t.cDyn ? " – innentől dinamikus TP (RSI-KDJ, csak nyereségben)" : ""}`); } }
       // (2026-12-21 13:36–13:37, Zsófi: „Ha lejjebb megy az átlagár, illetve az ár, akkor majd ha szükség lehet dinamikus tpre is ám.” – „B”) u.dynLeg = k:
       //  ha a létra k-adik DCA-lába (0 = belépő) töltött, a fix TP-k MELLETT a dinamikus TP is él (az első 15m RSI-KDJ ellenjel, ha a kör a valódi
       //  átlagárhoz képest legalább 2 × (maker + taker) nyereségben van) – az érvénytelenedéstől függetlenül; mínuszban soha nem zár
       const dynL = t.cDynL > 0 && t.filled > t.cDynL;
-      if (((t.cDyn && t.cInvHit) || dynL) && t.open > 0 && (b.t + 300000) % 900000 === 0 && kdjOpp(d, b.t + 300000) && d * (b.c - ravg(t)) >= ravg(t) * (MAKER + TAKER_) * 2) { closePart(t, t.open, b.c, b, t.cDyn && t.cInvHit ? "Elemzés: dinamikus TP (RSI-KDJ ellenjel, nyereségben – a forma érvénytelenedése után)" : `Elemzés: dinamikus TP (RSI-KDJ ellenjel, nyereségben – a ${t.cDynL}. DCA töltése után)`, TAKER_); continue; }
+      if (((t.cDyn && t.cInvHit) || dynL) && t.open > 0 && (b.t + 300000) % 900000 === 0 && kdjOpp(d, b.t + 300000) && d * (b.c - ravg(t)) >= ravg(t) * (MAKER + TAKER_) * 2) { const an = cardAnchQ(t), dq = Math.round((t.open - an) * 10) / 10;
+        if (!(an > 0) || dq > 0) closePart(t, an > 0 ? dq : t.open, b.c, b, (t.cDyn && t.cInvHit ? "Elemzés: dinamikus TP (RSI-KDJ ellenjel, nyereségben – a forma érvénytelenedése után)" : `Elemzés: dinamikus TP (RSI-KDJ ellenjel, nyereségben – a ${t.cDynL}. DCA töltése után)`) + (an > 0 ? ` – a horgony (${an} HYPE) bent marad` : ""), TAKER_);
+        if (!(an > 0)) continue; t.cTps = t.cTps.slice(-1); t.cTpI = 0; cardTpNow(t); }
       if (SG || RT.has(t)) continue;   // (v5.10) a régi szintek a gyertya közben már lekerültek a tőzsdéről – lent, a módosítás után a valós töltések számítanak
       if (t.filled < t.legs.length && (d > 0 ? b.l <= t.legs[t.filled].p : b.h >= t.legs[t.filled].p)) fill(t, t.filled, b, MAKER);
       while (t.open > 0 && t.cTpI < t.cTps.length) { const z = t.cTps[t.cTpI]; if (!(d > 0 ? b.h >= z.p : b.l <= z.p)) break;
-        const last = t.cTpI === t.cTps.length - 1, q = last ? t.open : Math.round(t.open * z.pct / 100 * 10) / 10;
-        if (q > 0) closePart(t, Math.min(q, t.open), z.p, b, `Elemzés: TP${t.cTpI + 1}${last ? "" : ` (${z.pct} %)`}`, MAKER); t.cTpI++; }
+        const last = t.cTpI === t.cTps.length - 1, q = last ? t.open : Math.round(cardTpQ(t, z) * 10) / 10;
+        if (q > 0) closePart(t, Math.min(q, t.open), z.p, b, `Elemzés: TP${t.cTpI + 1}${last ? "" : t.cAnch > 0 && t.cTpI === t.cTps.length - 2 ? ` (a ${t.cAnch} HYPE horgony bent marad)` : ` (${z.pct} %)`}`, MAKER); t.cTpI++; }
       if (t.open > 0 && st && (d > 0 ? b.l <= st : b.h >= st)) closePart(t, t.open, st, b, "Elemzés: stop / érvénytelenítés", TAKER_);
       cardTpNow(t); }
     if (SG) cardSegRun(SG, b, i);
