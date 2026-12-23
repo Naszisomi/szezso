@@ -32,6 +32,6 @@ export function desiredState(sim, { rkSplit = 0.5, keep = null, noPend = false }
   // (2026-12-17) a stratégia függő nyílhegy-belépői: limit a stratégia szintjén, előre kiszámolt mérettel – ott tölt, ahol a stratégia számol
   for (const p of (noPend ? [] : sim.sb.pendLim || [])) {   // szünetben / vészleállítva nincs új függő belépő
     if (!p.sub || !(p.qty > 0) || !(p.px > 0)) continue;   // (átnézés 2026-12-18: ez a sor eddig a megjegyzésbe csúszott)
-    acc(p.sub).orders.push({ tid: "nyh:" + p.dir + ":" + p.px, kind: "L0", side: p.dir > 0 ? "long" : "short", reduce: false, px: p.px, qty: p.qty, ...(p.key ? { card: true } : {}), why: p.why }); }
+    acc(p.sub).orders.push({ tid: "nyh:" + p.dir + ":" + p.px, kind: "L0", side: p.dir > 0 ? "long" : "short", reduce: false, px: p.px, qty: p.qty, ...(p.key ? { card: true, key: p.key } : {}), why: p.why }); }
   return out;
 }
