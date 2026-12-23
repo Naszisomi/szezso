@@ -26,6 +26,7 @@ import { Drive, loadClient } from "./drive.mjs";
 import { GhState } from "./ghstate.mjs";
 import { whyNot } from "./why.mjs";
 import { hegyJel } from "../js/engine/hegy.js";
+import { harmFigyelo } from "../js/engine/harmonik.js";
 import { to15 } from "../js/filters.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ICONS = path.join(HERE, "..", "icons");
@@ -309,7 +310,15 @@ if (ONE && ex[ONE] && ex[ONE].f2t && !(S.loketTeszt && S.loketTeszt.ok)) {
   catch (e) { S.loketTeszt = { ok: false, t: Date.now(), err: e.message }; saveState();
     log("figyelmeztetés", `a löket próba-átvezetése NEM sikerült: ${e.message}`);
     notify("⚠️ szezso – a löket próbája nem sikerült", `${ONE}: az 1 ${LOKET_CCY}-s Funding → Trading átvezetés hibát adott (${e.message}). Ha a likvidáció közel kerül, a robot csak szólni tud – a löketet kézzel kell áttenni.`, "loketteszthiba"); } }
-const eng = await makeEngine({ instId: cfg.instId, start: cfg.start, bal: ONE && S.oneBal ? S.oneBal : cfg.accounts });
+const HARMU = [];   // a harmonikus figyelő kiküldésre váró üzenetei (a megbízások után mennek)
+const eng = await makeEngine({ instId: cfg.instId, start: cfg.start, bal: ONE && S.oneBal ? S.oneBal : cfg.accounts,
+  // (v5.14) harmonikus figyelő: a friss, lezárt gyertyákon, a stratégia számolása ELŐTT – így az erős jelzésből a kártya engedélyével (C.harm) rögtön kör nyílhat.
+  //  A jel az állapotfájlban marad (S.harmJel), ezért újraszámoláskor / újraindítás után is ugyanaz. Csak az épp most zárult 15m gyertya jele kereskedhető.
+  onBars: (d, lb) => { try { const TH = Math.floor((lb + 300000) / 900000) * 900000; S.harm = S.harm || { T: 0, l: {}, e: {} }; if (!lb || TH <= S.harm.T) return; const elso = !S.harm.T; S.harm.T = TH;
+      const U = harmFigyelo({ "15m": d.bars15, "1h": d.bars, "4h": d.bars4, "1D": d.daily }, OFL && OFL.hist ? OFL.hist(cfg.instId) : null, S.harm, TH, elso);
+      if (TH === lb + 300000) S.harmJel = [...(S.harmJel || []), ...U.jel].filter(j => TH - j.T < 90 * 86400000);
+      U.forEach((u, q) => HARMU.push({ ...u, k: `harm:${TH}:${q}` })); saveState(); } catch (e) { log("figyelmeztetés", "harmonikus figyelő: " + e.message); } } });
+globalThis.szezsoHarm = T => (S.harmJel || []).filter(j => j.T === T);
 // order flow napló (2026-12-10, Zsófi: „Naplózd”): a jelek 0–24-ben a robot gépén, nyers 5 perces adattal – csak napló, nem kereskedik belőle
 let OFL = null; try { const { startOfLog } = await import("./oflog.mjs"); OFL = await startOfLog({ dataDir: DATA_DIR, root: path.join(path.dirname(fileURLToPath(import.meta.url)), ".."), log, onBdd: e => { if (e.tf === "5m") return;   // Zsófi (2026-12-12): „az 5m medvés divergencia felesleges, 15m kellene. Így csak szemetel.”
     const TF = { "5m": 300000, "15m": 900000, "1h": 3600000 }[e.tf] || 300000;
@@ -433,6 +442,7 @@ let gcT = 0;
 function cardOk(c, px) { const okP = v => v > 0 && (!px || (v / px >= 0.5 && v / px <= 2));   // (v5.09, Zsófi 2026-12-21 22:07–22:09: „Igen.”) minden kártyaár a mostani ár fele és kétszerese között (a rács mély long körei és a magas short együtt: pl. 44 és 82,31 a 41,2–88 közötti árnál is; az elírást – pl. 6,5 a 65 helyett – így is megfogja)
   const okW = okP;   // (2026-12-20) a rács alja / körönkénti érvénytelenítés – v5.09: ugyanígy
   if (!c || !c.id || !(c.at > 0) || ![1, -1].includes(c.dir) || !okW(c.inval) || !(!c.days || (c.days > 0 && c.days <= 30))) return false;
+  if (c.harm != null && !(+c.harm.qty > 0 && +c.harm.qty <= 100 && Array.isArray(c.harm.dirs) && c.harm.dirs.every(d => d === 1 || d === -1) && [1, 2].includes(c.harm.sz))) return false;   // (v5.14) harmonikus kör engedélye
   for (const u of c.setups || []) { if (![1, -1].includes(u.dir) || !okW(u.entry) || (u.stop && !okP(u.stop)) || !(u.qty ? +u.qty > 0 && +u.qty <= 400 : +u.x > 0 && +u.x <= 1)) return false;
     if (u.inval != null && !okW(u.inval)) return false;
     if (u.anch != null && !(u.anch > 0 && u.qty > 0 && u.anch < u.qty && u.dyn)) return false;   // (v5.13) horgony rész: a belépőnél kisebb
@@ -917,6 +927,9 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
       if (B.length && (S.billFrom ?? B[0].t) <= d0) { const tot = Object.entries(sum).filter(([k]) => k !== "átvezetés").reduce((x, [, z]) => x + z.chg, 0);   // (2026-12-13) a be- és kifizetés (átvezetés) nem „realizált”
         for (const a of Object.values(status.accounts || {})) if (a && a.pnl) { a.pnl.dayReal = +tot.toFixed(2); a.pnl.dayFrom = d0; a.pnl.daySrc = "kivonat"; } } }
     status.flows = S.flows.slice(-12).map((f, k, A) => ({ ...f, idx: S.flows.length - A.length + k }));
+    // (2026-12-23, Zsófi: „írja ki és riasszon” · „mindegyik harmonikus fornát” · RSI-KDJ + forma + order flow = erős jelzés) harmonikus figyelő:
+    //  minden lezárt 15 perces gyertya után, a megbízások kiküldése UTÁN; csak Telegram, a kereskedést nem érinti
+    if (!kc) { const U = HARMU.splice(0); U.forEach(u => notify(u.t, u.s, u.k)); }
     ERRN = 0; status.last = Date.now(); status.paused = S.paused; status.halt = S.halt; status.ms = Date.now() - t0;
     log("ciklus", `kész ${((Date.now() - t0) / 1000).toFixed(1)} mp alatt, ár ${price}, utolsó gyertya ${new Date(lastBar).toLocaleTimeString("hu-HU")}${MS ? ` · zárás után indult: ${((t0 % 300000) / 1000).toFixed(1)} mp · letöltés ${(MS.load / 1000).toFixed(1)} mp${MS.retry ? ` (${MS.retry}× újrakérve)` : ""} · számolás ${(MS.calc / 1000).toFixed(1)} mp` : ""}`);
   } catch (e) { status.errors++; ERRN++; log("hiba", e.stack || e.message); if (ERRN >= 3) baj("⚠️ szezso – ismétlődő hiba", `${ERRN} ciklus egymás után hibával ért véget: ${String(e.message).slice(0, 200)}`, "errn", "hálózati hibánál általában magától elmúlik; ha 15 perc után is tart, indítsd újra a robotot, és küldd el a naplót"); }

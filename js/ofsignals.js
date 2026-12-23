@@ -72,7 +72,7 @@ export function ofSignals(A, step) {
   for (const s of sig) { const o = sig.find(x => x !== s && x.dir === s.dir && x.k !== s.k && Math.abs(x.i - s.i) <= 3 && Math.abs(x.p - s.p) <= 0.3 * (atr[s.i] || step) && x.i <= s.i); if (o && !combo.some(c => c.i === s.i && c.dir === s.dir)) combo.push({ i: s.i, k: `KOMBINÁLT: ${o.k} + ${s.k}`, dir: s.dir, p: s.p }); }
   // a zónák és aukciószintek addig élnek, amíg az ár vissza nem ér
   const alive = (p, from, lo = p, hi = p) => { for (let k = from + 1; k < A.length; k++) if (A[k].l <= hi && A[k].h >= lo) return false; return true; };
-  return { sig, combo, zones: zones.filter(z => alive(null, z.i, z.lo, z.hi)), ua: ua.filter(u => alive(u.p, u.i)) };
+  return { sig, combo, zall: zones, zones: zones.filter(z => alive(null, z.i, z.lo, z.hi)), ua: ua.filter(u => alive(u.p, u.i)) };
 }
 
 // rajzelemek: a fő ablakba a jelek, zónák, aukciószintek; a volumen-panelre a delta oszlopok és a (skálázott) CVD

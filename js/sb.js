@@ -841,7 +841,9 @@ export function* simulateSBGen(bars, cfg) {
   // (v5.10, Zsófi 2026-12-22 21:29–21:31: „Olyan későn teszi ki?” · „Most írd meg.”) AZONNALI KÁRTYA: a robot az új kártyát a gyertya közben is kiteszi
   //  (cardPreview: csak a szintek változnak, töltést nem számol). cfg.cardRun(id, bar): az így kitett kártya gyertyáján NEM a gyertya csúcsa / alja dönt
   //  (abban a kártya előtti ár is benne van), hanem a tőzsdei töltések: fills [{ kind: "L" | "T", dir, kor (a kör első töltésének ideje – a sorszáma két számolás közt eltolódhat), k, p, q }] (belépőnél kind "E", p = a limit ára)
-  const cardTpNow = t => { const z = t.open > 0 && t.cTps[t.cTpI]; t.cTp = z ? z.p : null; t.cTpPart = z ? (t.cTpI === t.cTps.length - 1 ? 1 : t.cAnch > 0 ? cardTpQ(t, z) / t.open : z.pct / 100) : null; };
+  // (v5.14) harmonikus kör: ha egy DCA már töltött és TP még nem volt, a cél a forma teteje / alja (D) – de csak akkor, ha az az átlaghoz képest nyereséges
+  const harmTp = t => { if (t.harmD > 0 && t.filled > 1 && t.cTpI === 0 && t.cTps.length > 1 && t.avg > 0 && t.dir * (t.harmD - t.avg) > t.avg * (MAKER + TAKER_) * 2) t.cTps = [{ p: t.harmD, pct: 100 }]; };
+  const cardTpNow = t => { harmTp(t); const z = t.open > 0 && t.cTps[t.cTpI]; t.cTp = z ? z.p : null; t.cTpPart = z ? (t.cTpI === t.cTps.length - 1 ? 1 : t.cAnch > 0 ? cardTpQ(t, z) / t.open : z.pct / 100) : null; };
   // (v5.13, Zsófi 2026-12-23 09:28: „ez lehet egy horgony long” · 09:31: „a felét zárjuk 71.47en, a maradék fut 97.7ig” · 11:10: „Ha nagy esés van, mindig a legalsó
   //  long a horgony. Ha ez feljebb van, kiszedheti.”) u.anch: a kör horgony része HYPE-ban. A dinamikus TP ezt a részt NEM zárja, amíg ez a kör a legalsó nyitott
   //  kártyás long (shortnál a legfelső). Ha lejjebb már nyitva van egy másik, a horgony az, és ezt a kört a dinamikus TP egészben zárja (csak nyereségben).
@@ -934,6 +936,13 @@ export function* simulateSBGen(bars, cfg) {
       cardTpNow(t); }
     if (SG) cardSegRun(SG, b, i);
     CARDP = []; if (!C || !C.setups) return; const S1 = SUBS1(), sub = S1[0];
+    // (v5.14, Zsófi 2026-12-24 00:18: „Kereskedni is kellene ezekkel, valamelyik kereskedéstípusunkhoz hozzárendelve.”) HARMONIKUS KÖR – a söprés utáni kártyabelépő
+    //  mintájára: C.harm = { qty, dirs, sz } – ha a robot harmonikus figyelője a most zárult 15m gyertyán jelzett (cfg.harmAt; a döntés a robot állapotában
+    //  marad, ezért újraszámoláskor sem tűnik el), piaci belépő a záróáron, 1 : 1 : 2 DCA, 40 / 50 / 100 % TP. Irányonként egyszerre egy. Visszatesztben nincs.
+    if (C.harm && +C.harm.qty > 0 && typeof cfg.harmAt === "function") for (const j of cfg.harmAt(b.t + 300000) || []) { const hk = "h" + j.T, d = j.dir;
+      if (CARDU.has(C.id + ":" + hk + d) || !(C.harm.dirs || [1, -1]).includes(d) || j.sz < (C.harm.sz || 2) || trades.some(t => t.harmD && t.dir === d && t.state === "aktív" && t.open > 0)) continue; CARDU.add(C.id + ":" + hk + d);
+      const e0 = +b.c.toFixed(3), dc = j.dcas.filter(v => d * (e0 - v) > 0), u = { dir: d, kind: "sopres", entry: e0, dcas: dc, w: [1, 1, 2].slice(0, dc.length + 1), qty: +C.harm.qty, inval: d > 0 ? e0 * 0.5 : e0 * 1.9, tps: j.tps.map((p, q) => ({ p, pct: [40, 50, 100][q] })), swWhy: `HARMONIKUS ${j.nev}, D ${f3(j.D)}` };
+      const { un, ps, W } = cardUnit(u, sub, b.t + 300000); if (!(un > 0)) continue; const n0 = trades.length; cardOpenT(u, C, hk, b, i, un, ps, W, false, true); if (trades.length > n0) trades[trades.length - 1].harmD = j.D; }
     C.setups.forEach((u0, k) => { let u = u0; const key = C.id + ":" + k; if (CARDU.has(key) || !(u.entry > 0) || !u.dir) return; const brk = u.kind === "kitores", sp = u.kind === "sopres";
       // (2026-12-20 09:30–09:38, Zsófi: „a mostani entry, dca 1 60.9, 2 dca 55.6, 3 dca 51” – „Úgy kell méretezni a dcat, hogy beleférjen”) u.upd: nem nyit kört –
       //  a már nyitott, azonos irányú kártyás kör még nem töltött DCA-lábait írja át (ár: u.dcas, arány: u.w az egész létrára; a töltött lábak változatlanok),

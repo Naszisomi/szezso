@@ -17,12 +17,16 @@ const TFS = [["5m", 300], ["15m", 900], ["1h", 3600]];
 export async function startOfLog({ dataDir, root, insts, log, onBdd }) {
   if (typeof WebSocket === "undefined") { log("figyelmeztetés", "order flow napló: ebben a Node-ban nincs WebSocket (Node 22+ kell) – kikapcsolva"); return null; }
   const { ofAggregate, ofSignals } = await import(pathToFileURL(path.join(root, "js/ofsignals.js")).href);
-  const S = { insts, cur: new Map(), hist: new Map(), seen: new Set(), last: [], bdd: [], n: 0, lastTs: null, err: null, retry: 0 };
+  const S = { insts, cur: new Map(), hist: new Map(), all: new Map(), seen: new Set(), last: [], bdd: [], n: 0, lastTs: null, err: null, retry: 0 };
   const fileOf = id => path.join(dataDir, `of-${id}-5m.jsonl`), SIG_F = path.join(dataDir, "of-jelek.jsonl");
   // az előzmény (utolsó ~2 nap) visszaolvasása, hogy újraindulás után is legyen mihez mérni a jeleket
   for (const x of insts) { let h = [];
-    try { h = fs.readFileSync(fileOf(x.instId), "utf8").trim().split("\n").slice(-600).map(l => JSON.parse(l)); } catch { }
-    S.hist.set(x.instId, h); }
+    // (2026-12-24 javítás) a söprés utáni és a hegy-kör az order flow-ból dönt, és a stratégia minden ciklusban elölről számol: 600 vödörrel (50 óra) a kör
+    //  ~38–50 óra után „eltűnt” volna, és a robot lezárja. Ezért a teljes naplófájl vétel / eladás adata megmarad (at), nem csak az utolsó 600 vödör.
+    const M = new Map(); let L = []; try { L = fs.readFileSync(fileOf(x.instId), "utf8").trim().split("\n"); } catch { }
+    for (const l of L) { try { const o = JSON.parse(l); if (o && o.t && !M.has(o.t)) M.set(o.t, { t: o.t, buy: o.buy, sell: o.sell }); } catch { } }
+    for (const l of L.slice(-600)) try { h.push(JSON.parse(l)); } catch { }
+    S.all.set(x.instId, M); S.hist.set(x.instId, h); }
   try { for (const l of fs.readFileSync(SIG_F, "utf8").trim().split("\n").slice(-3000)) { const j = JSON.parse(l); S.seen.add(j.key); } } catch { }
 
   const step = id => insts.find(x => x.instId === id).step;
@@ -32,7 +36,7 @@ export async function startOfLog({ dataDir, root, insts, log, onBdd }) {
     return b.t === t ? b : null; }
   function close(id, b) {
     if (!b.n) return;                                       // kötés nélküli (csak könyv) vödör: nincs mit menteni
-    const H = S.hist.get(id); H.push(b); if (H.length > 600) H.shift();
+    const H = S.hist.get(id); H.push(b); if (H.length > 600) H.shift(); const M = S.all.get(id); if (M && !M.has(b.t)) M.set(b.t, { t: b.t, buy: b.buy, sell: b.sell });
     try { fs.appendFileSync(fileOf(id), JSON.stringify(b) + "\n"); } catch (e) { S.err = "írás: " + e.message; }
     signals(id); }
   function signals(id) {
@@ -101,5 +105,6 @@ export async function startOfLog({ dataDir, root, insts, log, onBdd }) {
   setInterval(async () => { for (const x of insts) { try { await bookOnce(x.instId); } catch (e) { S.book.err = e.message; } } }, 60000);
   log("indulás", `order flow napló: ${insts.map(x => x.instId).join(", ")} → ${path.join(dataDir, "of-jelek.jsonl")} (jelek 5m/15m/1h), nyers 5 perces adat is`);
   // (2026-12-21) a lezárt 5 perces vödrök a kártyás söprés-megerősítéshez (js/sb.js, u.kind = "sopres"): at(id, t) → a t-kor kezdődő vödör
-  return { at: (id, t) => { const H = S.hist.get(id) || []; for (let q = H.length - 1; q >= 0; q--) { if (H[q].t === t) return H[q]; if (H[q].t < t) break; } return null; }, summary: () => ({ live: !!S.lastTs && Date.now() - S.lastTs < 120000, n: S.n, err: S.err, book: S.book, last: S.last.slice(-12).map(({ key, ...e }) => e), bdd: S.bdd.slice(-10).map(({ key, ...e }) => e) }) };
+  // hist: a jelzésekhez – a most letelt, de még le nem zárt (új kötésre váró) vödör is benne van
+  return { hist: id => { const H = S.hist.get(id) || [], c = S.cur.get(id); return c && c.n && c.t + BUCKET <= Date.now() ? [...H, c] : H; }, at: (id, t) => { const M = S.all.get(id); return M && M.get(t) || null; }, summary: () => ({ live: !!S.lastTs && Date.now() - S.lastTs < 120000, n: S.n, err: S.err, book: S.book, last: S.last.slice(-12).map(({ key, ...e }) => e), bdd: S.bdd.slice(-10).map(({ key, ...e }) => e) }) };
 }

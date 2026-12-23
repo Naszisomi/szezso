@@ -93,6 +93,7 @@ export async function makeEngine(cfg, f = okx) {
       const live = d.bars5[d.bars5.length - 1];
       for (const k of ["bars5", "bars15", "bars", "bars4", "daily"]) d[k] = (d[k] || []).filter(b => b.done !== false);
       const last = d.bars5[d.bars5.length - 1];
+      if (cfg.onBars) try { cfg.onBars(d, last ? last.t : 0); } catch (e) { /* a harmonikus figyelő hibája nem állíthatja meg a stratégiát */ }
       const sim = await pm._prepOssz("HYPE", "elo", true);
       return { sim, lastBar: last ? last.t : 0, price: live ? live.c : last ? last.c : null, ms: { load: tB - tA, retry, calc: Date.now() - tB } };
     },

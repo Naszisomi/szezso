@@ -94,7 +94,7 @@ export function candlePatterns(bars, a) {
 }
 
 // ── Harmonikus minták (X-A-B-C-D, ±5% tűrés) ──
-const HARM = [
+export const HARM = [
   { name: "Gartley",   ab: [0.618, 0.618], bc: [0.382, 0.886], cd: [1.272, 1.618], ad: [0.786, 0.786] },
   { name: "Bat",       ab: [0.382, 0.5],   bc: [0.382, 0.886], cd: [1.618, 2.618], ad: [0.886, 0.886] },
   { name: "Butterfly", ab: [0.786, 0.786], bc: [0.382, 0.886], cd: [1.618, 2.24],  ad: [1.27, 1.618] },
