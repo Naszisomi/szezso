@@ -443,6 +443,7 @@ function cardOk(c, px) { const okP = v => v > 0 && (!px || (v / px >= 0.5 && v /
   const okW = okP;   // (2026-12-20) a rács alja / körönkénti érvénytelenítés – v5.09: ugyanígy
   if (!c || !c.id || !(c.at > 0) || ![1, -1].includes(c.dir) || !okW(c.inval) || !(!c.days || (c.days > 0 && c.days <= 30))) return false;
   if (c.harm != null && !(+c.harm.qty > 0 && +c.harm.qty <= 100 && Array.isArray(c.harm.dirs) && c.harm.dirs.every(d => d === 1 || d === -1) && [1, 2].includes(c.harm.sz) && [undefined, 0, 1, 2].includes(c.harm.dyn) && [c.harm.min, c.harm.minL, c.harm.re].every(v => v == null || (v >= 1 && v <= 20)))) return false;   // (v5.14) harmonikus kör engedélye
+  if (c.sajat != null && !(+c.sajat.k > 0 && +c.sajat.k <= 1)) return false;   // (v5.17) a robot saját körei a kártya mellett: méretszorzó
   for (const u of c.setups || []) { if (![1, -1].includes(u.dir) || !okW(u.entry) || (u.stop && !okP(u.stop)) || !(u.qty ? +u.qty > 0 && +u.qty <= 400 : +u.x > 0 && +u.x <= 1)) return false;
     if (u.inval != null && !okW(u.inval)) return false;
     if (u.tpmin != null && !(okP(u.tpmin) && u.dir * (u.tpmin - u.entry) > 0)) return false;   // (v5.16) TP1 jelre csak e szint fölött (shortnál alatta)

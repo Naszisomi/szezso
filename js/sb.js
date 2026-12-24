@@ -181,10 +181,11 @@ export function* simulateSBGen(bars, cfg) {
   //  robotnak”): mindkét párna az elejétől a közös cross számlán van, egy külön virtuális „P” számlán – fedezet a likvidáció ellen, de a rendes körök
   //  méretezésében és a krach-keretében nem szerepel; a tömeges skalp ezen a számlán fut (saját eredménnyel).
   const SUBS1 = () => [...new Set(trades.filter(t => t.sub && !t.ext).map(t => t.sub).concat(cfg.sbAccs || []).concat(V.cushP ? ["P"] : []))];
+  const SAJ = (a, c) => !!a.card !== !!c && trades.some(x => x.card && x.saj);   // más csoport (kártyás ↔ saját) – külön keret
   const crashCapUnit = (sub, dir, legs, ref, eq) => { if (!(V.crashCap ?? cfg.crashCap)) return Infinity;
     if (V.zsSepP && sub === "P") { const oth = trades.filter(t => !t.ext && t.sub === "P" && t.zs5 && t.dir === dir && (t.state === "aktív" || t.state === "vár")).reduce((x, t) => x + Math.max(0, crashLoss(t, ref)), 0), one = crashLoss({ dir, legs, unit: 1, filled: 0, open: 0 }, ref); return one > 0 ? Math.max(0, ((V.crashEq ?? cfg.crashEq ?? 0.9) * eq - oth) / one) : Infinity; }
     if (V.oneAcct) eq = SUBS1().filter(a => a !== "P").reduce((x, a) => x + sizeEq0(a, tNow), 0) || eq;
-    const other = trades.filter(t => !t.ext && !t.hg && !t.msc && (!t.hegy || HEGYCC) && (V.oneAcct || t.sub === sub) && !(V.zsSepP && t.zs5 && t.sub === "P") && t.dir === dir && !(CCX && t.evt) && (t.state === "aktív" || t.state === "vár")).reduce((x, t) => x + Math.max(0, crashLoss(t, ref)), 0);
+    const other = trades.filter(t => !t.ext && !SAJ(t, false) && !t.hg && !t.msc && (!t.hegy || HEGYCC) && (V.oneAcct || t.sub === sub) && !(V.zsSepP && t.zs5 && t.sub === "P") && t.dir === dir && !(CCX && t.evt) && (t.state === "aktív" || t.state === "vár")).reduce((x, t) => x + Math.max(0, crashLoss(t, ref)), 0);
     const one = crashLoss({ dir, legs, unit: 1, filled: 0, open: 0 }, ref); return one > 0 ? Math.max(0, ((V.crashEq ?? cfg.crashEq ?? 0.9) * eq - other) / one) : Infinity; };
   // v4.2: számlánkénti cross likvidáció (Fő, Al1–Al4, SB): ha a számla saját tőkéje a gyertya legrosszabb árán a fenntartási
   // margin (a pozíció értékének 1 %-a) alá esik, a számla összes köre ott zárul. Óvatos: a gyertyán belül előbb a rossz irány jön.
@@ -831,7 +832,11 @@ export function* simulateSBGen(bars, cfg) {
   const CARDU = new Set(); let CARDP = [];
   // (v5.04, Zsófi 08:02–08:12: „ha van kártyás kereskedés, akkor a robot csak azt kereskedi. Ha nincs, akkor az ő prigija szerint megy.” · „Mindenre igen.”):
   //  amíg él egy kártya, amelyen van belépő, a robot saját új körei nem nyílnak (a már nyitottakat továbbra is kezeli)
-  const cardOnly = T => { if (!V.elem || !cfg.elemAct) return null; const C = cfg.elemAct(T); return C && (C.setups || []).length ? C : null; };
+  const cardAny = T => { if (!V.elem || !cfg.elemAct) return null; const C = cfg.elemAct(T); return C && (C.setups || []).length ? C : null; };
+  // (v5.17, Zsófi 2026-12-22 09:33: „a kártya mellett mehetne a robot, persze tiszteletben tartva a kártyát” · 2026-12-24 08:11: „szinte alig kereskedünk le bármit … Erre lenne
+  //  jó a robot jó jelekkel”) C.sajat = { k }: a kártya mellett a robot saját körei is nyílnak – csak a kártya irányába, a kártya célja alatt, k-szoros mérettel. A kártyás és a
+  //  saját körök krach-kerete és áttétkorlátja KÜLÖN számolódik (SAJ), így egyik sem veszi el a másik DCA-it. Kártya nélkül semmit nem változtat
+  const cardOnly = T => { const C = cardAny(T); return C && !C.sajat ? C : null; };
   const cardTps = u => { const L = (u.tps && u.tps.length ? u.tps : u.tp > 0 ? [{ p: u.tp, pct: 100 }] : []).filter(x => x && x.p > 0).map(x => ({ p: +x.p, pct: Math.max(1, Math.min(100, +x.pct || 100)) }));
     return L.sort((x, y) => u.dir * (x.p - y.p)); };
   const cardUnit = (u, sub, T) => { const eq2 = sizeEq(sub, T), x = Math.max(0.05, Math.min(2, +u.x || 1)), ps = [u.entry, ...(u.dcas || []).filter(v => v > 0)];
@@ -943,7 +948,8 @@ export function* simulateSBGen(bars, cfg) {
   function cardNowRun(N) { const lb = bars[bars.length - 1]; if (!lb || halted || sbDead || !N || N.bar !== lb.t + 300000) return; const b = { t: N.bar, o: lb.c, h: lb.c, l: lb.c, c: lb.c }; cardSegRun(N.segs, b, bars.length - 1, true);
     const C = N.segs.length ? N.segs[N.segs.length - 1].C : null; if (!C || !C.setups) return; const sub = SUBS1()[0]; CARDP = [];
     C.setups.forEach((u, k) => { if (u.upd || CARDU.has(C.id + ":" + k) || !(u.entry > 0) || !u.dir || u.kind === "kitores" || u.kind === "sopres" || cardDup(C, u)) return; const { un, W } = cardUnit(u, sub, b.t); if (un > 0) cardPend(C, u, k, un, W, sub); }); }
-  function cardStep(i, b) { const T = b.t + 300000, C = cfg.elemAct ? cfg.elemAct(T) : null, SG = cfg.cardSegs ? cfg.cardSegs(b.t) : null;
+  function cardStep(i, b) { if (cfg.elemAct) { const c = cfg.elemAct(b.t + 300000); if (c && c.sajat) for (const t of trades) if (t.card && !t.saj) t.saj = true; }
+    const T = b.t + 300000, C = cfg.elemAct ? cfg.elemAct(T) : null, SG = cfg.cardSegs ? cfg.cardSegs(b.t) : null;
     const RN = C && cfg.cardRun ? cfg.cardRun(C.id, b.t) : null, RF = RN ? RN.fills || [] : [], RT = new Set();   // RT: a gyertya közben kitett módosítás körei
     if (RN) for (const u of C.setups || []) if (u.upd && u.entry > 0) { const t0 = cardUpdT(u); if (t0) RT.add(t0); }
     for (const t of trades) if (t.lanc && t.state === "aktív" && t.open > 0) lancStep(t, b, !!SG || RT.has(t));
@@ -2111,6 +2117,7 @@ export function* simulateSBGen(bars, cfg) {
     //  kör minden lába (a DCA-k is) a szorzóval nagyobb, az első töltéskor egyszer. Élesben: a 6 legmegbízhatóbb típus 2× (2 év alatt 97–100 % nyerő,
     //  a legnagyobb veszteség ~0, a kör legmélyebb lebegője ≤ 26 %) – 15 piacon mérve, mindenütt jobb; egy számlán a legmélyebb pont 49 % (alap 51 %)
     if (V.wX && k === 0 && t.filled === 0 && !t.wxDone) { t.wxDone = true; const m = V.wX[t.window]; if (m > 0 && m !== 1) { for (const l of t.legs) l.units *= m; wlog(t, `${side(t.dir)} megbízható típus (${t.window}) → méret × ${m}`); } }
+    if (V.elem && cfg.elemAct && k === 0 && t.filled === 0 && !t.card && !t.evt && !t.sjDone) { t.sjDone = true; const C = cfg.elemAct(b.t + 300000), m = C && C.sajat && +C.sajat.k; if (m > 0 && m < 1) for (const l of t.legs) l.units *= m; }
     if ((V.rgW || V.rgLog) && k === 0 && t.filled === 0 && !t.rgDone) { t.rgDone = true; t.rg = rgAt(b.t, t.dir); const w = V.rgW && V.rgW[`${t.window}|${t.rg}`];
       if (w != null && w < 1) { for (const l of t.legs) l.units *= w; wlog(t, `${side(t.dir)} piaci állapot: ${t.rg} → méret × ${w}`); } }
     if (k === 0 && t.filled === 0 && !t.card && !t.evtC && cardOnly(b.t + 300000)) { (globalThis.__el = globalThis.__el || { ellen: 0, cel: 0, kor: 0 }).csak = (globalThis.__el.csak || 0) + 1; t.state = "lejárt"; t.closeT = b.t; wlog(t, `${side(t.dir)} nem nyílik: Elemzés kártya él – most csak a kártya szerint kereskedünk`); return; }
@@ -2143,7 +2150,7 @@ export function* simulateSBGen(bars, cfg) {
             for (const l of t.legs) l.units *= f; t.bst = true; Object.assign(BST, { id: t.id, amt, n: BST.n + 1 }); wlog(t, `${side(t.dir)} ERŐS BELÉPŐ – +${Math.round(amt)} $ párna, méret × ${f.toFixed(2)} (${sg.why})`); } } }
       if (V.lgB && t.dir > 0 && !t.hegy) { const Z = szZone(b.t + 300000, t.legs[0].p); if (Z.L != null && t.legs[0].p >= Z.L && t.legs[0].p <= Z.L * 1.03) { for (const l of t.legs) l.units *= V.lgB; if (V.lgBCap && (V.crashCap ?? cfg.crashCap)) {   // (2026-12-17, Zsófi: „De nem nyit majd túl nagy kereskedést, ugye?”) a nagyobbított kör is a krach-kereten belül marad
           const ref = t.legs[0].p, eqC = V.oneAcct ? SUBS1().filter(a => a !== "P").reduce((x, a) => x + sizeEq0(a, tNow), 0) : sizeEq(t.sub, b.t);
-          const oth = trades.filter(x => x !== t && !x.ext && !x.hg && (!x.hegy || !!t.hegy) && !x.msc && (V.oneAcct || x.sub === t.sub) && x.dir === t.dir && (x.state === "aktív" || x.state === "vár")).reduce((y, x) => y + Math.max(0, crashLoss(x, ref)), 0);
+          const oth = trades.filter(x => x !== t && !SAJ(x, t.card) && !x.ext && !x.hg && (!x.hegy || !!t.hegy) && !x.msc && (V.oneAcct || x.sub === t.sub) && x.dir === t.dir && (x.state === "aktív" || x.state === "vár")).reduce((y, x) => y + Math.max(0, crashLoss(x, ref)), 0);
           const allow = (V.crashEq ?? cfg.crashEq ?? 0.9) * eqC - oth, L = crashLoss(t, ref);
           if (L > allow && L > 0) { const f = Math.max(1 / V.lgB, allow / L); for (const l of t.legs) l.units *= f; wlog(t, `long erős támasznál: a nagyobbítás a krach-kerethez csökkentve (× ${Math.round(V.lgB * f * 100) / 100})`); } } (globalThis.__sz = globalThis.__sz || { ok: 0, no: 0 }).lg = ((globalThis.__sz.lg) || 0) + 1; wlog(t, `long erős támasznál (${f3(Z.L)}) – méret × ${V.lgB}`); } } }
     if (V.shMin && k === 0 && t.filled === 0 && t.dir < 0 && !t.ext && t.legs[0].p < V.shMin) { t.state = "lejárt"; t.closeT = b.t; wlog(t, `short nem nyílik ${V.shMin} $ alatt`); return; }
@@ -2166,7 +2173,7 @@ export function* simulateSBGen(bars, cfg) {
     const ddOn = V.ddCap && k >= 1 && !t.ext && !t.hg && (() => { const eqAll = cfg.sbAccs.reduce((y, a) => y + Math.max(0, base(a, t) + (realSub[a] || 0)), 0);
       const upl = trades.filter(x => !x.ext && !x.hg && x.state === "aktív" && x.open > 0).reduce((y, x) => y + x.dir * (l.p - x.avg) * x.open, 0); return eqAll > 0 && -upl >= V.ddCap * eqAll; })();
     if ((V.fillCap || ddOn) && k >= 1 && t.sub && !t.ext && !t.hg && l.units > 0) { const a = t.sub, allow = (V.fillEq ?? V.crashEq ?? cfg.crashEq ?? 0.9) * sizeEq(a, t);
-      const oth = trades.filter(x => x !== t && !x.ext && !x.hg && (!x.hegy || !!t.hegy) && x.sub === a && x.dir === t.dir && (x.state === "aktív" || x.state === "vár")).reduce((y, x) => y + Math.max(0, crashLoss(x, l.p)), 0);
+      const oth = trades.filter(x => x !== t && !SAJ(x, t.card) && !x.ext && !x.hg && (!x.hegy || !!t.hegy) && x.sub === a && x.dir === t.dir && (x.state === "aktív" || x.state === "vár")).reduce((y, x) => y + Math.max(0, crashLoss(x, l.p)), 0);
       if (oth + crashLoss(t, l.p) > allow) { const u0 = l.units; let lo = 0, hi = u0; for (let it = 0; it < 30; it++) { const m = (lo + hi) / 2; l.units = m; if (oth + crashLoss(t, l.p) > allow) hi = m; else lo = m; }
         l.units = lo; l.why += ` (krach-keret: ${f3(u0 * t.unit)} → ${f3(lo * t.unit)} db)`; wlog(t, `${side(t.dir)} DCA${k} a krach-kerethez csökkentve: ${f3(lo * t.unit)} db`); } }
     // kísérlet V.liqDist (Zsófi, 2026-12-13 – „a likvidációt kellene önmagában kiküszöbölni”): DCA-töltés előtt a közös számla likvidációs ára a láb
@@ -2180,7 +2187,7 @@ export function* simulateSBGen(bars, cfg) {
     // kísérlet V.levCap (Zsófi, 2026-12-13 – a beragadó visszapattanás-long kivizsgálása: a golden pocket DCA 4,6× áttételre hizlalta a kört):
     //  DCA-töltéskor az azonos irányú nyitott pozíciók névértéke a lábbal együtt legfeljebb V.levCap × a teljes tőke (minden alszámla) lehet
     if (V.levCap && k >= 1 && !t.ext && !t.hg && l.units > 0) { const eqAll = cfg.sbAccs.reduce((y, a) => y + Math.max(0, sizeEq0(a, t)), 0) || sizeEq(t.sub, t);
-      const nom = trades.filter(x => !x.ext && !x.hg && x.dir === t.dir && x.state === "aktív" && x.open > 0).reduce((y, x) => y + x.open * l.p, 0), room = V.levCap * eqAll - nom;
+      const nom = trades.filter(x => !SAJ(x, t.card) && !x.ext && !x.hg && x.dir === t.dir && x.state === "aktív" && x.open > 0).reduce((y, x) => y + x.open * l.p, 0), room = V.levCap * eqAll - nom;
       const qWant = l.units * t.unit; if (qWant * l.p > room) { const q2 = Math.max(0, room / l.p); l.units = q2 / t.unit; l.why += ` (áttétkorlát ${V.levCap}×: ${f3(qWant)} → ${f3(q2)} db)`; wlog(t, `${side(t.dir)} DCA${k} az áttétkorláthoz csökkentve: ${f3(q2)} db`); } }
     // MÉRÉS (2026-12-18, csak /tmp/nl) V.rCap: egy kör nyitott névértéke a DCA-lábbal együtt legfeljebb V.rCap × a teljes tőke (minden alszámla)
     if (V.rCap && k >= 1 && !t.ext && !t.hg && l.units > 0) { const eqAll = cfg.sbAccs.reduce((y, a) => y + Math.max(0, sizeEq0(a, t)), 0) || sizeEq(t.sub, t);
@@ -2710,7 +2717,7 @@ export function* simulateSBGen(bars, cfg) {
         if (d > 0 ? b.l <= r.p - tk : b.h >= r.p + tk) { { const eqA = sizeEq(t.sub, b.t), used = trades.filter(x => !x.ext && x.sub === t.sub && x.state === "aktív").reduce((y, x) => y + x.open * r.p, 0); r.q = Math.max(0, Math.min(r.q, (10 * eqA - used) / r.p));
             // V.reCap (2026-12-07, a koncentráció javítása): az újra-DCA / tartalék / szélső belépő is a krach-keretbe tartozik – a számla azonos irányú
             //  köreinek stresszveszteségével együtt sem lépheti át a tőke crashEq-részét (eddig csak a 10×-es tőkeáttét korlátozta; a B-utakon ez vitte 20 %-ra)
-            if (V.reCap && t.sub) { const cur = trades.filter(x => !x.ext && !x.hg && (!x.hegy || !!t.hegy) && x.sub === t.sub && x.dir === d && (x.state === "aktív" || x.state === "vár")).reduce((y, x) => y + Math.max(0, crashLoss(x, r.p)), 0);
+            if (V.reCap && t.sub) { const cur = trades.filter(x => !SAJ(x, t.card) && !x.ext && !x.hg && (!x.hegy || !!t.hegy) && x.sub === t.sub && x.dir === d && (x.state === "aktív" || x.state === "vár")).reduce((y, x) => y + Math.max(0, crashLoss(x, r.p)), 0);
               const per = crashLoss({ dir: d, legs: [{ p: r.p, units: 1 }], unit: 1, filled: 0, open: 0, crashRef: t.crashRef ?? t.legs[0].p }, r.p);
               if (per > 0) { const q0 = r.q; r.q = Math.max(0, Math.min(r.q, ((V.crashEq ?? cfg.crashEq ?? 0.9) * eqA - cur) / per)); if (r.q < q0) wlog(t, `${side(d)} újra-DCA a krach-kerethez csökkentve: ${f3(q0)} → ${f3(r.q)} db`); } } }
           r.p = d > 0 ? Math.min(r.p, b.o) : Math.max(r.p, b.o);   // JAVÍTVA 2026-12-10 (független ellenőrző): ha a gyertya a limiten túl nyit, a limit a nyitóáron teljesül (nem a gyertyán kívül)
@@ -3702,7 +3709,7 @@ export function* simulateSBGen(bars, cfg) {
     const legs = [{ p: e, why: "entry (eseménykereskedés)", units: 1 }, { p: p1, why: k1 ? `DCA1 (${k1})` : "DCA1 (a söprés kanócán túl)", units: 2 }, { p: p2, why: "DCA2", units: 4 }, { p: dir > 0 ? -1 : 1e12, why: "–", units: 0, off: true }];
     const eq2 = sizeEq(sub, T), worst = p2 - dir * dist, wl = legs.reduce((x, l) => x + (l.off ? 0 : l.units * dir * (l.p - worst)), 0);
     const cap = 10 * eq2 / legs.reduce((x, l) => x + (l.off ? 0 : l.units * l.p), 0); let unit = Math.floor(Math.min((RISK ?? 0.25) * eq2 / wl, cap, crashCapUnit(sub, dir, legs, e, eq2)) * 10) / 10;
-    const CE = cardOnly(T), ce = CE && CE.evt && +CE.evt.qty > 0 && +CE.evt.qty <= 400 && (CE.evt.dirs || [1, -1]).includes(dir) ? CE.evt : null; if (ce) unit = +ce.qty;
+    const CE = cardAny(T), ce = CE && CE.evt && +CE.evt.qty > 0 && +CE.evt.qty <= 400 && (CE.evt.dirs || [1, -1]).includes(dir) ? CE.evt : null; if (ce) unit = +ce.qty; else if (CE) return;
     if (!(unit > 0)) return;
     const t = { id: ++id, acc: "SB", sub, rk: true, evt: true, evtC: !!ce, swg: "evt", swgN: 3, dir, legs, unit, filled: 0, qty: 0, cost: 0, avg: null, open: 0, state: "vár", from: b.t, day: b.t, window: `Eseménykereskedés (${ev.nm})`,
       wkey: "ev" + b.t + dir, fvg: null, target: null, L: null, atr: atr[i], fills: [], exits: [], fees: 0, realized: 0, closeT: null, lastFill: -1, tpHit: [], shares: [1], tpLog: [], noTp1: true,
