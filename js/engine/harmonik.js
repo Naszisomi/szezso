@@ -94,7 +94,7 @@ export function harmFigyelo(sets, of5, st, T, elso = false) {
   // (v5.16, Zsófi 2026-12-24 07:31: „A formaváltást a kereskedéses jelzéseknél is nézni kell.”) a kulcsban a forma neve is benne van: ha a csúcs / alj továbbmegy, és a
   //  Gartleyből AB=CD lesz, az új jelzés (üzenet és kereskedés egyaránt). regi: a v5.15 kulcsai (név nélkül) egyszer átíródnak, így a frissítés nem jelez újra
   const regi = st.v !== 2; st.v = 2; st.n = st.n || {}; st.f = st.f || {}; st.k = st.k || {}; uz.kov = [];
-  const vElso = !st.vk; st.vk = st.vk || {}; st.vf = (st.vf || []).filter(x => T - x.T < VT.ora * 3600000); st.vd = st.vd || {};   // (v5.25) a friss formák a visszateszthez: az első érvényes észlelés szintjeivel
+  const vElso = !st.vk; st.vk = st.vk || {}; st.vf = (st.vf || []).filter(x => T - x.T < VT.ora * 3600000);   // (v5.25) a friss formák a visszateszthez: az első érvényes észlelés szintjeivel
   for (const [tf, B] of Object.entries(sets)) { const { bars, L } = harmScan(B || []); if (!bars.length) continue;
     // (v5.24, Zsófi 2026-12-24 12:56: „hogyan olvassa a robot a jeleket … lehet, hogy azt is lehet pontosítani”) minden idősík formáját a VALÓDI, most zárt 15 perces ár és az azóta futott
     //  15 perces gyertyák ellenőrzik (eddig a 4h / 1h forma a saját utolsó zárt gyertyájáig látott): ami közben elérte a TP1-et vagy érvénytelen lett, vagy a TP1 0,3 %-on belül van, arra nincs jel
@@ -107,7 +107,7 @@ export function harmFigyelo(sets, of5, st, T, elso = false) {
       const x = { ...f, tf, px, k0, volt: st.f[k0] && st.f[k0] !== f.nev ? st.f[k0] : null }; elo.push(x); const s = rk[f.dir] && ofE[f.dir]; if (st.f[k0] !== f.nev) st.f[k0] = f.nev;
       if (sz[f.dir] != null && of[f.dir] && !st.n[k]) { st.n[k] = st.l[k] = T; if (s) st.e[k] = T; nagy[f.dir].push(x); continue; }
       if (s && !st.e[k]) { st.e[k] = st.l[k] = T; er[f.dir].push(x); } else if (!st.l[k]) { st.l[k] = T; uj[f.dir].push(x); } } }
-  for (const o of [st.l, st.e, st.n || {}, st.vk, st.vd]) for (const k in o) if (T - o[k] > 90 * 86400000) delete o[k];
+  for (const o of [st.l, st.e, st.n || {}, st.vk]) for (const k in o) if (T - o[k] > 90 * 86400000) delete o[k];
   for (const k in st.f) if (!Object.keys(st.l).some(z => z.startsWith(k + "|"))) delete st.f[k]; for (const k in st.k) if (T - st.k[k].T > 90 * 86400000) delete st.k[k];
   const sor = x => `${x.nev} · ${x.tf}${x.volt ? ` (formaváltás: eddig ${x.volt})` : ""}\nD ${x.dir < 0 ? "(tető)" : "(alj)"}: ${f3(x.pts[4].p)}\nTP1 közepe ${f3(x.tps[0])} · TP2 rövidebb oldal OB-törzse ${f3(x.tps[1])} · TP3 forma ${x.dir < 0 ? "alja" : "teteje"} ${f3(x.tps[2])}\nérvénytelen: ${f3(x.inval)} ${x.dir < 0 ? "fölött" : "alatt"}`;
   const jel = (d, F = of) => `RSI-KDJ (15m): ${rk[d] ? "✓" : "–"} · order flow (15m): ${F.van ? F[d] ? "✓" : "–" : "nincs adat"}\ntegnapi 1D ${d < 0 ? "tető" : "alj"} kiszedve: ${sz[d] != null ? "✓ " + f3(sz[d]) : "–"} · rés: ${rs[d].length ? "✓ " + rs[d].join(", ") : "–"}`,
@@ -119,12 +119,12 @@ export function harmFigyelo(sets, of5, st, T, elso = false) {
   // (v5.25, Zsófi 2026-12-24 14:14: „jó metódus a formák hangsúlyozásánál” · 14:40: „Építsd be.”) FORMA + VISSZATESZT: a letört vonal elutasítása 4 órán belüli formával egy irányba. A jel sz = 2
   //  (mint a NAGYON ERŐS), de vt = 1: csak az a kártya kereskedi, amelyiken harm.vt is van. Ha ugyanakkor NAGYON ERŐS jel is van arra, az az egy számít
   const vtj = []; if (!elso && b15.length) { const px = b15[b15.length - 1].c, V = vtMost(b15); for (const d of [-1, 1]) { const v = V.filter(x => x.dir === d); if (!v.length || nagy[d].length) continue;
-    const x = st.vf.filter(q => q.dir === d).pop(); if (!x) continue; const kv = `${x.T}|${x.tf}|${d}`, dc = harmDca(x); if (st.vd[kv] || d * (x.tps[0] - px) < 0.003 * px || d * (px - dc[0]) <= 0) continue; st.vd[kv] = T;
-    const j = { T, dir: d, sz: 2, vt: 1, px, D: x.D, dcas: dc.map(q => +q.toFixed(3)), tps: x.tps.map(q => +q.toFixed(3)), nev: `visszateszt + ${x.nev} ${x.tf}`, k: "v|" + x.k0, tp1r: tp1Res(sets, { ...x, px }) }; vtj.push({ j, x: { ...x, px }, v: v.sort((g, h) => h.t1 - g.t1)[0] }); } }
+    const x = st.vf.filter(q => q.dir === d).pop(); if (!x) continue; const dc = harmDca(x); if (d * (x.tps[0] - px) < 0.003 * px || d * (px - dc[0]) <= 0) continue;
+    const j = { T, dir: d, sz: 2, vt: 1, px, D: x.D, dcas: dc.map(q => +q.toFixed(3)), tps: x.tps.map(q => +q.toFixed(3)), nev: `visszateszt + ${x.nev} ${x.tf}`, k: "v|" + x.k0, tp1r: tp1Res(sets, { ...x, px }) }; vtj.push({ j, x: { ...x, px }, v: v.sort((g, h) => h.db - g.db || h.t1 - g.t1)[0] }); } }
   uz.jel.push(...vtj.map(q => q.j));
   uz.jel.push(...uz.kov.filter(u => !uz.jel.some(j => j.k === u.k)));
   if (elso) { if (elo.length) uz.push({ t: "🔷 HARMONIKUS FORMÁK – most élnek", s: elo.map(x => `${NEVH[x.dir]} ${sor(x)}`).join("\n\n") + `\n\n${veg}` }); return uz; }
-  for (const { j, x, v } of vtj) uz.push({ vt: 1, dir: j.dir, t: `🔶 FORMA + VISSZATESZT ${j.dir < 0 ? "LEFELÉ" : "FELFELÉ"} – a letört vonalat az ár visszatesztelte és elutasította`, s: `ár: ${f3(j.px)}\nvonal most: ${f3(v.p)} (${f3(v.p1)} → ${f3(v.p2)})\nforma: ${x.nev} · ${x.tf}, D ${f3(x.D)}\n\n${jel(j.dir)}\n\n${terv(x)}\nha a kártya engedi: ugyanúgy kezeli, mint a NAGYON ERŐS jelet (külön üzenettel)` });
+  for (const { j, x, v } of vtj) uz.push({ vt: 1, dir: j.dir, t: `🔶 FORMA + VISSZATESZT ${j.dir < 0 ? "LEFELÉ" : "FELFELÉ"} – a letört vonalat az ár visszatesztelte és elutasította`, s: `ár: ${f3(j.px)}\nvonal most: ${f3(v.p)} (${f3(v.p1)} → ${f3(v.p2)}) · ${v.db}. visszateszt\nforma: ${x.nev} · ${x.tf}, D ${f3(x.D)}\n\n${jel(j.dir)}\n\n${terv(x)}\nha a kártya engedi: ugyanúgy kezeli, mint a NAGYON ERŐS jelet (külön üzenettel)` });
   for (const d of [-1, 1]) { if (nagy[d].length) uz.push({ t: `🔥🔥 NAGYON ERŐS JELZÉS ${d < 0 ? "LEFELÉ" : "FELFELÉ"} – harmonikus + order flow + tegnapi 1D kiszedve`, s: `ár: ${f3(nagy[d][0].px)}\n${nagy[d].map(sor).join("\n\n")}\n\n${jel(d)}\n\n${terv(nagy[d][0])}\nha a kártya engedi: a bent lévő azonos irányú kört egészíti ki; ha nincs ilyen, itt nyit, és a legközelebbi limit lesz a DCA-ja (külön üzenettel)` });
     if (er[d].length) uz.push({ t: `🔥 ERŐS JELZÉS ${d < 0 ? "LEFELÉ" : "FELFELÉ"} – harmonikus + RSI-KDJ + order flow`, s: `ár: ${f3(er[d][0].px)}\n${er[d].map(sor).join("\n\n")}\n\n${jel(d, ofE)}\n\n${terv(er[d][0])}\n${veg}` });
     if (uj[d].length) uz.push({ t: `🔷 HARMONIKUS – ${NEVH[d]} ${[...new Set(uj[d].map(x => x.nev))].join(", ")}`, s: `ár: ${f3(uj[d][0].px)}\n${uj[d].map(sor).join("\n\n")}\n\n${jel(d)}\n${veg}` }); }
