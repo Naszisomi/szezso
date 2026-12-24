@@ -442,9 +442,10 @@ let gcT = 0;
 function cardOk(c, px) { const okP = v => v > 0 && (!px || (v / px >= 0.5 && v / px <= 2));   // (v5.09, Zsófi 2026-12-21 22:07–22:09: „Igen.”) minden kártyaár a mostani ár fele és kétszerese között (a rács mély long körei és a magas short együtt: pl. 44 és 82,31 a 41,2–88 közötti árnál is; az elírást – pl. 6,5 a 65 helyett – így is megfogja)
   const okW = okP;   // (2026-12-20) a rács alja / körönkénti érvénytelenítés – v5.09: ugyanígy
   if (!c || !c.id || !(c.at > 0) || ![1, -1].includes(c.dir) || !okW(c.inval) || !(!c.days || (c.days > 0 && c.days <= 30))) return false;
-  if (c.harm != null && !(+c.harm.qty > 0 && +c.harm.qty <= 100 && Array.isArray(c.harm.dirs) && c.harm.dirs.every(d => d === 1 || d === -1) && [1, 2].includes(c.harm.sz) && [undefined, 0, 1, 2].includes(c.harm.dyn) && [c.harm.min, c.harm.minL].every(v => v == null || (v >= 1 && v <= 20)))) return false;   // (v5.14) harmonikus kör engedélye
+  if (c.harm != null && !(+c.harm.qty > 0 && +c.harm.qty <= 100 && Array.isArray(c.harm.dirs) && c.harm.dirs.every(d => d === 1 || d === -1) && [1, 2].includes(c.harm.sz) && [undefined, 0, 1, 2].includes(c.harm.dyn) && [c.harm.min, c.harm.minL, c.harm.re].every(v => v == null || (v >= 1 && v <= 20)))) return false;   // (v5.14) harmonikus kör engedélye
   for (const u of c.setups || []) { if (![1, -1].includes(u.dir) || !okW(u.entry) || (u.stop && !okP(u.stop)) || !(u.qty ? +u.qty > 0 && +u.qty <= 400 : +u.x > 0 && +u.x <= 1)) return false;
     if (u.inval != null && !okW(u.inval)) return false;
+    if (u.tpmin != null && !(okP(u.tpmin) && u.dir * (u.tpmin - u.entry) > 0)) return false;   // (v5.16) TP1 jelre csak e szint fölött (shortnál alatta)
     if (u.anch != null && !(u.anch > 0 && u.qty > 0 && u.anch < u.qty && u.dyn)) return false;   // (v5.13) horgony rész: a belépőnél kisebb
     if (u.invs != null && (!Array.isArray(u.invs) || !u.invs.length || u.invs.some(z => !z || ![1, 4, 24].includes(z.h) || !okP(z.p) || u.dir * (u.entry - z.p) <= 0))) return false;   // (v5.13) 4 órás / napi érvénytelenítő zárás: a belépő rossz oldalán lehet csak
     if (u.w && (!Array.isArray(u.w) || u.w.some(v => !(v > 0 && v <= 8)))) return false;
