@@ -27,6 +27,7 @@ import { GhState } from "./ghstate.mjs";
 import { whyNot } from "./why.mjs";
 import { hegyJel } from "../js/engine/hegy.js";
 import { harmFigyelo, harmHatas } from "../js/engine/harmonik.js";
+import { tbsFigyelo, tbsSzoveg } from "../js/engine/tbs.js";
 import { napAllasok, napNev } from "../js/engine/profil.js";
 import { nyClock } from "../js/engine/ny.js";
 import { to15 } from "../js/filters.js";
@@ -320,6 +321,9 @@ const eng = await makeEngine({ instId: cfg.instId, start: cfg.start, bal: ONE &&
       const U = harmFigyelo({ "15m": d.bars15, "1h": d.bars, "4h": d.bars4, "1D": d.daily }, OFL && OFL.hist ? OFL.hist(cfg.instId) : null, S.harm, TH, elso);
       if (TH === lb + 300000) S.harmJel = [...(S.harmJel || []), ...U.jel].filter(j => TH - j.T < 90 * 86400000);
       U.forEach((u, q) => HARMU.push({ ...u, k: `harm:${TH}:${q}`, j: /ERŐS/.test(u.t) ? U.jel.find(j => j.dir === (/LEFELÉ/.test(u.t) ? -1 : 1)) : null })); saveState(); } catch (e) { log("figyelmeztetés", "harmonikus figyelő: " + e.message); }
+    // (v5.23, Zsófi 2026-12-24 12:12: „Majd a twst is építsd be.”) TBS / TWS figyelő: 15 perces záráskor a friss 4h / 1D / 1W jel Telegramon és naplóban – a kereskedést nem változtatja
+    try { const TH = Math.floor((lb + 300000) / 900000) * 900000; if (lb && TH > (S.tbsT || 0)) { const elso = !S.tbsT; S.tbsT = TH; if (!elso) for (const x of tbsFigyelo({ "15m": d.bars15, "1h": d.bars, "4h": d.bars4 }, TH)) { const z = tbsSzoveg(x); HARMU.push({ ...z, k: `tbs:${TH}:${x.htf}:${x.d}:${x.T ? 1 : 0}` }); S.tbsJel = [...(S.tbsJel || []), { ...x, TH }].slice(-200); log("elemzés", `${z.t} · ${z.s.replace(/\n/g, " · ")}`); } saveState(); } }
+    catch (e) { log("figyelmeztetés", "TBS / TWS figyelő: " + e.message); }
     // (v5.22, Zsófi 2026-12-24 11:09–11:11) ICT-PROFIL: London vége után (NY 05:00) a nap megnevezése; az egyértelmű cél (London felfelé tört, az ázsiai csúcs fölött zárt → londoni csúcs) a kártya
     //  engedélyével (harm.prof) a bent lévő long közeli TP-jét igazítja. Az állapotfájlban marad (S.profil), így az újraszámolás is ugyanazt adja; csak a megállapítás utáni gyertyákra él
     try { const b15 = d.bars15.filter(b => b.t < Math.floor((lb + 300000) / 900000) * 900000).slice(-400), D = napAllasok(b15, nyClock(b15)), x = D[D.length - 1];
