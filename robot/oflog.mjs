@@ -6,6 +6,9 @@
 // Fájlok (robot/data/):
 //  of-<instId>-5m.jsonl – a lezárt vödrök (nyers adat, a későbbi méréshez és újraszámoláshoz)
 //  of-jelek.jsonl       – minden jel egyszer (idősík, jel, irány, szint, az ár a jelzéskor) – ebből mérjük majd, melyik működik
+// (2026-12-24 10:50, Zsófi: „Igen, csináld most.”) SPOT és OI: az x.raw termék (HYPE-USDT spot) csak nyers 5 perces vétel / eladás napló – nincs belőle jel,
+//  könyv, és a méret HYPE-ban van (nem szerződésben); a határidős termékek vödrében oi = a nyitott állomány (HYPE) a gyertya végén, oi0 = az elején.
+//  Külön feliratkozás-üzenetben, így ha a tőzsde visszautasítja, a meglévő order flow akkor is megy tovább.
 // Kereskedni NEM kereskedik belőle: csak napló és kijelzés.
 import fs from "fs";
 import path from "path";
@@ -38,7 +41,7 @@ export async function startOfLog({ dataDir, root, insts, log, onBdd }) {
     if (!b.n) return;                                       // kötés nélküli (csak könyv) vödör: nincs mit menteni
     const H = S.hist.get(id); H.push(b); if (H.length > 600) H.shift(); const M = S.all.get(id); if (M && !M.has(b.t)) M.set(b.t, { t: b.t, buy: b.buy, sell: b.sell });
     try { fs.appendFileSync(fileOf(id), JSON.stringify(b) + "\n"); } catch (e) { S.err = "írás: " + e.message; }
-    signals(id); }
+    if (!insts.find(x => x.instId === id).raw) signals(id); }
   function signals(id) {
     const H = S.hist.get(id), st = step(id), px = H[H.length - 1].c;
     for (const [tf, sec] of TFS) {
@@ -60,7 +63,8 @@ export async function startOfLog({ dataDir, root, insts, log, onBdd }) {
         if (e.k === "delta-div ▼" && /XPERP/.test(id)) { S.bdd.push(e); if (S.bdd.length > 20) S.bdd.shift(); if (onBdd) try { onBdd(e); } catch { } } } } }
   function connect() {
     let ws; try { ws = new WebSocket(WS_PUBLIC); } catch (e) { S.err = e.message; return; }
-    ws.onopen = () => { S.retry = 0; S.err = null; ws.send(JSON.stringify({ op: "subscribe", args: insts.flatMap(x => [{ channel: "trades", instId: x.instId }, { channel: "books5", instId: x.instId }]) }));
+    ws.onopen = () => { S.retry = 0; S.err = null; ws.send(JSON.stringify({ op: "subscribe", args: insts.filter(x => !x.raw).flatMap(x => [{ channel: "trades", instId: x.instId }, { channel: "books5", instId: x.instId }]) }));
+      for (const x of insts) try { ws.send(JSON.stringify({ op: "subscribe", args: [{ channel: x.raw ? "trades" : "open-interest", instId: x.instId }] })); } catch { }
       clearInterval(S.ping); S.ping = setInterval(() => { if (ws.readyState === 1) ws.send("ping"); }, 25000); };
     ws.onmessage = ev => { if (ev.data === "pong") return; let m; try { m = JSON.parse(ev.data); } catch { return; }
       if (m.event === "error") { S.err = m.msg || m.code; return; }
@@ -69,12 +73,13 @@ export async function startOfLog({ dataDir, root, insts, log, onBdd }) {
           const pb = +bids[0][0], qb = +bids[0][1], pa = +asks[0][0], qa = +asks[0][1], b = bucket(id, +r.ts || Date.now(), (pb + pa) / 2); if (!b) continue;
           const pr = S["bbo" + id]; if (pr) b.ofi += (pb >= pr.pb ? qb : 0) - (pb <= pr.pb ? pr.qb : 0) - (pa <= pr.pa ? qa : 0) + (pa >= pr.pa ? pr.qa : 0);
           S["bbo" + id] = { pb, qb, pa, qa }; } return; }
+      if (m.arg.channel === "open-interest") { const b = S.cur.get(id), d = m.data[m.data.length - 1], v = +d.oiCcy, ts = +d.ts; if (b && v > 0 && ts >= b.t && ts < b.t + BUCKET) { if (b.oi0 == null) b.oi0 = v; b.oi = v; } return; }
       if (m.arg.channel !== "trades") return;
       for (const r of m.data) { const ts = +r.ts, px = +r.px, sz = +r.sz, b = bucket(id, ts, px); if (!b) continue;
         if (!b.n) { b.o = b.h = b.l = px; } b.h = Math.max(b.h, px); b.l = Math.min(b.l, px); b.c = px; b.n += +(r.count || 1);
         const st = step(id), lv = (Math.round(px / st) * st).toFixed(st < 1 ? 2 : 0), f = b.fp[lv] || (b.fp[lv] = [0, 0]);
         if (r.side === "buy") { b.buy += sz; f[0] += sz; } else { b.sell += sz; f[1] += sz; }
-        S.n++; S.lastTs = ts; } };
+        if (!insts.find(x => x.instId === id).raw) { S.n++; S.lastTs = ts; } } };   // az „él” jelzést csak a határidős adat adja
     ws.onclose = () => { clearInterval(S.ping); S.retry++; setTimeout(connect, Math.min(30000, 1000 * S.retry)); };
     ws.onerror = () => { try { ws.close(); } catch { } };
   }
@@ -102,7 +107,7 @@ export async function startOfLog({ dataDir, root, insts, log, onBdd }) {
       return { walls, med: +med.toFixed(1), d1: dep(0.01), d2: dep(0.02), d5: dep(0.05), ext: L[L.length - 1][0] }; };
     const t = +j.ts || Date.now(), e = { t, inst: id, mid: +mid.toFixed(4), bb: bids[0][0], ba: asks[0][0], nb: bids.length, na: asks.length, b: side(bids, 1), a: side(asks, -1) };
     try { fs.appendFileSync(path.join(KDIR, `konyv-${id}-${new Date(t).toISOString().slice(0, 10)}.jsonl`), JSON.stringify(e) + "\n"); S.book.n++; S.book.last = t; S.book.err = null; } catch (er) { S.book.err = "írás: " + er.message; } }
-  setInterval(async () => { for (const x of insts) { try { await bookOnce(x.instId); } catch (e) { S.book.err = e.message; } } }, 60000);
+  setInterval(async () => { for (const x of insts) { if (x.raw) continue; try { await bookOnce(x.instId); } catch (e) { S.book.err = e.message; } } }, 60000);
   log("indulás", `order flow napló: ${insts.map(x => x.instId).join(", ")} → ${path.join(dataDir, "of-jelek.jsonl")} (jelek 5m/15m/1h), nyers 5 perces adat is`);
   // (2026-12-21) a lezárt 5 perces vödrök a kártyás söprés-megerősítéshez (js/sb.js, u.kind = "sopres"): at(id, t) → a t-kor kezdődő vödör
   // hist: a jelzésekhez – a most letelt, de még le nem zárt (új kötésre váró) vödör is benne van
