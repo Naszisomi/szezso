@@ -54,7 +54,7 @@ export async function makeEngine(cfg, f = okx) {
     pm,
     // (2026-12-05) be- és kifizetés: a stratégia a pénzmozgás pillanatától számol vele (paper.transfers, mint a Papír fülön)
     // (2026-12-10) kézi körzárás (Robot fül, PIN) – a stratégia is lezárja a kört, így nem nyitja újra
-    setManual(list) { localStorage.setItem("szezso.paper.manualClose", JSON.stringify((list || []).map(m => ({ t0: m.t0, dir: m.dir, T: m.T })))); },
+    setManual(list) { localStorage.setItem("szezso.paper.manualClose", JSON.stringify((list || []).map(m => ({ t0: m.t0, dir: m.dir, T: m.T, ...(m.p > 0 ? { p: m.p } : {}) })))); },
     setManualTp(list) { localStorage.setItem("szezso.paper.manualTp", JSON.stringify((list || []).map(m => ({ t0: m.t0, dir: m.dir, p: m.p, T: m.T })))); },   // (v5.27) TP átállítása (Robot fül, PIN)
     // (2026-12-17, Zsófi: „a robotnak is látnia kellett”) az app Elemzés kártyái és rajzai – a Robot fülről PIN-nel küldve
     setAnalysis(list) { localStorage.setItem("szezso.elemzes.HYPE", JSON.stringify(list || [])); },
