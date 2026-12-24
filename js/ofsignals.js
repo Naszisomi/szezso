@@ -34,7 +34,8 @@ export function ofAggregate(of, sec, step) {
   return out;
 }
 
-export function ofSignals(A, step) {
+// minv (v5.25): a footprint-túlsúly csak akkor számít, ha a túlsúlyos oldal legalább a gyertya volumenének minv-szerese (0 = nincs szűrő)
+export function ofSignals(A, step, minv = 0) {
   const sig = [], zones = [], ua = [], key = p => p.toFixed(step < 1 ? 2 : 0);
   const atr = []; { let p = null; for (let i = 0; i < A.length; i++) { const b = A[i], tr = i ? Math.max(b.h - b.l, Math.abs(b.h - A[i - 1].c), Math.abs(b.l - A[i - 1].c)) : b.h - b.l; p = p == null ? tr : (p * 13 + tr) / 14; atr.push(p); } }
   const piv = [];
@@ -50,11 +51,11 @@ export function ofSignals(A, step) {
       if (L.every(x => x.v > 0 && x.delta >= 0.3 * x.v) && b.h <= Math.max(A[i - 3].h, A[i - 2].h, A[i - 1].h)) sig.push({ i, k: "vevők kifulladtak", dir: -1, p: b.h });
       if (L.every(x => x.v > 0 && -x.delta >= 0.3 * x.v) && b.l >= Math.min(A[i - 3].l, A[i - 2].l, A[i - 1].l)) sig.push({ i, k: "eladók kifulladtak", dir: 1, p: b.l }); }
     // diagonális / stacked imbalance
-    const lv = b.levels; let run = { d: 0, n: 0, lo: null, hi: null };
+    const lv = b.levels, lim = minv * b.v; let run = { d: 0, n: 0, lo: null, hi: null };
     const close = () => { if (run.n >= 3) zones.push({ i, dir: run.d, lo: run.lo, hi: run.hi, t: b.t }); run = { d: 0, n: 0, lo: null, hi: null }; };
     for (let k = 1; k < lv.length; k++) {
       const up = b.fp[key(lv[k])], dn = b.fp[key(lv[k - 1])];
-      const d = up[0] >= 3 * Math.max(dn[1], 1e-9) && up[0] > 0 ? 1 : dn[1] >= 3 * Math.max(up[0], 1e-9) && dn[1] > 0 ? -1 : 0;
+      const d = minv && lv[k] - lv[k - 1] > step * 1.5 ? 0 : up[0] >= 3 * Math.max(dn[1], 1e-9) && up[0] > 0 && up[0] >= lim ? 1 : dn[1] >= 3 * Math.max(up[0], 1e-9) && dn[1] > 0 && dn[1] >= lim ? -1 : 0;
       if (d && d === run.d && Math.abs(lv[k] - run.hi) <= step * 1.5) { run.n++; run.hi = lv[k]; } else { close(); if (d) run = { d, n: 1, lo: lv[k - 1], hi: lv[k] }; }
     }
     close();

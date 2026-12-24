@@ -60,7 +60,7 @@ function impulse(Q, dir) {   // Q: 6 pont (0..5); vissza: null (szabálysértés
 // a korrekció osztályozása: A-B kész → milyen C várható
 function abcTargets(pA0, pA, pB, dir) {   // dir: a korrekció iránya (A iránya)
   const a = Math.abs(pA - pA0), b = Math.abs(pB - pA), r = b / a;
-  if (r > 1) return { kind: "táguló lapos (expanded flat)", C: [pB + dir * 1.618 * a, pB + dir * 1.272 * a], N: ["C? (1,618 × A)", "C? (1,272 × A)"], r };
+  if (r > 1.05) return { kind: "táguló lapos (expanded flat)", C: [pB + dir * 1.618 * a, pB + dir * 1.272 * a], N: ["C? (1,618 × A)", "C? (1,272 × A)"], r };
   if (r >= 0.9) return { kind: "lapos (flat)", C: [pB + dir * 1.0 * a, pB + dir * 1.272 * a], N: ["C? (= A)", "C? (1,272 × A)"], r };
   return { kind: "cikkcakk (zigzag)", C: [pB + dir * 1.0 * a, pB + dir * 1.618 * a], N: ["C? (= A)", "C? (1,618 × A)"], r }; }
 

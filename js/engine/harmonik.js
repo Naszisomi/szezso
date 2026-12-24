@@ -8,6 +8,7 @@ import { zigzag, HARM } from "./patterns.js";
 import { rsi, kdj } from "./osc.js";
 import { ofAggregate, ofSignals } from "../ofsignals.js";
 import { computeGaps, atr, GAP_DEFAULTS } from "./gaps.js";
+import { vtMost, VT } from "./visszateszt.js";
 
 export const LENS = [3, 5, 8, 13], TOL = 0.05;
 const NEV = { Gartley: "Gartley", Bat: "Denevér (Bat)", Butterfly: "Pillangó (Butterfly)", Crab: "Rák (Crab)", "Deep Crab": "Mély rák (Deep Crab)", Shark: "Cápa (Shark)", Cypher: "Cypher", "AB=CD": "AB=CD" };
@@ -56,9 +57,11 @@ export function harmScan(all, { look = 300, lens = LENS } = {}) {
 export function rkJel(b15) { const B = b15.filter(b => b.done !== false), R = rsi(B.map(b => b.c)), J = kdj(B).J, r = { 1: false, "-1": false };
   for (let i = Math.max(0, B.length - 4); i < B.length; i++) { if (R[i] == null || isNaN(R[i])) continue; if (R[i] < 30 && J[i] < 15) r[1] = true; if (R[i] > 70 && J[i] > 85) r[-1] = true; } return r; }
 // order flow: az utolsó 2 lezárt 15 perces gyertyán egyirányú footprint-túlsúly (3 egymás utáni szint), vagy legalább 2 különböző fordulójel
+// (v5.25, Zsófi 2026-12-24 14:12: „Igen.”) az ERŐS jelzés order flow-ja apró kötés nélkül (1 %) számol: 47 → 57 % (100 nap); a NAGYON ERŐS (ebből kereskedik) marad a régi
+export const OF_ERO = 0.01;
 const FORD = new Set(["elnyelés", "vevők kifulladtak", "eladók kifulladtak", "CVD-div ▲", "CVD-div ▼", "delta-div ▲", "delta-div ▼"]);
-export function ofJel(of5, T, step = 0.01) { const r = { 1: false, "-1": false, van: false }, A = ofAggregate((of5 || []).filter(x => x.t < T), 900, step); if (A.length < 12) return r;
-  const S = ofSignals(A, step), f = new Set(A.map((b, i) => b.t + 900000 > T - 1800000 && b.t + 900000 <= T ? i : -1).filter(i => i >= 0)); r.van = f.size > 0;
+export function ofJel(of5, T, step = 0.01, minv = 0) { const r = { 1: false, "-1": false, van: false }, A = ofAggregate((of5 || []).filter(x => x.t < T), 900, step); if (A.length < 12) return r;
+  const S = ofSignals(A, step, minv), f = new Set(A.map((b, i) => b.t + 900000 > T - 1800000 && b.t + 900000 <= T ? i : -1).filter(i => i >= 0)); r.van = f.size > 0;
   for (const d of [1, -1]) { const o = new Set(S.sig.filter(s => f.has(s.i) && s.dir === d && FORD.has(s.k)).map(s => s.k)); let fp = false;
     for (const i of f) { const b = A[i]; if (d > 0 ? b.buy >= 2 * b.sell : b.sell >= 2 * b.buy) o.add("delta2x"); const Z = S.zall.filter(z => z.i === i); if (Z.some(z => z.dir === d) && !Z.some(z => z.dir === -d)) fp = true; }
     r[d] = fp || o.size >= 2; } return r; }
@@ -87,10 +90,11 @@ function kovet(st, uz, sets, x, k0, T) { const v = st.k[k0]; if (!v) return; con
 const NEVH = { "-1": "medve", 1: "bika" }, f3 = x => x.toFixed(3).replace(".", ",");
 // Telegram-figyelő: 15 percenként; `st` = { l: {kulcs: idő}, e: {kulcs: idő} } (a robot állapotában marad); visszaadja az üzeneteket
 export function harmFigyelo(sets, of5, st, T, elso = false) {
-  const uz = [], b15 = sets["15m"] || [], rk = rkJel(b15), of = ofJel(of5, T), sz = szedes1D(b15, T), rs = resek(sets, T), nagy = { 1: [], "-1": [] }, uj = { 1: [], "-1": [] }, er = { 1: [], "-1": [] }, elo = [];
+  const uz = [], b15 = sets["15m"] || [], rk = rkJel(b15), of = ofJel(of5, T), ofE = ofJel(of5, T, 0.01, OF_ERO), sz = szedes1D(b15, T), rs = resek(sets, T), nagy = { 1: [], "-1": [] }, uj = { 1: [], "-1": [] }, er = { 1: [], "-1": [] }, elo = [];
   // (v5.16, Zsófi 2026-12-24 07:31: „A formaváltást a kereskedéses jelzéseknél is nézni kell.”) a kulcsban a forma neve is benne van: ha a csúcs / alj továbbmegy, és a
   //  Gartleyből AB=CD lesz, az új jelzés (üzenet és kereskedés egyaránt). regi: a v5.15 kulcsai (név nélkül) egyszer átíródnak, így a frissítés nem jelez újra
   const regi = st.v !== 2; st.v = 2; st.n = st.n || {}; st.f = st.f || {}; st.k = st.k || {}; uz.kov = [];
+  const vElso = !st.vk; st.vk = st.vk || {}; st.vf = (st.vf || []).filter(x => T - x.T < VT.ora * 3600000); st.vd = st.vd || {};   // (v5.25) a friss formák a visszateszthez: az első érvényes észlelés szintjeivel
   for (const [tf, B] of Object.entries(sets)) { const { bars, L } = harmScan(B || []); if (!bars.length) continue;
     // (v5.24, Zsófi 2026-12-24 12:56: „hogyan olvassa a robot a jeleket … lehet, hogy azt is lehet pontosítani”) minden idősík formáját a VALÓDI, most zárt 15 perces ár és az azóta futott
     //  15 perces gyertyák ellenőrzik (eddig a 4h / 1h forma a saját utolsó zárt gyertyájáig látott): ami közben elérte a TP1-et vagy érvénytelen lett, vagy a TP1 0,3 %-on belül van, arra nincs jel
@@ -99,22 +103,30 @@ export function harmFigyelo(sets, of5, st, T, elso = false) {
       if (!f.hit[0] && f.dir * (f.tps[0] - px) < 0.003 * px) f.hit[0] = T; }
     for (const f of L) { const k0 = tf + "|" + f.key, k = k0 + "|" + f.ids.join("+"); for (const o of [st.l, st.e, st.n]) if (regi && o[k0] && !o[k]) o[k] = o[k0];
       kovet(st, uz, sets, { ...f, tf, px }, k0, T); if (!f.el || f.hit[0] || f.dir * (px - f.inval) <= 0) { if (!st.l[k]) st.l[k] = T; continue; }
-      const x = { ...f, tf, px, k0, volt: st.f[k0] && st.f[k0] !== f.nev ? st.f[k0] : null }; elo.push(x); const s = rk[f.dir] && of[f.dir]; if (st.f[k0] !== f.nev) st.f[k0] = f.nev;
+      if (!st.vk[k]) { const t0 = vElso ? st.l[k] || 0 : T; st.vk[k] = t0 || T; if (t0 && T - t0 < VT.ora * 3600000) st.vf.push({ T: t0, dir: f.dir, tps: f.tps, inval: f.inval, D: f.pts[4].p, pts: [0, 0, 0, { p: f.pts[3].p }, { p: f.pts[4].p }], nev: f.nev, tf, k0 }); }
+      const x = { ...f, tf, px, k0, volt: st.f[k0] && st.f[k0] !== f.nev ? st.f[k0] : null }; elo.push(x); const s = rk[f.dir] && ofE[f.dir]; if (st.f[k0] !== f.nev) st.f[k0] = f.nev;
       if (sz[f.dir] != null && of[f.dir] && !st.n[k]) { st.n[k] = st.l[k] = T; if (s) st.e[k] = T; nagy[f.dir].push(x); continue; }
       if (s && !st.e[k]) { st.e[k] = st.l[k] = T; er[f.dir].push(x); } else if (!st.l[k]) { st.l[k] = T; uj[f.dir].push(x); } } }
-  for (const o of [st.l, st.e, st.n || {}]) for (const k in o) if (T - o[k] > 90 * 86400000) delete o[k];
+  for (const o of [st.l, st.e, st.n || {}, st.vk, st.vd]) for (const k in o) if (T - o[k] > 90 * 86400000) delete o[k];
   for (const k in st.f) if (!Object.keys(st.l).some(z => z.startsWith(k + "|"))) delete st.f[k]; for (const k in st.k) if (T - st.k[k].T > 90 * 86400000) delete st.k[k];
   const sor = x => `${x.nev} · ${x.tf}${x.volt ? ` (formaváltás: eddig ${x.volt})` : ""}\nD ${x.dir < 0 ? "(tető)" : "(alj)"}: ${f3(x.pts[4].p)}\nTP1 közepe ${f3(x.tps[0])} · TP2 rövidebb oldal OB-törzse ${f3(x.tps[1])} · TP3 forma ${x.dir < 0 ? "alja" : "teteje"} ${f3(x.tps[2])}\nérvénytelen: ${f3(x.inval)} ${x.dir < 0 ? "fölött" : "alatt"}`;
-  const jel = d => `RSI-KDJ (15m): ${rk[d] ? "✓" : "–"} · order flow (15m): ${of.van ? of[d] ? "✓" : "–" : "nincs adat"}\ntegnapi 1D ${d < 0 ? "tető" : "alj"} kiszedve: ${sz[d] != null ? "✓ " + f3(sz[d]) : "–"} · rés: ${rs[d].length ? "✓ " + rs[d].join(", ") : "–"}`,
+  const jel = (d, F = of) => `RSI-KDJ (15m): ${rk[d] ? "✓" : "–"} · order flow (15m): ${F.van ? F[d] ? "✓" : "–" : "nincs adat"}\ntegnapi 1D ${d < 0 ? "tető" : "alj"} kiszedve: ${sz[d] != null ? "✓ " + f3(sz[d]) : "–"} · rés: ${rs[d].length ? "✓ " + rs[d].join(", ") : "–"}`,
     // kész terv (Zsófi, 2026-12-23 22:17: „simán be kehet tenni shortot dcaval, inverzben longot dcaval”): 1 : 1 : 2 arány; DCA1–2 = az érvénytelen szint és a D + a C–D 27,2 %-a
     terv = x => { const dc = harmDca(x); return `TERV (${x.tf}): ${x.dir < 0 ? "short" : "long"} ${f3(x.px)} · DCA1 ${f3(dc[0])} · DCA2 ${f3(dc[1])} (1 : 1 : 2)\nTP ${x.tps.map(f3).join(" / ")} · DCA után, TP nélkül: kiszállás a forma ${x.dir < 0 ? "tetejénél" : "aljánál"}, ${f3(x.pts[4].p)}`; },
     veg = "csak jelzés – a robot nem kereskedik belőle";
   // a kereskedéshez (kártya: harm): irányonként a legelső forma szintjei; sz = 2: NAGYON ERŐS, 1: ERŐS
   uz.jel = []; if (!elso) for (const d of [-1, 1]) for (const [L, z] of [[nagy[d], 2], [er[d], 1]]) if (L.length && !uz.jel.some(j => j.dir === d)) { const x = L[0]; uz.jel.push({ T, dir: d, sz: z, px: x.px, D: x.pts[4].p, dcas: harmDca(x).map(v => +v.toFixed(3)), tps: x.tps.map(v => +v.toFixed(3)), nev: `${x.nev} ${x.tf}`, k: x.k0, tp1r: tp1Res(sets, x) }); st.k[x.k0] = { T, dir: d, D: x.pts[4].p, tps: x.tps.map(v => +v.toFixed(3)) }; }
+  // (v5.25, Zsófi 2026-12-24 14:14: „jó metódus a formák hangsúlyozásánál” · 14:40: „Építsd be.”) FORMA + VISSZATESZT: a letört vonal elutasítása 4 órán belüli formával egy irányba. A jel sz = 2
+  //  (mint a NAGYON ERŐS), de vt = 1: csak az a kártya kereskedi, amelyiken harm.vt is van. Ha ugyanakkor NAGYON ERŐS jel is van arra, az az egy számít
+  const vtj = []; if (!elso && b15.length) { const px = b15[b15.length - 1].c, V = vtMost(b15); for (const d of [-1, 1]) { const v = V.filter(x => x.dir === d); if (!v.length || nagy[d].length) continue;
+    const x = st.vf.filter(q => q.dir === d).pop(); if (!x) continue; const kv = `${x.T}|${x.tf}|${d}`, dc = harmDca(x); if (st.vd[kv] || d * (x.tps[0] - px) < 0.003 * px || d * (px - dc[0]) <= 0) continue; st.vd[kv] = T;
+    const j = { T, dir: d, sz: 2, vt: 1, px, D: x.D, dcas: dc.map(q => +q.toFixed(3)), tps: x.tps.map(q => +q.toFixed(3)), nev: `visszateszt + ${x.nev} ${x.tf}`, k: "v|" + x.k0, tp1r: tp1Res(sets, { ...x, px }) }; vtj.push({ j, x: { ...x, px }, v: v.sort((g, h) => h.t1 - g.t1)[0] }); } }
+  uz.jel.push(...vtj.map(q => q.j));
   uz.jel.push(...uz.kov.filter(u => !uz.jel.some(j => j.k === u.k)));
   if (elso) { if (elo.length) uz.push({ t: "🔷 HARMONIKUS FORMÁK – most élnek", s: elo.map(x => `${NEVH[x.dir]} ${sor(x)}`).join("\n\n") + `\n\n${veg}` }); return uz; }
+  for (const { j, x, v } of vtj) uz.push({ vt: 1, dir: j.dir, t: `🔶 FORMA + VISSZATESZT ${j.dir < 0 ? "LEFELÉ" : "FELFELÉ"} – a letört vonalat az ár visszatesztelte és elutasította`, s: `ár: ${f3(j.px)}\nvonal most: ${f3(v.p)} (${f3(v.p1)} → ${f3(v.p2)})\nforma: ${x.nev} · ${x.tf}, D ${f3(x.D)}\n\n${jel(j.dir)}\n\n${terv(x)}\nha a kártya engedi: ugyanúgy kezeli, mint a NAGYON ERŐS jelet (külön üzenettel)` });
   for (const d of [-1, 1]) { if (nagy[d].length) uz.push({ t: `🔥🔥 NAGYON ERŐS JELZÉS ${d < 0 ? "LEFELÉ" : "FELFELÉ"} – harmonikus + order flow + tegnapi 1D kiszedve`, s: `ár: ${f3(nagy[d][0].px)}\n${nagy[d].map(sor).join("\n\n")}\n\n${jel(d)}\n\n${terv(nagy[d][0])}\nha a kártya engedi: a bent lévő azonos irányú kört egészíti ki; ha nincs ilyen, itt nyit, és a legközelebbi limit lesz a DCA-ja (külön üzenettel)` });
-    if (er[d].length) uz.push({ t: `🔥 ERŐS JELZÉS ${d < 0 ? "LEFELÉ" : "FELFELÉ"} – harmonikus + RSI-KDJ + order flow`, s: `ár: ${f3(er[d][0].px)}\n${er[d].map(sor).join("\n\n")}\n\n${jel(d)}\n\n${terv(er[d][0])}\n${veg}` });
+    if (er[d].length) uz.push({ t: `🔥 ERŐS JELZÉS ${d < 0 ? "LEFELÉ" : "FELFELÉ"} – harmonikus + RSI-KDJ + order flow`, s: `ár: ${f3(er[d][0].px)}\n${er[d].map(sor).join("\n\n")}\n\n${jel(d, ofE)}\n\n${terv(er[d][0])}\n${veg}` });
     if (uj[d].length) uz.push({ t: `🔷 HARMONIKUS – ${NEVH[d]} ${[...new Set(uj[d].map(x => x.nev))].join(", ")}`, s: `ár: ${f3(uj[d][0].px)}\n${uj[d].map(sor).join("\n\n")}\n\n${jel(d)}\n${veg}` }); }
   return uz;
 }
@@ -131,7 +143,7 @@ export function harmHatas(j, trades) { const o = [];
 export function harmLayer(all, barSec, of5 = null) {
   const items = [], { bars, L } = harmScan(all); if (!bars.length) return items;
   const last = bars[bars.length - 1].t, veg = last + barSec * 1000 * 14, kesz = L.filter(f => !f.el && f.hit[0]).slice(0, 1), T = last + barSec * 1000;
-  let rk = null, of = null; if (barSec === 900) { try { rk = rkJel(bars); of = of5 ? ofJel(of5, T) : null; } catch (e) { /* megerősítés nélkül is rajzol */ } }
+  let rk = null, of = null; if (barSec === 900) { try { rk = rkJel(bars); of = of5 ? ofJel(of5, T, 0.01, OF_ERO) : null; } catch (e) { /* megerősítés nélkül is rajzol */ } }
   for (const f of [...L.filter(x => x.el).slice(0, 3), ...kesz]) { const col = !f.el ? "#787B86" : f.dir < 0 ? "#C2185B" : "#00897B", P = f.pts, D = P[4], fent = q => q.n === "X" || q.n === "B" || q.n === "D" ? f.dir < 0 : f.dir > 0;
     for (let k = 1; k < 5; k++) items.push({ type: "line", t1: P[k - 1].t, p1: P[k - 1].p, t2: P[k].t, p2: P[k].p, color: col, width: 2, style: "solid" });
     for (const [a, b] of [[0, 2], [2, 4]]) items.push({ type: "line", t1: P[a].t, p1: P[a].p, t2: P[b].t, p2: P[b].p, color: col, width: 1, style: "dotted" });

@@ -917,9 +917,11 @@ export function* simulateSBGen(bars, cfg) {
       out.push({ p: +(L.ref * (1 - d * L.G[i])).toFixed(3), units: k / t.unit, why: `DCA${i + 1} (csúszó lánc)`, nd: i + 1 }); cum += k; } t.legs = out; }
   function lancTp(t) { const L = t.lanc, a = ravg(t), lv = L.nd === 0 || (L.nd < 2 && L.off && L.st > 0) ? [L.t1, L.t2][L.st] : L.nd === 1 ? [L.D, L.t1][L.st] : 0;
     t.cTps = lv > 0 && t.dir * (lv - a) > a * 0.0014 ? [{ p: lv, pct: [60, 62.5][L.st] }] : []; t.cTpI = 0; cardTpNow(t); }
+  // (v5.25, Zsófi 2026-12-24 14:40: „Építsd be.”) a forma + visszateszt jel (j.vt) csak akkor él, ha az akkor érvényes kártyán C.harm.vt = 1
+  const harmJ = T => { if (typeof cfg.harmAt !== "function") return []; const L = cfg.harmAt(T) || []; if (!L.some(j => j.vt)) return L; const C = cfg.elemAct ? cfg.elemAct(T) : null, vt = !!(C && C.harm && C.harm.vt); return L.filter(j => !j.vt || vt); };
   function lancPart(t, x, b) { const L = t.lanc; L.st++; L.lc = b.t; L.ref = x; L.nd = 0; L.off = true; lancLegs(t); lancTp(t); }   // a részzárás UTÁN hívandó
   function lancBuy(t, q, b, why, nd) { q = lr1(q); if (q < 0.1) return false; t.legs = [...t.legs.slice(0, t.filled), { p: +b.c.toFixed(3), units: q / t.unit, why, nd }]; fill(t, t.filled, b, TAKER_); t.lanc.nf = t.filled; return true; }
-  function lancStep(t, b, noLv) { const L = t.lanc, d = t.dir, T = b.t + 300000, t15 = T % 900000 === 0, bad = d > 0 ? b.l : b.h, gd = d > 0 ? b.h : b.l, J = t15 && typeof cfg.harmAt === "function" ? cfg.harmAt(T) || [] : []; let f = t.lastFill === b.t;
+  function lancStep(t, b, noLv) { const L = t.lanc, d = t.dir, T = b.t + 300000, t15 = T % 900000 === 0, bad = d > 0 ? b.l : b.h, gd = d > 0 ? b.h : b.l, J = t15 ? harmJ(T) : []; let f = t.lastFill === b.t;
     // (v5.16, Zsófi 2026-12-24 07:31: „A formaváltást a kereskedéses jelzéseknél is nézni kell.”) ha a láncot indító forma csúcsa / alja továbbment vagy a forma átváltott, a célok is mennek vele
     { const u = J.find(j => j.k && j.k === L.k && j.dir === d); if (u) { L.D = u.D; L.t1 = L.res && u.tp1r > 0 ? u.tp1r : u.tps[0]; L.t2 = u.tps[1]; } }
     if (t.filled !== L.nf) { const l = t.legs[t.filled - 1]; if (l && l.nd != null) L.nd = l.nd; L.st = 0; L.nf = t.filled; }   // a láb-kitöltő is tölthette
@@ -980,7 +982,7 @@ export function* simulateSBGen(bars, cfg) {
       //  ha a létra k-adik DCA-lába (0 = belépő) töltött, a fix TP-k MELLETT a dinamikus TP is él (az első 15m RSI-KDJ ellenjel, ha a kör a valódi
       //  átlagárhoz képest legalább 2 × (maker + taker) nyereségben van) – az érvénytelenedéstől függetlenül; mínuszban soha nem zár
       if (t.harmF > 0 && t.filled > t.harmF && t.open > 0 && t.lastFill !== b.t && (b.t + 300000) % 900000 === 0 && b.t - (t.harmPz || 0) >= 14400000 && d * (b.c - ravg(t)) >= ravg(t) * (MAKER + TAKER_) * 2) {
-        const T0 = b.t + 300000, jl = typeof cfg.harmAt === "function" ? (cfg.harmAt(T0) || []).find(j => j.dir === -d && j.sz > 0) : null, rk = t.harmS !== "er" && kdjOpp(d, T0), er = t.harmS !== "rk" && jl;
+        const T0 = b.t + 300000, jl = harmJ(T0).find(j => j.dir === -d && j.sz > 0) || null, rk = t.harmS !== "er" && kdjOpp(d, T0), er = t.harmS !== "rk" && jl;
         if (rk || er) { t.harmPz = b.t; const q0 = t.legs[0].units * t.unit, q = t.open * (1 - t.harmQ) < q0 * 0.5 ? t.open : Math.round(t.open * t.harmQ * 10) / 10; closePart(t, Math.min(q, t.open), b.c, b, `Elemzés: részzárás nyereségben, erős jelre (${er ? jl.nev : "RSI-KDJ"})`, TAKER_); if (!(t.open > 0)) continue; } }
       const dynL = t.cDynL > 0 && t.filled - (t.cPlus || 0) > t.cDynL && !(t.harmF > 0 && t.filled > t.harmF);
       if (((t.cDyn && t.cInvHit) || dynL) && t.open > 0 && (b.t + 300000) % 900000 === 0 && kdjOpp(d, b.t + 300000) && d * (b.c - ravg(t)) >= ravg(t) * (MAKER + TAKER_) * 2) { const an = cardAnchQ(t), dq = Math.round((t.open - an) * 10) / 10;
@@ -1006,7 +1008,7 @@ export function* simulateSBGen(bars, cfg) {
     //  (v5.15, Zsófi 2026-12-24 00:44: „Ugyanott nem szeretnék kettő ugyanolyan irányú kereskedést. Azért minimum 4, de ha lehet, 5 dollár különbség legyen az
     //  entryk között.”) C.harm.min: legalább ennyi $ a nyitott azonos irányú kártyás körök belépőjétől (így több is lehet egyszerre), C.harm.minL: a még ki nem
     //  töltött limitbelépőktől; a söprés utáni belépő sem nyílik nyitott harmonikus körhöz minL-nél közelebb. C.harm.res: TP1 a közép előtti résnél
-    if (C.harm && +C.harm.qty > 0 && typeof cfg.harmAt === "function") for (const j of cfg.harmAt(b.t + 300000) || []) {
+    if (C.harm && +C.harm.qty > 0 && typeof cfg.harmAt === "function") for (const j of (cfg.harmAt(b.t + 300000) || []).filter(j => !j.vt || C.harm.vt)) {
       // (v5.15, Zsófi 2026-12-24 01:06–01:10: „igen jó megerősítést adjon a meglévő kereskedéshez, ha van bent, illetve a piachoz tudja igazítani azt” · „Nyithat, mert
       //  short nincs bent, csak a meglevő stratégiával ne ütközzön”) C.harm.ig: a nyitott kártyás körök igazítása. Azonos irány, C.harm.min $-on belül: a következő
       //  DCA most, piacon, ha az ár jobb az átlagnál. Ellenirány: a hátralévő DCA-k a forma TP2 / TP3 szintjére. Csak a belépő legfeljebb kétszeresét kitevő lábakat
