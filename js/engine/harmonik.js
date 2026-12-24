@@ -70,11 +70,17 @@ export function szedes1D(b15, T) { const B = b15.filter(b => b.done !== false &&
   if (Math.min(...W.map(b => b.l)) < yl && px > yl) r[1] = yl; if (Math.max(...W.map(b => b.h)) > yh && px < yh) r[-1] = yh; return r; }
 // melyik nyitott résnél fordult (az utolsó óra szélső ára ±0,1 %-on belül egy legalább 1 órája nyitott résnél) – 4h, 1h, 15m
 function resek(sets, T) { const b15 = (sets["15m"] || []).filter(b => b.done !== false).slice(-4), r = { 1: [], "-1": [] }; if (!b15.length) return r; const px = b15[b15.length - 1].c;
-  for (const [tf, sec] of [["4h", 14400], ["1h", 3600], ["15m", 900]]) { const B = (sets[tf] || []).filter(b => b.done !== false).slice(-600); if (B.length < 20) continue; const G = computeGaps(B, sec, atr(B), { ...GAP_DEFAULTS, max: 1e9 });
+  for (const [tf, sec] of [["4h", 14400], ["1h", 3600], ["15m", 900]]) { const B = (sets[tf] || []).filter(b => b.done !== false).slice(-600).map(b => b.done ? b : { ...b, done: true }); if (B.length < 20) continue; const G = computeGaps(B, sec, atr(B), { ...GAP_DEFAULTS, max: 1e9 });
     for (const d of [1, -1]) { const ex = d > 0 ? Math.min(...b15.map(b => b.l)) : Math.max(...b15.map(b => b.h)), g = G.filter(x => B[x.i].t + sec * 1000 <= T - 3600000 && ex >= x.bot * 0.999 && ex <= x.top * 1.001 && (d > 0 ? px > x.bot : px < x.top)).pop(); if (g) r[d].push(`${tf} ${f3(g.bot)}–${f3(g.top)}`); } } return r; }
 
 // a harmonikus kör két DCA-szintje: az érvénytelen szint és a D + a C–D 27,2 %-a (a közelebbi az első)
 export const harmDca = x => { const v = x.dir < 0 ? 1 : -1; return [x.inval, x.pts[4].p + v * 0.272 * Math.abs(x.pts[4].p - x.pts[3].p)].sort((a, b) => v * (a - b)); };
+// TP1 a közép helyett a közép és az ár közti rés előtt (Zsófi, 2026-12-24 00:44: „lehet nem pont a közepe, ha van felette így rés, és megvan a kellő
+//  ártávolság a nyereségesség miatt”): a középhez legközelebbi nyitott 4h / 1h / 15m rés, legfeljebb 1 %-ra a középtől, és az ártól legalább 1,2 %-ra
+function tp1Res(sets, x) { const d = x.dir, B0 = x.tps[0]; let best = null;
+  for (const [tf, sec] of [["4h", 14400], ["1h", 3600], ["15m", 900]]) { const B = (sets[tf] || []).filter(b => b.done !== false).slice(-600).map(b => b.done ? b : { ...b, done: true }); if (B.length < 20) continue;
+    for (const g of computeGaps(B, sec, atr(B), { ...GAP_DEFAULTS, max: 1e9 })) { const e = d < 0 ? g.top : g.bot; if (d * (B0 - e) <= 0 || Math.abs(e / B0 - 1) > 0.01) continue; const p = e - d * 0.0002 * e; if (d * (p - x.px) < 0.012 * x.px) continue; if (best == null || d * (p - best) > 0) best = p; } }
+  return best == null ? null : +best.toFixed(3); }
 const NEVH = { "-1": "medve", 1: "bika" }, f3 = x => x.toFixed(3).replace(".", ",");
 // Telegram-figyelő: 15 percenként; `st` = { l: {kulcs: idő}, e: {kulcs: idő} } (a robot állapotában marad); visszaadja az üzeneteket
 export function harmFigyelo(sets, of5, st, T, elso = false) {
@@ -91,13 +97,21 @@ export function harmFigyelo(sets, of5, st, T, elso = false) {
     terv = x => { const dc = harmDca(x); return `TERV (${x.tf}): ${x.dir < 0 ? "short" : "long"} ${f3(x.px)} · DCA1 ${f3(dc[0])} · DCA2 ${f3(dc[1])} (1 : 1 : 2)\nTP ${x.tps.map(f3).join(" / ")} · DCA után, TP nélkül: kiszállás a forma ${x.dir < 0 ? "tetejénél" : "aljánál"}, ${f3(x.pts[4].p)}`; },
     veg = "csak jelzés – a robot nem kereskedik belőle";
   // a kereskedéshez (kártya: harm): irányonként a legelső forma szintjei; sz = 2: NAGYON ERŐS, 1: ERŐS
-  uz.jel = []; if (!elso) for (const d of [-1, 1]) for (const [L, z] of [[nagy[d], 2], [er[d], 1]]) if (L.length && !uz.jel.some(j => j.dir === d)) { const x = L[0]; uz.jel.push({ T, dir: d, sz: z, px: x.px, D: x.pts[4].p, dcas: harmDca(x).map(v => +v.toFixed(3)), tps: x.tps.map(v => +v.toFixed(3)), nev: `${x.nev} ${x.tf}` }); }
+  uz.jel = []; if (!elso) for (const d of [-1, 1]) for (const [L, z] of [[nagy[d], 2], [er[d], 1]]) if (L.length && !uz.jel.some(j => j.dir === d)) { const x = L[0]; uz.jel.push({ T, dir: d, sz: z, px: x.px, D: x.pts[4].p, dcas: harmDca(x).map(v => +v.toFixed(3)), tps: x.tps.map(v => +v.toFixed(3)), nev: `${x.nev} ${x.tf}`, tp1r: tp1Res(sets, x) }); }
   if (elso) { if (elo.length) uz.push({ t: "🔷 HARMONIKUS FORMÁK – most élnek", s: elo.map(x => `${NEVH[x.dir]} ${sor(x)}`).join("\n\n") + `\n\n${veg}` }); return uz; }
-  for (const d of [-1, 1]) { if (nagy[d].length) uz.push({ t: `🔥🔥 NAGYON ERŐS JELZÉS ${d < 0 ? "LEFELÉ" : "FELFELÉ"} – harmonikus + order flow + tegnapi 1D kiszedve`, s: `ár: ${f3(nagy[d][0].px)}\n${nagy[d].map(sor).join("\n\n")}\n\n${jel(d)}\n\n${terv(nagy[d][0])}\n${veg}` });
+  for (const d of [-1, 1]) { if (nagy[d].length) uz.push({ t: `🔥🔥 NAGYON ERŐS JELZÉS ${d < 0 ? "LEFELÉ" : "FELFELÉ"} – harmonikus + order flow + tegnapi 1D kiszedve`, s: `ár: ${f3(nagy[d][0].px)}\n${nagy[d].map(sor).join("\n\n")}\n\n${jel(d)}\n\n${terv(nagy[d][0])}\nha a kártya engedi ezt az irányt, a robot harmonikus kört nyit (külön BELÉPÉS üzenettel)` });
     if (er[d].length) uz.push({ t: `🔥 ERŐS JELZÉS ${d < 0 ? "LEFELÉ" : "FELFELÉ"} – harmonikus + RSI-KDJ + order flow`, s: `ár: ${f3(er[d][0].px)}\n${er[d].map(sor).join("\n\n")}\n\n${jel(d)}\n\n${terv(er[d][0])}\n${veg}` });
     if (uj[d].length) uz.push({ t: `🔷 HARMONIKUS – ${NEVH[d]} ${[...new Set(uj[d].map(x => x.nev))].join(", ")}`, s: `ár: ${f3(uj[d][0].px)}\n${uj[d].map(sor).join("\n\n")}\n\n${jel(d)}\n${veg}` }); }
   return uz;
 }
+
+// mit jelent a jel a nyitott körökre – CSAK JAVASLAT a Telegram-üzenetben (Zsófi, 2026-12-24 00:44: „az ilyen jelzés hatással lehetne a bentlevő kereskedésre,
+//  tpileg, dcailag is”). Az önműködő zárás ellenirányú jelre a mérésben rontott (100 nap: 439 $ az 1 243 $ helyett), ezért a robot magától nem nyúl a körhöz
+export function harmHatas(j, trades) { const o = [];
+  for (const t of trades || []) { const p0 = t.p0 || t.avg; if (!(t.open > 0) || !(p0 > 0)) continue; const n = t.dir > 0 ? "long" : "short", e = t.dir * (j.px - t.avg) * t.open;
+    if (t.dir === j.dir) { if (Math.abs(p0 - j.px) < 5) o.push(`• a nyitott ${n} (${f3(p0)}) 5 $-on belül van: új kör nem nyílik. DCA-javaslat hozzá: ${j.dcas.map(f3).join(" / ")}`); }
+    else o.push(e > 0 ? `• a nyitott ${n} (átlag ${f3(t.avg)}) nyereségben: +${Math.round(e)} $. TP-javaslat: egy rész most, vagy ha marad, DCA a forma TP-inél: ${j.tps.slice(1).map(f3).join(" / ")}` : `• a nyitott ${n} (átlag ${f3(t.avg)}) most mínuszban: a DCA-val érdemes megvárni a forma TP-it: ${j.tps.map(f3).join(" / ")}`); }
+  return o.length ? `\n\nHatás a nyitott körökre (javaslat, a robot magától nem nyúl hozzájuk):\n${o.join("\n")}` : ""; }
 
 // chartréteg: a forma (X-A-B-C-D), a TP-k, az order block törzse és az érvénytelenítő szint; legfeljebb 3 élő és a legutóbb lezárult
 export function harmLayer(all, barSec, of5 = null) {
