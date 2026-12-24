@@ -17,7 +17,7 @@ import { supertrend } from "./st.js";
 import { allPatterns } from "./patterns.js";
 import { patterns2, patterns2Layer } from "./patterns2.js";
 import { wyckoff } from "./wyckoff.js";
-import { weeklyProfile } from "./weekly.js";
+import { weeklyProfile, profil } from "./profil.js";   // (2026-12-24) ICT-profilok szabályból, a HYPE múltjával és a Milánával; a régi weekly.js már nem számít
 import { confluence, confluenceLayer } from "./confluence.js";
 import { narrativeLayer } from "./narrative.js";
 import { planPair } from "./trade.js";
@@ -111,7 +111,8 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
   try { ctx.pat2 = patterns2(bars, barSec, 150, { flag2: true }); }   // (2026-12-11) a testalapú zászló / zászlócska is látszik (alakulóban is)
   catch (e) { ctx.pat2 = null; }
   ctx.wy = wyckoff(bars);
-  ctx.week = weeklyProfile(bars, barSec, ny);
+  try { ctx.profil = profil(bars, barSec, ny); } catch (e) { ctx.profil = null; }
+  ctx.week = ctx.profil && weeklyProfile(bars, barSec, ny, ctx.profil);
   ctx.dwm = dwmLevels(daily, now);
   const milItems = milana(bars, barSec, MILANA_DEFAULTS).items;
   ctx.cf = confluence(bars, ctx, milItems);
@@ -216,7 +217,7 @@ export function ctxInfo(ctx, bars) {
     t: now, close, bias: { dir, src, target: tgts[0] ?? null },
     nr: ctx.nr, nrPast: ctx.nrPast || [],
     forecast: (ctx.cf && ctx.cf.forecast) || [],
-    week: ctx.week && ctx.week.list ? ctx.week.list.slice(0, 3) : [],
+    week: ctx.week && ctx.week.list ? ctx.week.list.slice(0, 3) : [], profil: ctx.profil || null,
     st: ctx.st ? { trend: ctx.st.trend, line: ctx.st.line } : null,
     osc: { rsi: o.rsi, rsiState: o.rsiState, k: o.k, d: o.d, j: o.j, ema: o.ema },
     wy: ctx.wy, pd: ctx.pd && ctx.pd.sr,

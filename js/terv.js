@@ -57,7 +57,7 @@ export function hetiTerv(info, bars, btcBars) {
   const lead = info.big && info.big.lead || null;
   const bias = (W && W.dir) || (info.bias && info.bias.dir) || 0, bdir = (info.big && info.big.dirs) ? Math.sign(info.big.dirs.wFel - info.big.dirs.wLe) : 0;
   const longZ = Z.below[0] || null, shortZ = Z.above[0] || null;
-  return { t: now, dk: dayKey(now), P, atr, bias, bdir, week: W && W.top ? { name: W.top.name, p: W.top.p, dir: W.top.dir } : null,
+  return { t: now, dk: dayKey(now), P, atr, bias, bdir, week: W && W.top ? { name: W.top.name, p: W.top.p, dir: W.top.dir, text: W.top.text } : null,
     btc, Z, longZ, shortZ, days, lead, ew: (info.ew2 || []).slice(0, 2), mk: info.mk || [], cross: (info.big && info.big.cross) || [], sum: info.big && info.big.sum, wy: info.wy ? { type: info.wy.type, phase: info.wy.phase } : null };
 }
 
@@ -87,7 +87,7 @@ export function tervHtml(T, f, evals) {
   const ar = d => d > 0 ? "↑" : d < 0 ? "↓" : "↔", cl = d => d > 0 ? "up" : d < 0 ? "dn" : "";
   const zt = z => z ? `<b>${f(z.lo)}${z.hi !== z.lo ? "–" + f(z.hi) : ""}</b> (pont ${Math.round(z.sc)}: ${esc([...new Set(z.why)].slice(0, 4).join(" · "))})` : "–";
   const o = [`<h3>Heti terv – előre, napokra bontva</h3>`];
-  o.push(`<p>Ár most <b>${f(T.P)}</b> · heti profil: ${T.week ? `<b class="${cl(T.week.dir)}">${esc(T.week.name)}</b> ${Math.round(T.week.p * 100)} %` : "–"}` +
+  o.push(`<p>Ár most <b>${f(T.P)}</b> · heti profil: ${T.week ? `<b class="${cl(T.week.dir)}">${esc(T.week.name)}</b>${T.week.text ? ` (${esc(T.week.text)})` : ` ${Math.round(T.week.p * 100)} %`}` : "–"}` +
     ` · nagy formák iránya: <b class="${cl(T.bdir)}">${ar(T.bdir)}</b> · BTC: <b class="${cl(T.btc && T.btc.dir)}">${T.btc ? esc(T.btc.txt) : "–"}</b>${T.wy ? ` · Wyckoff: ${esc(T.wy.type)} (${esc(T.wy.phase)})` : ""}</p>`);
   if (T.lead) o.push(`<p><b>Vezető irány: <span class="${cl(T.lead.d)}">${ar(T.lead.d)}</span></b> – ${T.lead.src === "áttörés" ? `${esc(T.lead.tf)} ${esc(T.lead.name)} záróval ${T.lead.d > 0 ? "felfelé" : "lefelé"} tört (${esc(HUT.format(T.lead.t))}, ${f(T.lead.p)}); az áttört forma dönt` : "nincs friss áttörés, a nagyobb idősík dönt"}</p>`);
   for (const { tf, r } of (T.mk || [])) for (const m of r.slice(0, 2)) o.push(`<p class="muted"><b>Mintakép ${esc(tf)}:</b> ${esc(m.name)} · ${Math.round(m.sim * 100)} % · ${m.done ? "kész" : `képződik (${m.k}/${m.K})`} · belépő ${f(m.zones.entry[0])}–${f(m.zones.entry[1])} · TP ${m.zones.tp.map(f).join(" / ")} · érvénytelen ${f(m.zones.inval)} · utána: ${esc(m.next)}</p>`);
