@@ -91,7 +91,12 @@ export function harmFigyelo(sets, of5, st, T, elso = false) {
   // (v5.16, Zsófi 2026-12-24 07:31: „A formaváltást a kereskedéses jelzéseknél is nézni kell.”) a kulcsban a forma neve is benne van: ha a csúcs / alj továbbmegy, és a
   //  Gartleyből AB=CD lesz, az új jelzés (üzenet és kereskedés egyaránt). regi: a v5.15 kulcsai (név nélkül) egyszer átíródnak, így a frissítés nem jelez újra
   const regi = st.v !== 2; st.v = 2; st.n = st.n || {}; st.f = st.f || {}; st.k = st.k || {}; uz.kov = [];
-  for (const [tf, B] of Object.entries(sets)) { const { bars, L } = harmScan(B || []); if (!bars.length) continue; const px = bars[bars.length - 1].c;
+  for (const [tf, B] of Object.entries(sets)) { const { bars, L } = harmScan(B || []); if (!bars.length) continue;
+    // (v5.24, Zsófi 2026-12-24 12:56: „hogyan olvassa a robot a jeleket … lehet, hogy azt is lehet pontosítani”) minden idősík formáját a VALÓDI, most zárt 15 perces ár és az azóta futott
+    //  15 perces gyertyák ellenőrzik (eddig a 4h / 1h forma a saját utolsó zárt gyertyájáig látott): ami közben elérte a TP1-et vagy érvénytelen lett, vagy a TP1 0,3 %-on belül van, arra nincs jel
+    const veg0 = bars[bars.length - 1].t + { "15m": 9e5, "1h": 36e5, "4h": 144e5, "1D": 864e5 }[tf], uj15 = b15.filter(b => b.t >= veg0 && b.t < T), px = b15.length ? b15[b15.length - 1].c : bars[bars.length - 1].c;
+    for (const f of L) { if (!f.el) continue; for (const b of uj15) { if (f.dir < 0 ? b.h > f.inval : b.l < f.inval) f.el = false; if (f.dir < 0 ? b.l <= f.tps[0] : b.h >= f.tps[0]) f.hit[0] = f.hit[0] || b.t; }
+      if (!f.hit[0] && f.dir * (f.tps[0] - px) < 0.003 * px) f.hit[0] = T; }
     for (const f of L) { const k0 = tf + "|" + f.key, k = k0 + "|" + f.ids.join("+"); for (const o of [st.l, st.e, st.n]) if (regi && o[k0] && !o[k]) o[k] = o[k0];
       kovet(st, uz, sets, { ...f, tf, px }, k0, T); if (!f.el || f.hit[0] || f.dir * (px - f.inval) <= 0) { if (!st.l[k]) st.l[k] = T; continue; }
       const x = { ...f, tf, px, k0, volt: st.f[k0] && st.f[k0] !== f.nev ? st.f[k0] : null }; elo.push(x); const s = rk[f.dir] && of[f.dir]; if (st.f[k0] !== f.nev) st.f[k0] = f.nev;
