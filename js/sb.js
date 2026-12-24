@@ -1032,6 +1032,9 @@ export function* simulateSBGen(bars, cfg) {
           else if (d * (t.avg - b.c) > 0 && d * (L.ref - b.c) > 0.012 * L.ref) { const i = Math.min(L.S.length - 1, L.nd + 1); ok = lancBuy(t, L.S[i] - t.open, b, `DCA nagyon erős jelre (${j.nev})`, i); if (ok) L.nd = Math.min(L.G.length, L.nd + 1); }
           if (ok) { L.st = 0; L.t1 = C.harm.res && j.tp1r > 0 ? j.tp1r : j.tps[0]; L.t2 = j.tps[1]; L.D = j.D; L.k = j.k; lancLegs(t); lancTp(t); } continue; } }
       const hk = "h" + j.T, d = j.dir;
+      // (v5.27, Zsófi 2026-12-16: „Shortolni biztonságosan 81,3 $ fölött lehet, alatta csak nagyon erős jelzésre”) C.harm.vs: FORMA + VISSZATESZT jelre új SHORT csak e szint fölött nyílik.
+      //  A NAGYON ERŐS jelre (Zsófi 2026-12-24 01:13: „70.92-őn, akkor nyithat”), a longra, a kártya saját shortjaira és a nyitott körökre nem vonatkozik
+      if (j.vt && d < 0 && C.harm.vs > 0 && b.c < +C.harm.vs) continue;
       if (CARDU.has(C.id + ":" + hk + d) || !(C.harm.dirs || [1, -1]).includes(d) || j.sz < (C.harm.sz || 2) || (C.harm.min > 0 ? trades.some(t => t.card && t.dir === d && t.state === "aktív" && t.open > 0 && Math.abs((t.lanc ? t.lanc.ref : cardEnt(t)) - b.c) < C.harm.min)
         : trades.some(t => t.harmD && t.dir === d && t.state === "aktív" && t.open > 0))) continue; CARDU.add(C.id + ":" + hk + d);
       const e0 = +b.c.toFixed(3), // (v5.15, Zsófi 2026-12-24 01:13: „Most bent van 74valamennyin limit short. Jön egy igen erős jel pl. 70.92-őn, akkor nyithat, csak akkor a 74es limit váljon a
@@ -1849,6 +1852,13 @@ export function* simulateSBGen(bars, cfg) {
   function mcStep(i, b) { const T = b.t + 300000;
     for (const m of cfg.manualClose) { if (!(T > m.T) || T - m.T > 900000) continue;
       for (const t of trades) if (t.state === "aktív" && t.open > 0 && t.dir === m.dir && t.fills && t.fills[0] && t.fills[0].t === m.t0) closePart(t, t.open, b.c, b, "kézi zárás (Robot fül, PIN)", TAKER_); } }
+  // (v5.27, Zsófi 2026-12-24 18:39: „68.55 a short tpje” · 18:40 „Aztboldd meg te.”) TP átállítása a Robot fülről (PIN): cfg.manualTp = [{ t0, dir, p, T }] – a kérés utáni első lezárt
+  //  gyertyától a kártyás kör TOVÁBBI TP-je egyetlen szint, az egész maradékra. A DCA-khoz nem nyúl; egy későbbi kártya-módosítás felülírja. Mínuszban lévő szint kimarad
+  const MTPU = new Set();
+  function mtStep(i, b) { const T = b.t + 300000;
+    for (const m of cfg.manualTp) { const k = m.T + "|" + m.t0 + "|" + m.dir; if (!(T > m.T) || MTPU.has(k)) continue; MTPU.add(k);
+      for (const t of trades) if (t.card && !t.lanc && t.state === "aktív" && t.open > 0 && t.dir === m.dir && t.fills && t.fills[0] && t.fills[0].t === m.t0 && t.dir * (m.p - ravg(t)) > ravg(t) * (MAKER + TAKER_) * 2) {
+        t.cTpHit = (t.cTpHit || []).concat((t.cTps || []).slice(0, t.cTpI).map(z => z.p0 || z.p)); t.cTps = [{ p: +m.p, pct: 100 }]; t.cTpI = 0; cardTpNow(t); wlog(t, `TP átállítva a Robot fülről (PIN): ${f3(+m.p)}, az egész maradék`); } } }
   function pxStep(i, b) { const L = PXi.get(b.t + 300000); if (!L) return;
     for (const o of L) if (coOk(o.d, b.t + 300000)) for (const t of trades) { if (!t.rk || t.state !== "aktív" || !(t.open > 0) || t.dir !== o.d || !t.tp || t.splitDone || t.tp1Hit) continue;
       if (o.d * (o.tgt - t.tp.p) > 0 && o.d * (o.tgt - b.c) > 0) { setTp(t, o.tgt, `minta célja – kitolva (${o.why})`, b); t.pxN = (t.pxN || 0) + 1; wlog(t, `${side(t.dir)} TP kitolva a minta céljáig → ${f3(o.tgt)} (${o.why})`); } } }
@@ -3003,6 +3013,7 @@ export function* simulateSBGen(bars, cfg) {
     if (BNC && IDO && S4) bounceStep(i, b);
     if ((V.gapPre || V.bncPre) && !halted) preStep(i, b);   // a gyertya végén: a gap- és first dip-belépők előre eldöntve (a következő gyertyára)
     if (cfg.manualClose && cfg.manualClose.length) mcStep(i, b);
+    if (cfg.manualTp && cfg.manualTp.length) mtStep(i, b);
     if ((V.patEnt || (V.patTr != null && V.patTr !== false) || V.wyTr) && S4) peStep(i, b);
     if (V.patExt && PXi.size) pxStep(i, b);
     if (needLog && (b.t + 300000) % 3600000 === 0) for (const a of [...cfg.sbAccs, cfg.safeAcc]) { const x = statAt(a, b.c, b.t); if (x.need > 1) { const g = needLog[a] = needLog[a] || { h: 0, max: 0, crash: 0, margin: 0, both: 0 }; g.h++; g.max = Math.max(g.max, x.need); const c1 = x.crash - 0.9 * x.eq > 1, c2 = x.full / 10 - x.eq > 1; if (c1 && c2) g.both++; else if (c1) g.crash++; else g.margin++; } }

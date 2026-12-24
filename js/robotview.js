@@ -142,7 +142,7 @@ function draw(el) {
     for (const [a, x] of Object.entries(s.accounts || {})) if (x.pnl) { const p = x.pnl, c = v => `<b style="color:${v > 0.005 ? "#089981" : v < -0.005 ? "#F23645" : "#555"}">${v > 0.005 ? "+" : ""}${fmt(v)} $</b>`;
       o.push(`<p style="margin:.2em 0"><b>${esc(a)}</b>: ${p.open.length ? p.open.map(q => `${q.side.toUpperCase()} ${fmt(q.hype)} HYPE @ ${fmt(q.avgPx)}`).join(", ") : "nincs pozíció"} · lebegő ${c(p.upl)} · realizált ${c(p.realized)} · ${p.dayReal != null ? `ma realizált ${c(p.dayReal)}${p.dayEq != null ? ` · ma összesen (realizált + lebegő változása) ${c(p.dayEq)}` : ""}${s.stratDay ? ` · stratégia szerint ma ${c(s.stratDay.sum)}` : ""}` : `ma zárt ${c(p.today.realized)}`}</p>`); }
     // (2026-12-10) nyitott körök, egyenként zárható (PIN)
-    { const TR = (s.trades || []).filter(t => t.open > 0); if (TR.length) o.push(`<h3>Nyitott körök</h3>${TR.map(t => `<p style="margin:.2em 0">${esc(t.w)} <b>${t.dir > 0 ? "LONG" : "SHORT"}</b> ${fmt(t.open)} HYPE · átlag ${fmt(t.avg)} · TP ${fmt(t.tp)}${ro ? "" : ` <button data-cr="${t.id}">Kör zárása most (PIN)</button>`}</p>`).join("")}`); }
+    { const TR = (s.trades || []).filter(t => t.open > 0); if (TR.length) o.push(`<h3>Nyitott körök</h3>${TR.map(t => `<p style="margin:.2em 0">${esc(t.w)} <b>${t.dir > 0 ? "LONG" : "SHORT"}</b> ${fmt(t.open)} HYPE · átlag ${fmt(t.avg)} · TP ${fmt(t.tp)}${ro ? "" : ` <button data-cr="${t.id}">Kör zárása most (PIN)</button>${t.tpk ? ` <button data-tpr="${t.id}">TP átállítása (PIN)</button>` : ""}`}</p>`).join("")}`); }
     o.push(fullView(s));
     o.push(elemzesHtml(s, ro));   // (2026-12-17) Elemzés kártya
     // be- és kifizetés (2026-12-05): a robot az OKX-kivonatból magától felismeri; ha nem, itt rögzíthető (PIN)
@@ -166,6 +166,9 @@ function draw(el) {
   el.querySelectorAll("[data-fdel]").forEach(b => b.onclick = () => { if (!confirm("Ez a pénzmozgás téves volt, törlöd?")) return; const pin = prompt("PIN:"); if (pin) post(el, "/flowdel", { pin, idx: +b.dataset.fdel }); });
   el.querySelectorAll("[data-cr]").forEach(b => b.onclick = () => { const t = ((last && last.trades) || []).find(x => x.id === +b.dataset.cr); if (!t) return;
     if (!confirm(`${t.w} ${t.dir > 0 ? "LONG" : "SHORT"} ${t.open} HYPE zárása piaci áron (a következő 5 perces gyertya után). Mehet?`)) return; const pin = prompt("PIN:"); if (pin) post(el, "/closeround", { pin, id: t.id }); });
+  el.querySelectorAll("[data-tpr]").forEach(b => b.onclick = () => { const t = ((last && last.trades) || []).find(x => x.id === +b.dataset.tpr); if (!t) return;   // (v5.27) TP átállítása
+    const x = prompt(`${t.dir > 0 ? "LONG" : "SHORT"} ${t.open} HYPE, átlag ${t.avg}, mostani TP ${t.tp ?? "–"}.\nÚj TP az EGÉSZ maradékra:`); if (!x) return; const px = +x.trim().replace(",", "."); if (!(px > 0)) return alert("Hibás ár.");
+    if (!confirm(`${t.dir > 0 ? "LONG" : "SHORT"} ${t.open} HYPE: TP ${px}, az egész kör itt zár (kb. +${((px - t.avg) * t.dir * t.open).toFixed(2)} $ díjak előtt). A többi TP törlődik, a DCA marad; ha közben DCA töltődik, a TP a kártya szabálya szerint változik. Mehet?`)) return; const pin = prompt("PIN:"); if (pin) post(el, "/tpround", { pin, id: t.id, px }); });
   el.querySelectorAll("[data-r]").forEach(b => b.onclick = () => { const k = b.dataset.r;
     if (k === "stop") { if (confirm("Vészleállító: minden függő megbízás törlése, új nem nyílik (a pozíciók maradnak). Mehet?")) post(el, "/stop"); }
     else if (k === "pause") post(el, "/pause");
