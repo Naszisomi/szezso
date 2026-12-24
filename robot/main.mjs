@@ -762,7 +762,7 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
       const [bal] = BR, MC = [].concat(cfg.marginCcy || ["USDC", "USD"]);
       const eq = (bal.details || []).filter(d => MC.includes(d.ccy)).reduce((t, d) => t + (+d.eqUsd || +d.eq || 0), 0);
       guard(sub, eq);
-      let acts = plan(d, act, inst, { price, cross: !!kc });
+      let acts = plan(d, act, inst, { price, cross: !!kc }); WANTG[sub] = new Map(d.orders.map(x => [idOf(x), x]));
       if (mcNow.length) for (const a of acts) if (a.type === "market" && a.reduceOnly && mcNow.some(m => (m.dir > 0 ? "long" : "short") === a.posSide)) a.why = `kézi zárás (Robot fül, azonnal) – ${a.why}`;
       // 2026-12-09 (Zsófi: „javítsd”): 12-08 07:50–07:55 a short stopja a TŐZSDÉN teljesült (a demó-szerződés ára elérte), a stratégia
       //  viszont a valós szerződés gyertyáin még nem látta – a robot 07:55-kor piaci áron újranyitotta, 08:00-kor újra zárta. Ezért: ha egy
@@ -1099,6 +1099,12 @@ const UPD_MS = +process.env.SZEZSO_UPDATE_MS || 2 * 60000;   // (2026-12-20 09:5
 //  a következő ciklusig (05:45) pozíció nélkül kint maradt – egy gyors esésnél a stratégián kívüli kört nyitott volna. Ezért 15 mp-enként:
 //  ha egy oldal pozíciója a tőzsdén csökkent (stop / TP) a két ciklus között, az ezen az oldalon NYITÓ robot-limiteket (DCA, belépő) azonnal
 //  levesszük; a következő ciklus a stratégia szerint újraszámol és szükség esetén újra kiteszi. A ciklus alatt és után a viszonyítási alap törlődik.
+// (v5.18, Zsófi 2026-12-24 08:48: „A limiteltűnést megnézted?”) eddig egy kártyás RÉSZ-TP után is minden nyitó limit lekerült a gyertyazárásig (legfeljebb 5 percre),
+//  pedig a kör nyitva maradt. Mostantól a kártya függő belépői, és annak a kártyás körnek a DCA-ja, amelyik nem zárult le (a TP-je csak rész, vagy még kint van), a helyén
+//  marad. Lekerül, mint eddig: a teljesen lezárt kör DCA-ja, és minden, ami nem a kártyáé. WANTG: az utolsó ciklus kívánt megbízásai
+const WANTG = {};
+const gapKeep = (sub, x, live) => { const W = WANTG[sub], o = W && W.get(x.clOrdId); if (!o || !o.card || o.reduce) return false; if (o.key) return true;
+  const T = [...W].find(([, q]) => q.tid === o.tid && q.kind === "T"); if (!T) return false; if (T[1].part) return true; const h = live.find(q => q.clOrdId === T[0]); return !!h && Math.abs(h.sz * inst.ctVal - T[1].qty) < inst.ctVal * 1.5; };
 async function dcaGap() {
   if (running || cfg.mode === "dry") return;
   for (const [sub, o] of Object.entries(ex)) { try {
@@ -1106,7 +1112,7 @@ async function dcaGap() {
     if (running) return; DGAP[sub] = { long: a.pos.long, short: a.pos.short }; if (!P) continue;
     for (const ps of ["long", "short"]) { if (!(a.pos[ps] < P[ps] - 1e-9)) continue;
       const open = ps === "long" ? "buy" : "sell";
-      const acts = a.orders.filter(x => (x.clOrdId || "").startsWith("sz") && x.posSide === ps && x.side === open)
+      const acts = a.orders.filter(x => (x.clOrdId || "").startsWith("sz") && x.posSide === ps && x.side === open && !(a.pos[ps] > 0 && gapKeep(sub, x, a.orders)))
         .map(x => ({ type: "cancel", clOrdId: x.clOrdId, why: `DCA-őr: a ${ps} pozíció a tőzsdén csökkent (${P[ps]} → ${a.pos[ps]} kontraktus, stop/TP) – a nyitó limit le (${x.px}), a következő ciklus újraszámol` }));
       if (!acts.length) continue;
       for (const x of await execute(o, TRADE_ID, acts, inst)) log(x.ok ? "megbízás" : "elutasítva", `${sub}: ${x.type} – ${x.why}${x.ok ? "" : " – " + x.err}`); } }
