@@ -34,7 +34,7 @@ export function wyckoff(bars, look = 80) {
     if (ev.SOS !== undefined && i > ev.SOS && b.l <= hi + a * 0.2 && b.c > hi) ev.LPS = i;
     if (ev.SOW !== undefined && i > ev.SOW && b.h >= lo - a * 0.2 && b.c < lo) ev.LPSY = i;
   }
-  const accum = !priorUp, cont = priorUp === bigUp;
+  const accum = !priorUp, cont = priorUp !== bigUp;   // (2026-12-24) javítva: re-akkumuláció = visszahúzódás EMELKEDŐ nagy trendben, redisztribúció = emelkedés ESŐ nagy trendben (eddig fel volt cserélve; az irány nem változik)
   const type = accum ? (cont ? "re-akkumuláció" : "akkumuláció") : (cont ? "redisztribúció" : "disztribúció");
   const want = accum ? ["SC", "Spring", "SOS", "LPS"] : ["BC", "UTAD", "SOW", "LPSY"];
   const got = want.filter(k => ev[k] !== undefined);
