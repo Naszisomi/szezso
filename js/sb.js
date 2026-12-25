@@ -1857,7 +1857,8 @@ export function* simulateSBGen(bars, cfg) {
   const MTPU = new Set();
   function mtStep(i, b) { const T = b.t + 300000;
     for (const m of cfg.manualTp) { const k = m.T + "|" + m.t0 + "|" + m.dir; if (!(T > m.T) || MTPU.has(k)) continue; MTPU.add(k);
-      for (const t of trades) if (t.card && !t.lanc && t.state === "aktív" && t.open > 0 && t.dir === m.dir && t.fills && t.fills[0] && t.fills[0].t === m.t0 && t.dir * (m.p - ravg(t)) > ravg(t) * (MAKER + TAKER_) * 2) {
+      for (const t of trades) if (t.card && !t.lanc && t.state === "aktív" && t.open > 0 && t.dir === m.dir && t.fills && t.fills[0] && t.fills[0].t === m.t0 && t.dir * (m.p - t.avg) > 0) {   // (v5.29) a nyereségességet (valódi díjjal, a valódi átlagárhoz is) a gomb ellenőrzi; itt eddig a mérések óvatosabb, 0,36 %-os díjküszöbe állt, ezért maradt ki a 68,88 (2026-12-24 18:57)
+
         t.cTpHit = (t.cTpHit || []).concat((t.cTps || []).slice(0, t.cTpI).map(z => z.p0 || z.p)); t.cTps = [{ p: +m.p, pct: 100 }]; t.cTpI = 0; cardTpNow(t); wlog(t, `TP átállítva a Robot fülről (PIN): ${f3(+m.p)}, az egész maradék`); } } }
   function pxStep(i, b) { const L = PXi.get(b.t + 300000); if (!L) return;
     for (const o of L) if (coOk(o.d, b.t + 300000)) for (const t of trades) { if (!t.rk || t.state !== "aktív" || !(t.open > 0) || t.dir !== o.d || !t.tp || t.splitDone || t.tp1Hit) continue;
