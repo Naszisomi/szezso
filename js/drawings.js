@@ -6,6 +6,7 @@
 // A rajzok termékenként tárolódnak a tableten, minden idősíkon és számlafülön látszanak.
 import { getPref, setPref } from "./store.js";
 import { rajzValtozott } from "./rajzkuldes.js";
+import { igazitEgy, igazitMind } from "./igazit-app.js";   // (2026-12-25, Zsófi 22:55–22:57) a pontok a kanóc valódi idejére
 
 export const COLORS = ["#2962FF", "#F23645", "#089981", "#FF9800", "#9C27B0", "#111111", "#FFEB3B", "#787B86"];
 const TOOLS = [
@@ -59,6 +60,8 @@ export function arrowHitAt(d, bars) {
   for (const b of bars) { if (b.t + 1 < from || b.done === false) continue; if (dir > 0 ? b.h >= tip.p : b.l <= tip.p) return b.t; }
   return null;
 }
+// a meglévő rajzok egyszeri igazítása (Zsófi: „szerintem hathat mindenre. Max átrajzolom.”); az eredeti lista megmarad, a ↶ visszavonja
+export function regiekIgazitasa(key, inst) { return igazitMind(key, inst, () => loadDrawings(key), l => saveDrawings(key, l), () => remember(key), n => { drawState.changed(); alertLite(`${n} rajz a kanócok valódi idejére igazítva (↶ visszavonja)`); }).catch(() => null); }
 export function markArrowHits(key, bars) {
   if (!bars || !bars.length) return;
   const list = loadDrawings(key); let ch = false;
@@ -271,7 +274,7 @@ export class DrawController {
   }
   up(e) {
     if (this.brush) { this.brush = null; e.stopPropagation(); if (this.draft && this.draft.pts.length >= 2) { const d = this.draft; d.pts = thin(d.pts); this.finish(); } else this.cancel(); return; }
-    if (this.drag) { this.drag = null; this.lockChart(false); e.stopPropagation(); return; }
+    if (this.drag) { const id = this.drag.id; this.drag = null; this.lockChart(false); e.stopPropagation(); this.igazit(loadDrawings(this.p.key).find(x => x.id === id)); return; }
     if (!this.touch) return;
     e.stopPropagation(); e.preventDefault();
     const tap = !this.touch.moved;
@@ -320,7 +323,11 @@ export class DrawController {
     remember(this.p.key);
     const list = loadDrawings(this.p.key); list.push(d); saveDrawings(this.p.key, list);
     drawState.sel = { key: this.p.key, id: d.id }; drawState.tool = "select"; drawState.changed();
+    this.igazit(d);
   }
+  // a kanócra tett pontok ideje a kanóc valódi (5 perces) ideje lesz, így a vonal minden idősíkon ugyanazt az árat adja; mágnes nélkül nem nyúl hozzá
+  igazit(d) { const ds = this.p.ds, key = this.p.key; if (!d || !drawState.magnet || !ds || !ds.inst) return;
+    igazitEgy(ds.inst, d, this.p.barSec(), () => loadDrawings(key), l => saveDrawings(key, l), () => drawState.changed()); }
   refresh() { this.p.drawDraft = this.draft; this.p.drawLayer.refresh(); }
 }
 

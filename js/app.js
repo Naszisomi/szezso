@@ -14,7 +14,7 @@ import { renderData, biasText } from "./dataview.js";
 import { renderPaper } from "./paperview.js";
 import { renderRobot, setFallback } from "./robotview.js";
 import { cloudState, refreshRobot } from "./cloud.js";
-import { DrawController, drawItems, drawState, buildDrawBar } from "./drawings.js";
+import { DrawController, drawItems, drawState, buildDrawBar, regiekIgazitasa } from "./drawings.js";
 
 // Rétegek ki-be kapcsolása (a részletes beállítások az 5. lépésben jönnek)
 const layers = Object.fromEntries(LAYERS.map(l => [l.key, getPref("layer." + l.key, l.def)]));
@@ -704,5 +704,6 @@ window.addEventListener("DOMContentLoaded", async () => {
   buildDrawButtons();
   await Promise.race([resolveInsts(), new Promise(r => setTimeout(r, 4000))]);
   showTab(current);
+  setTimeout(async () => { for (const k of ["HYPE", "BTC", "BNB"]) if (INSTRUMENTS[k]) await regiekIgazitasa(k, INSTRUMENTS[k]); }, 20000);   // (2026-12-25) a régi rajzok egyszeri igazítása
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 });
