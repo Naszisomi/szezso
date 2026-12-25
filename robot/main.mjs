@@ -462,6 +462,7 @@ function cardOk(c, px) { const okP = v => v > 0 && (!px || (v / px >= 0.5 && v /
   if (c.sajat != null && !(+c.sajat.k > 0 && +c.sajat.k <= 1)) return false;   // (v5.17) a robot saját körei a kártya mellett: méretszorzó
   for (const u of c.setups || []) { if (![1, -1].includes(u.dir) || !okW(u.entry) || (u.stop && !okP(u.stop)) || !(u.qty ? +u.qty > 0 && +u.qty <= 400 : +u.x > 0 && +u.x <= 1)) return false;
     if (u.inval != null && !okW(u.inval)) return false;
+    if (u.kieg != null && !(okP(u.kieg.p) && u.dir * (u.entry - u.kieg.p) > 0 && +u.kieg.q > 0 && +u.kieg.q <= 400 && (u.tps || []).length > 1 && (u.dcas || []).every(v => u.dir * (u.kieg.p - v) > 0))) return false;   // (v5.31) visszatöltő DCA: a belépő és az első rendes DCA között
     if (u.tpmin != null && !(okP(u.tpmin) && u.dir * (u.tpmin - u.entry) > 0)) return false;   // (v5.16) TP1 jelre csak e szint fölött (shortnál alatta)
     if (u.anch != null && !(u.anch > 0 && u.qty > 0 && u.anch < u.qty && u.dyn)) return false;   // (v5.13) horgony rész: a belépőnél kisebb
     if (u.invs != null && (!Array.isArray(u.invs) || !u.invs.length || u.invs.some(z => !z || ![1, 4, 24].includes(z.h) || !okP(z.p) || u.dir * (u.entry - z.p) <= 0))) return false;   // (v5.13) 4 órás / napi érvénytelenítő zárás: a belépő rossz oldalán lehet csak
@@ -527,14 +528,23 @@ async function tpGombToltes() {
 //  egyezzen; legfeljebb 24 órás; a lap (alap) az a kártya legyen, amelyik most él; az ár legfeljebb 1 %-ra legyen a tervezettől; a DCA-k és TP-k a jó oldalon.
 let ARMING = false;
 const tervUj = c => crypto.createHash("sha1").update(JSON.stringify(c)).digest("hex").slice(0, 10);
-const tervKi = () => { status.terv = (S.terv || []).map(d => { const u = d.setups[d.uj] || {}; return { id: d.id, h: tervUj(d), at: d.at, px: d.px, note: d.note || "", dir: u.dir, most: !!u.most, entry: u.entry, inval: u.inval ?? null, labak: [u.entry, ...(u.dcas || [])].map((p, i) => ({ p, q: +(u.qty * (u.w ? u.w[i] : 1)).toFixed(1) })), tps: u.tps || [], tpDca: u.tpDca || [], ki: d.ki || null }; }); };
+const tervKi = () => { status.terv = (S.terv || []).map(d => { const u = d.setups[d.uj] || {}; return { id: d.id, h: tervUj(d), at: d.at, px: d.px, note: d.note || "", dir: u.dir, most: !!u.most, entry: u.entry, inval: u.inval ?? null, labak: [u.entry, ...(u.dcas || [])].map((p, i) => ({ p, q: +(u.qty * (u.w ? u.w[i] : 1)).toFixed(1) })), tps: u.tps || [], tpDca: u.tpDca || [], kieg: u.kieg || null, upd: u.upd || null, tolt: d.tolt ?? null, ki: d.ki || null }; }); };
 const tervElo = () => { const L = cardsNow().slice().sort((a, b) => a.at - b.at); return L.length ? L[L.length - 1].id : null; };
 function tervBaj(d, px) { const u = (d.setups || [])[d.uj ?? -1];
   if (S.halt) return "a robot vészleállítva"; if (S.paused) return "a robot szünetel"; if (!(px > 0)) return "nincs friss ár";
   if (!(Date.now() - d.at < 86400000)) return "a terv 24 óránál régebbi"; if ((S.armedC || []).some(c => c.id === d.id)) return "ezt a tervet már élesítetted";
   if (d.alap !== tervElo()) return "közben másik kártya lett az élő – új terv kell"; if (!u || !(d.px > 0)) return "hiányos terv";
   if (Math.abs(px / d.px - 1) > 0.01) return `az ár (${px}) 1 %-nál messzebb van a tervezettől (${d.px})`;
+  // (v5.31, Zsófi 2026-12-25 08:00–08:07: „71,8 környékén … jöhet a következő dca” · „írd meg, próbáld ki, töltsd fel”) terv, ami egy NYITOTT kör DCA-létráját / TP-jét írja át.
+  //  Csak ha a kör pontosan olyan, mint a terv írásakor: ugyanaz a kör (upd), ugyanannyi nyitott HYPE (nyit), ugyanannyi töltött láb (tolt). Belépőt nem küld.
+  if (u.upd) { const t = (status.trades || []).find(t => t.open > 0 && t.dir === u.dir && t.ck === u.upd); if (!t) return "a módosítandó kör már nincs nyitva";
+    if (!(d.nyit > 0) || !(d.tolt >= 1) || Math.abs(t.open - d.nyit) > 0.051 || t.tolt !== d.tolt) return `a kör közben változott (most ${t.open} HYPE, ${t.tolt} töltött láb) – új terv kell`;
+    if (Math.abs(+u.qty - t.q0) > 0.051 || !Array.isArray(u.w) || u.w[0] !== 1 || u.w.length !== (u.dcas || []).length + 1) return "a terv méretei nem illenek a körhöz";
+    const L = (u.dcas || []).slice(d.tolt - 1); if (L.some((v, i) => !(u.dir * ((i ? L[i - 1] : px) - v) > px * 0.002))) return "egy DCA túl közel van, rossz oldalon vagy rossz sorrendben van";
+    if ((u.tps || []).some(z => !(t.hit || []).some(p => Math.abs(p - z.p) < 1e-6) && (!(u.dir * (z.p - t.avg) > t.avg * 0.002) || !(u.dir * (z.p - px) > 0)))) return "egy TP nem nyereséges, vagy az ár már túl van rajta";
+    if (u.kieg && !(u.dir * (px - u.kieg.p) > px * 0.002)) return "a visszatöltő DCA túl közel van vagy rossz oldalon"; return null; }
   const e = u.most ? px : u.entry; if ((u.dcas || []).some(v => !(u.dir * (e - v) > e * 0.005))) return "egy DCA túl közel van vagy rossz oldalon"; if (!(u.tps || []).length || u.tps.some(z => !(u.dir * (z.p - e) > e * 0.002))) return "egy TP már nem nyereséges a mostani árhoz";
+  if (u.kieg && !(u.dir * (e - u.kieg.p) > e * 0.002)) return "a visszatöltő DCA túl közel van vagy rossz oldalon";
   if (((status.trades || []).some(t => t.open > 0 && t.dir === u.dir))) return "ebben az irányban már van nyitott kör"; return null; }
 async function pullCardsGh() {
   if (!gh || Date.now() - gcT < 9000) return; gcT = Date.now(); // (2026-12-20) 20 mp-enként, nem 5 percenként: a kártya azonnal éljen
@@ -762,7 +772,7 @@ async function cycle(kc = null) {   // kc: kártya-ciklus (v5.10) – a kártya 
     // 2026-12-08 (Zsófi: „Somáét úgy mutatni, ahogy az enyémet a papíron”): a stratégia nyitott körei a Robot oldalhoz (körönként, virtuális számlával)
     try { status.trades = ((sim.sb && sim.sb.trades) || []).filter(t => t.state === "aktív" && t.sub && (t.open > 0 || (t.legs && t.filled < t.legs.length))).map(t => { const L = t.legs && t.legs[t.filled || 0];
         return { id: t.id, ra: t.ravgNow > 0 ? +(+t.ravgNow).toFixed(4) : null, tpk: t.card && !t.lanc && t.open > 0 ? 1 : 0, sub: t.sub, w: t.window || "kör", dir: t.dir, open: +(t.open || 0).toFixed(2), avg: t.avg ? +t.avg.toFixed(4) : null, tp: t.card && t.cTp > 0 ? +(+t.cTp).toFixed(4) : t.tp && t.tp.p ? +t.tp.p.toFixed(4) : null, tpWhy: t.tp && t.tp.why ? String(t.tp.why).slice(0, 80) : "",
-          p0: t.fills && t.fills[0] ? +t.fills[0].p.toFixed(4) : null, next: L && L.p > 0 ? { p: +L.p.toFixed(4), q: +((L.units || 1) * (t.unit || 0)).toFixed(2), why: String(L.why || "").slice(0, 60) } : null, t0: t.fills && t.fills[0] ? t.fills[0].t : null }; }); } catch { status.trades = null; }
+          p0: t.fills && t.fills[0] ? +t.fills[0].p.toFixed(4) : null, next: L && L.p > 0 ? { p: +L.p.toFixed(4), q: +((L.units || 1) * (t.unit || 0)).toFixed(2), why: String(L.why || "").slice(0, 60) } : null, t0: t.fills && t.fills[0] ? t.fills[0].t : null, ...(t.card ? { ck: t.cardKey || null, tolt: (t.filled || 0) - (t.cPlus || 0), q0: +((t.legs[0].units || 1) * (t.unit || 0)).toFixed(2), hit: (t.cTps || []).slice(0, t.cTpI || 0).map(z => z.p0 || z.p).concat(t.cTpHit || []), lab: t.legs.slice(t.filled || 0, (t.filled || 0) + 8).map(l => ({ p: +(+l.p).toFixed(4), q: +((l.units || 1) * (t.unit || 0)).toFixed(1) })) } : {}) }; }); } catch { status.trades = null; }
 status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary();
     // 2026-12-09 (Zsófi: „itt üzend meg, ha új kereskedés nyílik, zár, probléma van – az összes robotra és a paper trade-re”): a stratégia körei
     //  (ugyanazok, mint a papír K1-ben) – nyitás, DCA, zárás – Telegramon. Induláskor a már meglévőket csendben megjelöli (nincs régi-üzenet-áradat).
@@ -1047,7 +1057,7 @@ http.createServer((req, res) => {
       try { for (let n = 0; running && n < 200; n++) await new Promise(z => setTimeout(z, 100)); if (running) return r(409, "Nem élesítettem: a robot épp számol. Semmi nem ment ki, próbáld újra.");
         const sub = ONE || Object.keys(cfg.accounts)[0], o = ex[sub]; let px = 0; try { const q = await (await fetch(`${REST}/api/v5/market/ticker?instId=${encodeURIComponent(TRADE_ID)}`, { signal: AbortSignal.timeout(2500) })).json(); px = +q.data[0].last; } catch { }
         const b = !(px > 0) ? "nem jött friss ár az OKX-től" : !kcAllowed() || !o ? "a robot most nem küldhet azonnali megbízást" : tervBaj(d, px); if (b) return r(409, `Nem élesítettem: ${b}. Semmi nem ment ki.`);
-        const c = structuredClone(d), k = c.uj, u = c.setups[k], most = !!u.most; if (most) u.entry = +(px * (1 + u.dir * 0.0008)).toFixed(3); delete u.most; delete c.uj; delete c.alap; delete c.px; delete c.ki; c.at = Date.now(); c.src = "claude";
+        const c = structuredClone(d), k = c.uj, u = c.setups[k], most = !!u.most; if (most) u.entry = +(px * (1 + u.dir * 0.0008)).toFixed(3); delete u.most; delete c.uj; delete c.alap; delete c.px; delete c.ki; delete c.nyit; delete c.tolt; if (u.upd && most) return r(409, "Hibás terv. Semmi nem ment ki."); c.at = Date.now(); c.src = "claude";
         if (!cardOk(c, px)) return r(409, "Nem élesítettem: a kártya ellenőrzése nem engedte át. Semmi nem ment ki.");
         const T0 = Math.floor(Date.now() / M5) * M5, regi = S.elemzesC || [], eloz = { armedC: S.armedC, elemzesC: regi, cardQ: (S.cardQ || []).slice(), cardAt: { ...(S.cardAt || {}) }, cardRun: { ...(S.cardRun || {}) } };
         S.armedC = [...(S.armedC || []), c].slice(-100); S.elemzesC = [...regi, c]; S.elemzesCAt = Date.now(); cardQAdd([c], regi); let kint = false;
@@ -1057,9 +1067,9 @@ http.createServer((req, res) => {
           const [res] = await execute(o, TRADE_ID, [{ type: "limit", taker: true, clOrdId: id, posSide: side, side: u.dir > 0 ? "buy" : "sell", reduceOnly: false, sz, px: fmt(u.entry, inst.tickSz), why: "kártyaterv élesítve (PIN)" }], inst);
           if (!res.ok) { Object.assign(S, eloz); saveState(); log("elutasítva", `kártyaterv: ${res.err}`); return r(409, `Az OKX elutasította: ${res.err}. Nem él semmi.`); } kint = true; }
         S.terv = (S.terv || []).filter(x => x.id !== d.id); tervKi(); saveState(); const ms = Date.now() - tP;
-        const f = v => (+v).toLocaleString("hu-HU", { maximumFractionDigits: 3 }), sz = `${u.dir > 0 ? "long" : "short"} ${kint ? "kb. " + f(px) : f(u.entry)}, első láb ${f(u.qty * (u.w ? u.w[0] : 1))} HYPE · DCA ${(u.dcas || []).map(f).join(" / ")} · TP ${(u.tps || []).map(z => f(z.p)).join(" / ")}`;
+        const f = v => (+v).toLocaleString("hu-HU", { maximumFractionDigits: 3 }), sz = u.upd ? `MÓDOSÍTÁS a nyitott ${u.dir > 0 ? "long" : "short"} körön (${f(d.nyit)} HYPE): DCA ${(u.dcas || []).slice(d.tolt - 1).map((v, i) => `${f(v)} · ${f(+(u.qty * u.w[i + d.tolt]).toFixed(1))}`).join(" / ")}${u.kieg ? ` · részzárás után visszatöltés ${f(u.kieg.q)} HYPE-ra: ${f(u.kieg.p)}` : ""} · TP ${(u.tps || []).length ? u.tps.map(z => f(z.p)).join(" / ") : "változatlan"}` : `${u.dir > 0 ? "long" : "short"} ${kint ? "kb. " + f(px) : f(u.entry)}, első láb ${f(u.qty * (u.w ? u.w[0] : 1))} HYPE · DCA ${(u.dcas || []).map(f).join(" / ")} · TP ${(u.tps || []).map(z => f(z.p)).join(" / ")}`;
         log("elemzés", `KÁRTYATERV ÉLESÍTVE (PIN; forrás: ${who}): ${sz}${kint ? ` – a belépő ${ms} ms alatt kint` : ""}`); notify("🗂 szezso – kártyaterv élesítve (PIN)", sz); setTimeout(() => kcTry(), 20);
-        return r(200, `Élesítve: ${sz}. ${kint ? `A belépő ${(ms / 1000).toFixed(1)} mp alatt kiment; a TP és a DCA a számolás után, kb. 10 mp-en belül.` : "A limit kb. 10 mp-en belül kint van."}`);
+        return r(200, `Élesítve: ${sz}. ${kint ? `A belépő ${(ms / 1000).toFixed(1)} mp alatt kiment; a TP és a DCA a számolás után, kb. 10 mp-en belül.` : u.upd ? "Belépő nem megy ki; az új DCA kb. 10 mp-en belül kint van." : "A limit kb. 10 mp-en belül kint van."}`);
       } finally { ARMING = false; } }
     // (v5.27, Zsófi 2026-12-24 18:39: „68.55 a short tpje”) TP átállítása (PIN): a kör egész maradékára egyetlen szint. Mínuszos vagy az áron már túllévő szintet nem fogad el
     if (req.url === "/tpround") { const nem = (code, msg) => { log("TP átállítása", `elutasítva (${String(j.px ?? "").slice(0, 12)}): ${msg}`); return r(code, msg); }; const tr = (status.trades || []).find(x => x.id === +j.id && x.open > 0 && x.t0), p = +String(j.px ?? "").replace(",", ".");
