@@ -16,7 +16,7 @@ import { DATA_DIR, loadKeys, deviceBound, DPAPI } from "./keystore.mjs";
 import { Okx, instrument, REST, okxHooks } from "./okx.mjs";
 import { makeEngine, RULES, REAL_V } from "./engine.mjs";
 import { desiredState } from "./desired.mjs";
-import { plan, execute, readActual, idOf, fmt } from "./reconcile.mjs";
+import { plan, execute, readActual, idOf, fmt, toltesUtan } from "./reconcile.mjs";
 import { pnlSummary, dayStartBudapest } from "./pnl.mjs";
 // (2026-12-19, Zsófi: „csinálj meg minden mást” – Zsofirobot 00:35 után hiba nélkül megfagyott, a port foglalt maradt): belső életjel-fájl
 //  a figyelőnek – 15 mp-enként a mostani idő; ha a robot programja megfagy, ez sem frissül, és a figyelő (run.mjs) újraindítja.
@@ -814,9 +814,30 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
       for (const v of [...VIRT, ...(CUSH ? [CUSH] : [])]) { const w = want[v]; if (!w) continue; m.pos.long += w.pos.long; m.pos.short += w.pos.short; m.orders.push(...w.orders); status.virtual[v] = { long: w.pos.long, short: w.pos.short, orders: w.orders.length }; }
       for (const k of Object.keys(want)) if (!VIRT.includes(k) && k !== CUSH) delete want[k]; for (const v of VIRT) delete want[v]; if (CUSH) delete want[CUSH]; want[ONE] = m; status.oneAccount = ONE; }
     for (const sub of ONE ? [ONE] : Object.keys(cfg.accounts)) {
-      const d = want[sub] || { pos: { long: 0, short: 0 }, orders: [] };
+      let d = want[sub] || { pos: { long: 0, short: 0 }, orders: [] };
       if (cfg.mode === "dry" || !ex[sub]) { status.accounts[sub] = { want: d.pos, orders: d.orders.length, note: "száraz futás" }; status.actions.push({ sub, plan: d.orders.map(o => `${o.kind} ${o.side} ${o.px.toFixed(3)} × ${o.qty.toFixed(1)} – ${o.why}`) }); continue; }
-      const tRead = Date.now(), o = ex[sub], act = await readActual(o, TRADE_ID); TT.read = Date.now();
+      let tRead = Date.now(), act = null; const o = ex[sub];
+      // (v5.33) a zárás óta teljesült saját limitek beszámítása (reconcile.mjs toltesUtan). Ha a méret változását a töltések nem magyarázzák (az OKX listája késhet), újraolvassuk;
+      //  ha akkor sem, ezen az oldalon ebben a ciklusban semmi új nem megy ki (a kint lévő megbízások maradnak)
+      const KIMAR = new Set(), IDEGEN = new Set(); if (kc || kcRun) act = await readActual(o, TRADE_ID); else { const B0 = lastBar + M5, P = (S.reo || {})[sub] || {}; let rows = null, hiba = null;
+        for (let k = 0; k < 4; k++) { if (k) await new Promise(z => setTimeout(z, 600)); tRead = Date.now(); act = await readActual(o, TRADE_ID); rows = null; KIMAR.clear();
+          const tol = Math.min(B0, ...["long", "short"].map(ps => (P[ps] && P[ps].tr) || B0)); try { rows = await barFills(o, tol); hiba = null; } catch (e) { hiba = e.message; }
+          for (const ps of ["long", "short"]) { const p = P[ps]; if (!p || p.have == null) continue; if (!rows) { KIMAR.add(ps); continue; } if (!p.tr) continue;
+            const df = rows.filter(f => f.posSide === ps && +f.ts >= p.tr && !/^szm/.test(f.clOrdId || "")).reduce((x, f) => x + ((f.side === "buy") === (ps === "long") ? 1 : -1) * +f.fillSz, 0);
+            if (Math.abs((act.pos[ps] || 0) - p.have - df) > inst.lotSz / 2) KIMAR.add(ps);
+            if (rows.some(f => f.posSide === ps && +f.ts >= p.tr && !/^sz/.test(f.clOrdId || "") && (f.side === "buy") !== (ps === "long"))) IDEGEN.add(ps); }
+          if (!KIMAR.size && rows && !rows.some(f => +f.ts >= tRead - 300)) break; }
+        if (hiba) log("figyelmeztetés", `${sub}: a zárás óta történt töltések lekérése: ${hiba}`);
+        // egy beszámított töltést addig viszünk tovább (legfeljebb 60 percig), amíg a stratégia le nem könyveli – ha a gyertyákban nem látja, akkor se nyissa vissza / ne küldje újra
+        //  (sig: TP-nél a kör kilépéseinek, belépőnél / DCA-nál a töltéseinek száma; ha változott, a stratégia ezt a fajtát már könyvelte). Ha a megbízás ára közben átíródott, a méret akkor is számít
+        const sig = (tid, ki) => { const t = sim.sb.trades.find(t => t.id === +tid); return t ? String(((ki ? t.exits : t.fills) || []).length) : "E"; }, ID = new Map(d.orders.map(o => [idOf(o), o]));
+        const viszi = ((S.toltViv || {})[sub] || []).filter(v => v.bar < B0 && Date.now() - v.t < 86400000 && sig(v.tid, v.ki) === v.sig && (ID.has(v.clOrdId) || (v.sig !== "E" && (d.pos[v.side] || 0) > 0)));
+        for (const v of viszi) if (!v.szolt && Date.now() - v.t > 3600000) { v.szolt = 1; baj("⚠️ szezso – egy teljesült megbízást a stratégia 60 perce nem könyvel", `${sub}: ${v.side} ${v.ki ? "TP" : "belépő / DCA"} × ${+(+v.fillSz * inst.ctVal).toFixed(1)} HYPE a tőzsdén teljesült`, "toltviv:" + v.clOrdId, "a robot nem nyitja vissza és nem küldi újra; nézd meg a kört a Robot fülön"); }
+        if (rows) { const uj = rows.filter(f => +f.ts >= B0), konyv = (tid, ki) => { const t = sim.sb.trades.find(t => t.id === +tid); return !!t && ((ki ? t.exits : t.fills) || []).some(e => e && e.t >= lastBar); }, X = toltesUtan(d, [...uj, ...viszi], inst, konyv); d = X.d; const kesz = [...viszi];
+          for (const z of X.volt) { const id = z.id || idOf(z.o), ezek = c => c === id || X.uton.get(c) === id, vv = viszi.some(v => ezek(v.clOrdId)); log(vv ? "figyelmeztetés" : "töltés számolás közben", `${sub}: ${z.o.side} ${z.o.reduce ? "TP" : "belépő / DCA"} ${z.o.px} × ${+z.q.toFixed(1)} HYPE ${vv ? "a tőzsdén már teljesült, a stratégia még nem könyvelte – nem nyitom vissza és nem küldöm újra" : "a gyertyazárás óta teljesült – beszámítva, nem megy ki újra"}`);
+            const sz = uj.filter(f => ezek(f.clOrdId)).reduce((x, f) => x + +f.fillSz, 0); if (sz > 0) kesz.push({ clOrdId: id, fillSz: String(sz), tid: z.o.tid, ki: !!z.o.reduce, side: z.o.side, sig: sig(z.o.tid, z.o.reduce), viv: 1, t: Date.now(), bar: B0 }); }
+          S.toltViv = { ...(S.toltViv || {}), [sub]: kesz }; saveState(); } }
+      TT.read = Date.now();
       // (2026-12-21 17:41–17:43, Zsófi: „De bele kellene számítania.” · „Ezt a tőzsde a breakeven ár eltolásával mutatja.”) a pozíciók eddigi fundingja
       //  (OKX positions: fundingFee, oldalanként, a pozíció nyitása óta; − = fizetett) – a valódi átlagár ebből tolódik el (realAvgMap)
       try { for (const p of act.raw.pos || []) { const c = Math.abs(+p.pos || 0); if (!(c > 0)) continue; FUNDP[p.posSide] = { f: +p.fundingFee || 0, hype: c * inst.ctVal, cT: +p.cTime || 0, be: +p.bePx || null, t: Date.now() }; }
@@ -826,6 +847,8 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
       const eq = (bal.details || []).filter(d => MC.includes(d.ccy)).reduce((t, d) => t + (+d.eqUsd || +d.eq || 0), 0);
       guard(sub, eq);
       let acts = plan(d, act, inst, { price, cross: !!kc }); WANTG[sub] = new Map(d.orders.map(x => [idOf(x), x]));
+      if (KIMAR.size) { const n0 = acts.length, regi = id => (act.orders.find(x => x.clOrdId === id) || act.algos.find(x => x.algoClOrdId === id) || {}).posSide; acts = acts.filter(a => !KIMAR.has(a.type.startsWith("cancel") ? regi(a.clOrdId || a.algoClOrdId) : a.posSide) || (a.type === "market" && a.reduceOnly && mcNow.length));
+        if (acts.length < n0) log("figyelmeztetés", `${sub}: a ${[...KIMAR].join(", ")} méretének változását a töltések még nem magyarázzák – ezen az oldalon a következő ciklusig nem nyúlok semmihez`); }
       if (mcNow.length) for (const a of acts) if (a.type === "market" && a.reduceOnly && mcNow.some(m => (m.dir > 0 ? "long" : "short") === a.posSide)) a.why = `kézi zárás (Robot fül, azonnal) – ${a.why}`;
       // 2026-12-09 (Zsófi: „javítsd”): 12-08 07:50–07:55 a short stopja a TŐZSDÉN teljesült (a demó-szerződés ára elérte), a stratégia
       //  viszont a valós szerződés gyertyáin még nem látta – a robot 07:55-kor piaci áron újranyitotta, 08:00-kor újra zárta. Ezért: ha egy
@@ -838,7 +861,8 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
       const kozben = !kc && (kcRun || Date.now() - T0 > 45000); let kcWait = false;
       // (v5.12) gyertya közbeni töltés után is mehet a kártya, ha a könyvelt méretváltozás PONTOSAN annyi, amennyi a tőzsdén
       const ctK = q => Math.round(q / inst.ctVal / inst.lotSz) * inst.lotSz, elter = ps => valt(ps) && !(R0[ps] && R0[ps].have != null && Math.abs(((act.pos[ps] || 0) - R0[ps].have) - (ctK(d.pos[ps] || 0) - (R0[ps].want || 0))) < inst.lotSz / 2);
-      if (kc) { if (elter("long") || elter("short")) { kcWait = true; acts = []; KCM[kc] = (KCM[kc] || 0) + 1; KCFAIL[kc] = 0;
+      const vivE = ((S.toltViv || {})[sub] || []).some(v => v.bar < T0 + 1 && Date.now() - v.t < 86400000 && (sg => sg === v.sig)((t => t ? String(((v.ki ? t.exits : t.fills) || []).length) : "E")(sim.sb.trades.find(t => t.id === +v.tid))));   // (v5.33) könyveletlen töltésnél az azonnali kártya a zárásig vár
+      if (kc) { if (elter("long") || elter("short") || vivE) { kcWait = true; acts = []; KCM[kc] = (KCM[kc] || 0) + 1; KCFAIL[kc] = 0;
           if (KCM[kc] >= 3 && ((S.cardRun || {})[kc] || {}).vil) { S.cardQ = (S.cardQ || []).filter(x => x !== kc); saveState(); log("elemzés", "villám-kártya: a méret még nem egyezik – a könyvelés a gyertyazárásnál történik"); }
           else if (KCM[kc] >= 3) { if (S.cardAt) S.cardAt[kc] = T0 + 300001; cardQNorm(T0 + 300000); saveState(); log("elemzés", "azonnali kártya: a gyertya közbeni töltés nem egyeztethető pontosan – a kártya a gyertyazárás könyvelése után megy ki"); }
           else log("elemzés", `azonnali kártya: közben töltés volt, a méret még nem egyezik (${["long", "short"].filter(elter).map(ps => `${ps}: tőzsde ${act.pos[ps] || 0}, könyvelve ${ctK(d.pos[ps] || 0)}`).join(", ")}) – pár másodperc múlva újra`); }
@@ -850,10 +874,10 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
           if (acts.length < n0) log("figyelmeztetés", `${sub}: a gyertya közben töltés volt (${v.join(", ")}) – ezen az oldalon a következő gyertyazárásig nincs igazítás`); } }
       if (!kc && !kcRun) { S.reo = S.reo || {}; const R = S.reo[sub] = S.reo[sub] || {}; const ctOf = q => Math.round(q / inst.ctVal / inst.lotSz) * inst.lotSz;
         for (const side of ["long", "short"]) { const w = ctOf(d.pos[side] || 0), h = act.pos[side] || 0, P = R[side] || {};
-          if (P.hold && (w !== P.hold.want || Date.now() - P.hold.t > 3600000)) { log("figyelmeztetés", `${sub}: ${side} újranyitási tilalom vége (${w !== P.hold.want ? "a stratégia módosított" : "60 perc"})`); P.hold = null; }
-          if (!P.hold && P.have != null && h < P.have - 1e-9 && w === P.want && w > h) { P.hold = { want: w, t: Date.now() }; log("figyelmeztetés", `${sub}: a ${side} pozíció a tőzsdén csökkent (${P.have} → ${h} kontraktus, stop/TP) – a stratégia még nem látja, ezért nem nyitom újra, amíg nem módosít`); }
-          if (P.hold) acts = acts.filter(a => !(a.type === "market" && !a.reduceOnly && a.posSide === side));
-          if (!(kozben && P.have != null && valt(side))) R[side] = { ...P, have: h, want: w }; } }
+          if (P.hold && (P.hold.kezi ? w === 0 || h >= w : w !== P.hold.want || Date.now() - P.hold.t > 3600000)) { log("figyelmeztetés", `${sub}: ${side} újranyitási tilalom vége (${P.hold.kezi || w !== P.hold.want ? "a stratégia módosított" : "60 perc"})`); P.hold = null; }
+          if (!P.hold && P.have != null && h < P.have - 1e-9 && (w === P.want || IDEGEN.has(side)) && w > h) { P.hold = { want: w, t: Date.now(), ...(IDEGEN.has(side) ? { kezi: 1 } : {}) }; if (P.hold.kezi) baj("✋ szezso – kézi zárás az OKX-en", `${sub}: a ${side} pozíció ${+(P.have * inst.ctVal).toFixed(1)} → ${+(h * inst.ctVal).toFixed(1)} HYPE, nem a robot zárta`, "okxzar:" + side + ":" + tRead, "a robot piaci áron nem nyitja vissza; ha a kört végleg lezártnak szánod, nyomd meg a „Kör zárása most” gombot is, különben a DCA-k kint maradnak"); log("figyelmeztetés", `${sub}: a ${side} pozíció a tőzsdén csökkent (${P.have} → ${h} kontraktus, stop/TP) – a stratégia még nem látja, ezért nem nyitom újra, amíg nem módosít`); }
+          if (P.hold) acts = acts.filter(a => !(a.type === "market" && !a.reduceOnly && a.posSide === side) && !(P.hold.kezi && !(h > 0) && a.type === "limit" && a.reduceOnly && a.posSide === side));   // (v5.33) kézi OKX-zárás után a TP-t sem teszi ki üres pozícióra
+          if (!(kozben && P.have != null && valt(side))) R[side] = { ...P, have: h, want: w, tr: tRead }; } }
       const kezi = a => a.type === "market" && a.reduceOnly && /^kézi zárás/.test(a.why || "");   // a „Kör zárása most” vészleállítva / lemaradva is lefut
       if (S.halt) acts = acts.filter(a => a.type.startsWith("cancel") || kezi(a)).concat(act.orders.filter(x => (x.clOrdId || "").startsWith("sz")).map(x => ({ type: "cancel", clOrdId: x.clOrdId, why: "vészleállító" })));
       if (stale) { acts = acts.filter(a => a.type.startsWith("cancel")); log("figyelmeztetés", `${sub}: elavult adat – új megbízás nem megy ki`); }
@@ -896,7 +920,7 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
       for (const r of res) log(r.ok ? "megbízás" : "elutasítva", `${sub}: ${r.type} ${r.side || ""} ${r.posSide || ""} ${r.px || ""} × ${r.sz || ""} – ${r.why}${r.ok ? "" : " – " + r.err}`);
       // (2026-12-19, Zsófi 21:56: „Itt nem jelez”) a kitett FÜGGŐ belépő-limitről (pl. Nyílhegy) is szól Telegramon – eddig csak a töltésről
       for (const r of res) if (r.ok && r.type === "limit" && /függő limit/.test(r.why || "")) notify(`📌 LIMIT KITÉVE – ${String(r.why).split(" – ")[0]}`, `számla: ${sub}\n${r.posSide === "short" ? "eladás (short)" : "vétel (long)"} ${hu(+r.px, 3)}-on, ${r.sz} kontraktus\n${r.why}\n(még nincs töltés – ha az ár odaér, a BELÉPÉS üzenet jön)`, "lim:" + (r.why || "").split(" – ")[0] + ":" + (+r.px).toFixed(2));
-      const bad = res.filter(r => !r.ok).length; rejects = bad ? rejects + bad : 0;
+      const bad = res.filter(r => !r.ok && !r.varj && !(r.type === "cancel" && /514\d\d|filled|does not exist/i.test(r.err || ""))).length; rejects = bad ? rejects + bad : 0;
       if (rejects >= 6 && !S.paused) { S.paused = true; S.pausedAt = Date.now(); saveState(); baj("⏸ szezso – SZÜNET: ismétlődő OKX-elutasítás", "6 elutasított megbízás egymás után", null, "nézd meg a naplóban az elutasítás okát (margin, kulcsjog, minimális méret); utána Folytatás (PIN)"); }
       const sw = safeWithdraw(eq, act, price, inst.ctVal);
       // ha (pl. egy kivét után) a mostani pozíciók egy összeomlást már nem vészelnének át a tőke 90 %-án belül: egyszer jelez

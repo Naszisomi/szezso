@@ -31,14 +31,14 @@ export function plan(desired, actual, inst, { posTol = 0.02, price = null, cross
     if (tot > cap + 1e-9 && tot > 0) { const f = cap / tot; for (const o of R) { o.sz = Math.floor((o.sz * f) / inst.lotSz + 1e-9) * inst.lotSz; if (o.sz < inst.minSz) for (const [k, v] of want) if (v === o) want.delete(k); } } }
   const haveO = new Map(actual.orders.filter(o => (o.clOrdId || "").startsWith(PREFIX)).map(o => [o.clOrdId, o]));
   const haveA = new Map(actual.algos.filter(o => (o.algoClOrdId || "").startsWith(PREFIX)).map(o => [o.algoClOrdId, o]));
-  for (const [id, o] of haveO) if (!want.has(id) || want.get(id).stop) acts.push({ type: "cancel", clOrdId: id, why: "már nem kell" });
+  for (const [id, o] of haveO) if (!want.has(id) || want.get(id).stop) acts.push({ type: "cancel", clOrdId: id, oldal: o.posSide, why: "már nem kell" });
   for (const [id, o] of haveA) if (!want.has(id) || !want.get(id).stop) acts.push({ type: "cancelAlgo", algoId: o.algoId, algoClOrdId: id, why: "már nem kell" });
   for (const [id, o] of want) {
     const side = o.side === "long" ? (o.reduce ? "sell" : "buy") : (o.reduce ? "buy" : "sell");
     if (o.stop) { if (price != null && (side === "sell" ? o.px >= price : o.px <= price)) continue;   // a stop már átlépve: a stratégia zárja, a pozíció-igazítás hozza be
       const h = haveA.get(id); if (h && Math.abs(h.sz - o.sz) < inst.lotSz / 2) continue; if (h) acts.push({ type: "cancelAlgo", algoId: h.algoId, algoClOrdId: id, why: "méret változott" });
       acts.push({ type: "stop", algoClOrdId: id, posSide: o.side, side, sz: o.sz, px: fmt(o.px, inst.tickSz), why: o.why }); continue; }
-    const h = haveO.get(id); if (h && Math.abs(h.sz - o.sz) < inst.lotSz / 2) continue; if (h) acts.push({ type: "cancel", clOrdId: id, why: "méret változott" });
+    const h = haveO.get(id); if (h && Math.abs(h.sz - o.sz) < inst.lotSz / 2) continue; if (h) acts.push({ type: "cancel", clOrdId: id, oldal: h.posSide, why: "méret változott" });
     // ha az ár már túl van a szinten, nem tesszük ki (a post-only úgyis elutasítaná) – a stratégia ilyenkor kötést számol, és azt
     //  a pozíció-igazítás hozza be piaci áron
     //  (v5.10) kivétel a most érkezett kártya (cross): ott a szintet az ár a kártya előtt lépte át, ezért rögtön mehet – sima limitként: a szintnél rosszabb áron nem tölt
@@ -52,8 +52,10 @@ export function plan(desired, actual, inst, { posTol = 0.02, price = null, cross
 
 // a terv végrehajtása egy számlán (ex: Okx példány); hibánként tovább megy, a hibákat visszaadja
 export async function execute(ex, instId, acts, inst) {
-  const res = [];
+  const res = [], telt = new Set();
   for (let a of acts) {
+    // (v5.33) ha egy saját limit törlését az OKX elutasítja (közben teljesült vagy már nincs), ezen az oldalon ebben a ciklusban új megbízás nem megy ki – a következő ciklus már a töltéssel számol
+    if (telt.has(a.posSide) && (a.type === "limit" || (a.type === "market" && !/^kézi zárás/.test(a.why || "")))) { res.push({ ...a, ok: false, varj: true, err: "közben egy régi limit teljesült – a következő ciklusban, a töltéssel számolva" }); continue; }
     try {
       if (a.type === "cancel") await ex.cancel(instId, a.clOrdId);
       else if (a.type === "cancelAlgo") await ex.cancelAlgo([{ instId, algoId: a.algoId }]);
@@ -80,10 +82,29 @@ export async function execute(ex, instId, acts, inst) {
       else if (a.type === "limit") await ex.order({ instId, tdMode: "cross", side: a.side, posSide: a.posSide, ordType: a.reduceOnly || a.taker ? "limit" : "post_only", px: a.px, sz: fmt(a.sz, inst.lotSz), clOrdId: a.clOrdId, ...(a.reduceOnly ? { reduceOnly: true } : {}) });
       else if (a.type === "stop") await ex.algo({ instId, tdMode: "cross", side: a.side, posSide: a.posSide, ordType: "conditional", sz: fmt(a.sz, inst.lotSz), slTriggerPx: a.px, slOrdPx: "-1", slTriggerPxType: "last", reduceOnly: true, algoClOrdId: a.algoClOrdId });
       res.push({ ...a, ok: true });
-    } catch (e) { res.push({ ...a, ok: false, err: e.message }); }
+    } catch (e) { if (a.type === "cancel" && a.oldal && /514\d\d|filled|does not exist/i.test(e.message)) telt.add(a.oldal); res.push({ ...a, ok: false, err: e.message }); }
   }
   return res;
 }
+
+// (v5.33, Zsófi 2026-12-25 11:09: „Ezt küszöböld ki.”) TÖLTÉS A SZÁMOLÁS KÖZBEN: a stratégia az utolsó LEZÁRT gyertyáig lát; ami utána (a zárás és a megbízások
+//  kiküldése között, kb. 10 mp) a tőzsdén teljesült, arról nem tud. 11:05:01–05-kor a TP1 (30 HYPE) így teljesült, a robot 11:05:10-kor újra kitette, és az a maradék
+//  20-at is lezárta. A saját limitjeink (TP, DCA, függő belépő) e gyertyabeli töltéseit ezért beszámítjuk: a kívánt pozíció azokkal módosul, a már
+//  teljesült rész pedig nem megy ki újra. d: a kívánt állapot, rows: az OKX töltései a zárás óta. A d-t nem írja át, újat ad vissza.
+export function toltesUtan(d, rows, inst, konyvelt = () => false) {
+  const by = new Map(); for (const f of rows || []) { const c = f.clOrdId || ""; if (/^sz/.test(c) && +f.fillSz > 0) by.set(c, (by.get(c) || 0) + +f.fillSz); }
+  const pos = { ...d.pos }, orders = [], volt = [], korok = new Set(d.orders.map(o => String(o.tid))), uton = new Map();
+  // a megbízás ára közben átíródott (DCA utáni új TP, „TP átállítása”; az azonosítóban az ár is benne van): a töltés ugyanannak a körnek ugyanahhoz a TP-jéhez / DCA-lábához számít,
+  //  a kint lévő új megbízás ennyivel kisebb. Ha a kör már nincs a kívánt állapotban (kézi zárás), vagy a stratégia az utolsó lezárt gyertyán már könyvelte, nem számít.
+  const ids0 = new Set(d.orders.map(idOf)); for (const [id, sz] of [...by]) { if (ids0.has(id)) continue; const viv = (rows || []).some(f => f.viv && f.clOrdId === id);
+    const o = d.orders.find(o => { if (o.stop) return false; const e = idOf({ ...o, px: 0 }).slice(0, -1); return id.startsWith(e) && /^\d+$/.test(id.slice(e.length)) && Math.abs(+id.slice(e.length) / 1000 / o.px - 1) < 0.2; });
+    if (o && (viv || !konyvelt(o.tid, !!o.reduce))) { by.set(idOf(o), (by.get(idOf(o)) || 0) + sz); by.delete(id); uton.set(id, idOf(o)); } }
+  for (const o of d.orders) { const f = o.stop ? 0 : Math.min(by.get(idOf(o)) || 0, Math.round(o.qty / inst.ctVal / inst.lotSz) * inst.lotSz); if (!(f > 0)) { orders.push(o); continue; }
+    const q = f * inst.ctVal; pos[o.side] = Math.max(0, +((pos[o.side] || 0) + (o.reduce ? -q : q)).toFixed(6)); volt.push({ o, q });
+    const m = +(o.qty - q).toFixed(6); if (m >= inst.minSz * inst.ctVal - 1e-9) orders.push({ ...o, qty: m }); }
+  // egy korábbi gyertyában teljesült, de a stratégia által még nem könyvelt töltés, amelynek a megbízása azóta más áron van: csak a méret igazodik
+  const ids = new Set(d.orders.map(idOf)); for (const f of rows || []) if (f.viv && !ids.has(f.clOrdId) && !uton.has(f.clOrdId) && korok.has(String(f.tid)) && +f.fillSz > 0) { const q = +f.fillSz * inst.ctVal; pos[f.side] = Math.max(0, +((pos[f.side] || 0) + (f.ki ? -q : q)).toFixed(6)); volt.push({ o: { side: f.side, reduce: f.ki, px: "(régi ár)" }, q, id: f.clOrdId }); }
+  return { d: volt.length ? { ...d, pos, orders } : d, volt, uton }; }
 
 // a valós állapot beolvasása egy számláról
 export async function readActual(ex, instId) {
