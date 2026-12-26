@@ -6,7 +6,9 @@
 // A rajzok termékenként tárolódnak a tableten, minden idősíkon és számlafülön látszanak.
 import { getPref, setPref } from "./store.js";
 import { rajzValtozott } from "./rajzkuldes.js";
-import { igazitEgy, igazitMind } from "./igazit-app.js";   // (2026-12-25, Zsófi 22:55–22:57) a pontok a kanóc valódi idejére
+import { lathato } from "./gyertyara.js";   // (2026-12-26, Zsófi 00:57) a pontok minden idősíkon a gyertyájuk közepén látszanak
+import { vonalKep } from "./vonalkep.js";   // (2026-12-26, Zsófi 01:14) hamis átbökés nélkül
+import { igazitEgy, igazitMind, gyertyak, idk } from "./igazit-app.js";   // (2026-12-25, Zsófi 22:55–22:57) a pontok a kanóc valódi idejére
 
 export const COLORS = ["#2962FF", "#F23645", "#089981", "#FF9800", "#9C27B0", "#111111", "#FFEB3B", "#787B86"];
 const TOOLS = [
@@ -68,13 +70,15 @@ export function markArrowHits(key, bars) {
   for (const d of list) if ((d.type === "arrow" || d.type === "path") && d.hitAt == null) { const h = arrowHitAt(d, bars); if (h != null) { d.hitAt = h; ch = true; } }
   if (ch) saveDrawings(key, list);
 }
-export function drawItems(key, extra, bars) {
+const GY = new Map(), kep = vonalKep(inst => { let g = GY.get(inst.instId); if (!g) GY.set(inst.instId, g = gyertyak(idk(inst))); return g; }, () => drawState.changed());
+export function drawItems(key, extra, bars, sec, inst) {
   if (!drawState.visible) return [];
   if (bars) { const now = Date.now(); if (!drawItems._t || now - drawItems._t > 10000) { drawItems._t = now; try { markArrowHits(key, bars); } catch {} } }
   const list = loadDrawings(key).filter(d => d.hitAt == null || d === extra).concat(extra ? [extra] : []), out = [];
   for (const d of list) {
-    const c = d.color, w = d.width || 2, P = d.pts;
-    if (d.type === "trend" && P.length === 2) out.push({ type: "line", t1: P[0].t, p1: P[0].p, t2: P[1].t, p2: P[1].p, color: c, width: w });
+    const c = d.color, w = d.width || 2, P = lathato(d, bars, sec);
+    if (d.type === "trend" && P.length === 2) { const N = d === extra ? P : kep(inst, d, bars, sec);
+      out.push(N.length > 2 ? { type: "poly", points: N, color: c, width: w } : { type: "line", t1: P[0].t, p1: P[0].p, t2: P[1].t, p2: P[1].p, color: c, width: w }); }
     else if (d.type === "arrow" && P.length === 2) out.push({ type: "line", t1: P[0].t, p1: P[0].p, t2: P[1].t, p2: P[1].p, color: c, width: w, arrow: true });
     else if (d.type === "hline") out.push({ type: "hline", p: P[0].p, color: c, width: w, text: fmt(P[0].p) });
     else if (d.type === "ray") out.push({ type: "hline", p: P[0].p, t1: P[0].t, color: c, width: w, text: fmt(P[0].p) });
@@ -163,15 +167,16 @@ export class DrawController {
     return { t: Math.round(t), p, x, y };
   }
   sx(t) { return this.p.layer.x(t); }
+  lat(d) { return lathato(d, this.p.ds ? this.p.ds.bars : null, this.p.barSec()); }
   sy(p) { return this.p.candles.priceToCoordinate(p); }
 
   // találat: fogópont vagy a rajz teste
   hit(x, y) {
     const list = loadDrawings(this.p.key);
     for (let k = list.length - 1; k >= 0; k--) {
-      const d = list[k];
+      const d = list[k], L = this.lat(d);
       for (let i = 0; i < d.pts.length && d.type !== "brush"; i++) {
-        const px = d.type === "hline" ? x : this.sx(d.pts[i].t), py = this.sy(d.pts[i].p);
+        const px = d.type === "hline" ? x : this.sx(L[i].t), py = this.sy(L[i].p);
         if (px != null && py != null && Math.hypot(px - x, py - y) <= HIT) return { d, i };
       }
       if (this.near(d, x, y)) return { d, i: -1 };
@@ -179,7 +184,7 @@ export class DrawController {
     return null;
   }
   near(d, x, y) {
-    const P = d.pts.map(q => [this.sx(q.t), this.sy(q.p)]);
+    const L = this.lat(d), P = L.map(q => [this.sx(q.t), this.sy(q.p)]);
     if (P.some(q => q[0] == null || q[1] == null)) return false;
     if (d.type === "hline") return Math.abs(P[0][1] - y) <= HIT;
     if (d.type === "ray") return Math.abs(P[0][1] - y) <= HIT && x >= P[0][0] - HIT;
@@ -192,7 +197,7 @@ export class DrawController {
       return x >= l - HIT && FIB_LV.some(lv => Math.abs(this.sy(d.pts[1].p + (d.pts[0].p - d.pts[1].p) * lv) - y) <= HIT);
     }
     if (d.type === "channel" && P.length === 3) {
-      const off = d.pts[2].p - lineAt(d.pts[0], d.pts[1], d.pts[2].t), Q = d.pts.slice(0, 2).map(q => [this.sx(q.t), this.sy(q.p + off)]);
+      const off = L[2].p - lineAt(L[0], L[1], L[2].t), Q = L.slice(0, 2).map(q => [this.sx(q.t), this.sy(q.p + off)]);
       if (segDist(x, y, P[0], P[1]) <= HIT || segDist(x, y, Q[0], Q[1]) <= HIT) return true;
       return false;
     }
