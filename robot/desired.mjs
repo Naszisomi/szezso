@@ -15,6 +15,9 @@ export function desiredState(sim, { rkSplit = 0.5, keep = null, noPend = false }
     if (!(t.state === "aktív" || (t.state === "vár" && (t.nyh || t.zs5) && t.limExp)) || !t.sub || (keep && !keep(t))) continue;
     const a = acc(t.sub), side = t.dir > 0 ? "long" : "short", open = t.open || 0;
     a.pos[side] += open;
+    // (2026-12-27) a 8 jeles rendszer köre: minden hátralévő DCA egyszerre kint van, a TP a jel szerinti rész, a záró szint feltételes stop
+    if (t.n8) { const q = t.tpq || open; for (let k = t.filled; k < t.legs.length; k++) { const L = t.legs[k]; if (L.p > 0 && L.units * t.unit >= 0.05) a.orders.push({ tid: t.id, kind: "L" + k, side, reduce: false, n8: true, px: L.p, qty: L.units * t.unit, why: `${t.window} – ${L.why}` }); }
+      if (open > 0 && t.tp) a.orders.push({ tid: t.id, kind: "T", side, reduce: true, n8: true, px: t.tp.p, qty: q, part: q < open, why: `${t.window} – TP: ${t.tp.why}` }); if (open > 0 && t.stop > 0) a.orders.push({ tid: t.id, kind: "S", side, reduce: true, stop: true, n8: true, px: t.stop, qty: open, why: `${t.window} – ${t.stopW}` }); continue; }
     // következő láb (limit)
     const k = t.filled || 0, L = t.legs && t.legs[k];
     if (L && !L.off && L.p > 0 && t.unit > 0 && (k < 4 || t.card) && !t.tp1Hit) a.orders.push({ tid: t.id, kind: "L" + k, side, reduce: false, px: L.p, qty: (L.units || 1) * t.unit, ...(t.card ? { card: true } : {}), why: `${t.window || "kör"} – ${L.why || "láb " + k}` });
@@ -32,6 +35,6 @@ export function desiredState(sim, { rkSplit = 0.5, keep = null, noPend = false }
   // (2026-12-17) a stratégia függő nyílhegy-belépői: limit a stratégia szintjén, előre kiszámolt mérettel – ott tölt, ahol a stratégia számol
   for (const p of (noPend ? [] : sim.sb.pendLim || [])) {   // szünetben / vészleállítva nincs új függő belépő
     if (!p.sub || !(p.qty > 0) || !(p.px > 0)) continue;   // (átnézés 2026-12-18: ez a sor eddig a megjegyzésbe csúszott)
-    acc(p.sub).orders.push({ tid: "nyh:" + p.dir + ":" + p.px, kind: "L0", side: p.dir > 0 ? "long" : "short", reduce: false, px: p.px, qty: p.qty, ...(p.key ? { card: true, key: p.key } : {}), why: p.why }); }
+    acc(p.sub).orders.push({ tid: p.tid || "nyh:" + p.dir + ":" + p.px, ...(p.n8 ? { n8: true } : {}), kind: "L0", side: p.dir > 0 ? "long" : "short", reduce: false, px: p.px, qty: p.qty, ...(p.key ? { card: true, key: p.key } : {}), why: p.why }); }
   return out;
 }

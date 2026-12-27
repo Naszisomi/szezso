@@ -17,6 +17,7 @@ import { Okx, instrument, REST, okxHooks } from "./okx.mjs";
 import { makeEngine, RULES, REAL_V } from "./engine.mjs";
 import { desiredState } from "./desired.mjs";
 import { plan, execute, readActual, idOf, fmt, toltesUtan } from "./reconcile.mjs";
+import { NyolcRobot } from "./nyolc-robot.mjs";
 import { pnlSummary, dayStartBudapest } from "./pnl.mjs";
 // (2026-12-19, Zsófi: „csinálj meg minden mást” – Zsofirobot 00:35 után hiba nélkül megfagyott, a port foglalt maradt): belső életjel-fájl
 //  a figyelőnek – 15 mp-enként a mostani idő; ha a robot programja megfagy, ez sem frissül, és a figyelő (run.mjs) újraindítja.
@@ -743,6 +744,17 @@ function dailyCmp() { try {
   }
   saveState(); status.cmp = S.cmp.slice(-14); } catch (e) { log("figyelmeztetés", "napi összevetés: " + e.message); } }
 const EV_PAUSE = [{ from: Date.parse("2026-12-09T18:45:00Z"), to: Date.parse("2026-12-09T20:30:00Z"), why: "FOMC – csak a közlemény és a sajtótájékoztató ideje (19:45–21:30); előtte a rendes grid nyithat a jó szinteken (Zsófi, 14:36)" }];
+// ── 8 JELES RENDSZER (2026-12-27, Zsófi: „Építsd be.") – alapból KI; csak PIN-nel indul (Robot fül). Kikapcsolva ez a rész egyetlen lépést sem végez ──
+let NY = null; const n8Be = () => !!(S.n8 && S.n8.mod && S.n8.mod !== "ki"), n8Sub = () => ONE ? VIRT[0] : Object.keys(cfg.accounts)[0], n8Acc = () => ONE || Object.keys(cfg.accounts)[0];
+status.n8 = { mod: n8Be() ? S.n8.mod : "ki", beall: { racs: true, utolso: 1, minb: 30, szorzo: 1.5, neg: 0, ...(S.n8b || {}) } };
+const n8Mod = () => NY || (NY = new NyolcRobot({ base: JSON.parse(fs.readFileSync(path.join(HERE, "..", "data", "h24-hype.json"), "utf8")), S, sub: n8Sub(), log, ment: saveState }));
+const n8Penz = async bal => { const b = await bal; if (!b || b instanceof Error) throw new Error("8 jel: nincs friss egyenleg"); const MC = [].concat(cfg.marginCcy || ["USDC", "USD"]), D = (b[0].details || []).filter(d => MC.includes(d.ccy)); return { eq: D.reduce((t, d) => t + (+d.eqUsd || +d.eq || 0), 0), upl: D.reduce((t, d) => t + (+d.upl || 0), 0) }; };
+async function n8Sim(sim, lastBar, price, bal) { if (!n8Be() || cfg.mode === "dry") return sim; const N = n8Mod(), o = ex[n8Acc()], { eq, upl } = await n8Penz(bal || o.balance()), d = eng.pm.data.get("HYPE"), tJ = S.n8.motor ? S.n8.motor.tJ : lastBar; let fills = [];
+  if (N.el && lastBar > tJ) try { fills = await barFills(o, tJ + M5); } catch (e) { log("figyelmeztetés", "8 jel: a töltések lekérése: " + e.message); }
+  const zarat = (S.manualClose || []).filter(m => m.imm && !m.n8 && Date.now() - m.T < 900000), nemNyit = S.halt || S.paused || EV_PAUSE.some(e => Date.now() >= e.from && Date.now() < e.to);
+  const X = N.lep({ bars5: d.bars5.filter(b => b.t <= lastBar), price, eq, upl, fills, nemNyit, zarat }); for (const m of zarat) m.n8 = 1; status.n8 = N.allapot(price); if (!X || !N.el) return sim;
+  // a régi rendszer köreiből csak a bekapcsolás UTÁN küldött kártyák maradnak
+  const K = S.n8.kartyak || [], regi = c => K.includes(c); return { ...sim, sb: { ...sim.sb, hegyPrep: null, trades: sim.sb.trades.filter(t => t.card && t.cardId && !regi(t.cardId)).concat(X.trades), pendLim: (sim.sb.pendLim || []).filter(p => p.key && !K.some(c => String(p.key).startsWith(c + ":"))).concat(X.pend) } }; }
 let rejects = 0, running = false; const DGAP = {};   // DGAP: a DCA-őr viszonyítási pozíciói (lent)
 let lastWhyT = null;
 async function cycle(kc = null) {   // kc: kártya-ciklus (v5.10) – a kártya azonosítója; csak a kártya limitjeit cseréli
@@ -765,7 +777,7 @@ async function cycle(kc = null) {   // kc: kártya-ciklus (v5.10) – a kártya 
     const TT = { turn: Math.floor(t0 / 300000) * 300000, start: t0 };
     if (!kc && TT.turn % 900000 === 0 && cfg.mode !== "dry" && !S.halt && !S.paused && !EV_PAUSE.some(e => Date.now() >= e.from && Date.now() < e.to)) {
       try { await fastPath(TT); } catch (e) { log("figyelmeztetés", "gyors ág: " + e.message); } }
-    const { sim, lastBar, price, ms: MS } = await eng.run(); TT.sim = Date.now();
+    const { sim: sim0, lastBar, price, ms: MS } = await eng.run(), sim = await n8Sim(sim0, lastBar, price, BALP[n8Acc()]); TT.sim = Date.now();
     if (kc && (lastBar + 300000 !== T0 || Date.now() > T0 + 300000 - 3000)) throw new Error("azonnali kártya: közben lezárult a gyertya – a zárás utáni ciklus viszi tovább");
     S.cardOpen = [...new Set(((sim.sb && sim.sb.trades) || []).filter(t => t.card && t.cardId && t.state === "aktív" && t.open > 0).map(t => t.cardId))];
     const KOR0 = korMap(LASTSIM), KOR1 = korMap(sim), CK0 = ckMap(LASTSIM), CK1 = ckMap(sim);
@@ -846,7 +858,7 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
       const [bal] = BR, MC = [].concat(cfg.marginCcy || ["USDC", "USD"]);
       const eq = (bal.details || []).filter(d => MC.includes(d.ccy)).reduce((t, d) => t + (+d.eqUsd || +d.eq || 0), 0);
       guard(sub, eq);
-      let acts = plan(d, act, inst, { price, cross: !!kc }); WANTG[sub] = new Map(d.orders.map(x => [idOf(x), x]));
+      let acts = plan(d, act, inst, { price, cross: !!kc }); WANTG[sub] = new Map(d.orders.map(x => [idOf(x), x])); if (NY && NY.el && sub === n8Acc()) NY.kiad(d.orders, idOf, inst.ctVal);
       if (KIMAR.size) { const n0 = acts.length, regi = id => (act.orders.find(x => x.clOrdId === id) || act.algos.find(x => x.algoClOrdId === id) || {}).posSide; acts = acts.filter(a => !KIMAR.has(a.type.startsWith("cancel") ? regi(a.clOrdId || a.algoClOrdId) : a.posSide) || (a.type === "market" && a.reduceOnly && mcNow.length));
         if (acts.length < n0) log("figyelmeztetés", `${sub}: a ${[...KIMAR].join(", ")} méretének változását a töltések még nem magyarázzák – ezen az oldalon a következő ciklusig nem nyúlok semmihez`); }
       if (mcNow.length) for (const a of acts) if (a.type === "market" && a.reduceOnly && mcNow.some(m => (m.dir > 0 ? "long" : "short") === a.posSide)) a.why = `kézi zárás (Robot fül, azonnal) – ${a.why}`;
@@ -1129,7 +1141,11 @@ http.createServer((req, res) => {
       if (R0.length) { res.statusCode = 409; res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify({ msg: "Nyitott papírkör van.", paper: R0.map(t => ({ w: t.w, dir: t.dir, open: t.open, avg: t.avg })) })); return; }
     } catch (e) { log("figyelmeztetés", "folytatás-ellenőrzés: " + e.message); } }
     if (req.url === "/resume") { S.paused = false; S.halt = false; S.warned = {}; try { fs.unlinkSync(path.join(DATA_DIR, "STOP")); } catch {} saveState(); log("folytatás", `a Robot fülről (PIN; forrás: ${who})`); notify("▶️ szezso – FOLYTATÁS", `a robot újra kereskedik (a Robot fülről, PIN; forrás: ${who})`, "resume:" + Date.now()); cycle(); return r(200, "Folytatás."); }
-    if (req.url === "/closeall") { S.halt = true; saveState(); log("mindent lezár", `a Robot fülről (PIN, dupla megerősítés; forrás: ${who})`);
+    if (req.url === "/nyolc" && j.beall) { if (running) return r(409, "Épp fut egy ciklus – próbáld pár másodperc múlva."); try { const h = n8Mod().allit(j.beall); if (h) return r(409, "Nem állítottam át: " + h + "."); const b = n8Mod().beall, m = `rács ${b.racs ? "be" : "ki"} · utolsó DCA ×${hu(b.utolso, 2)} · legkisebb belépő ${hu(b.minb, 0)} HYPE · méret ×${hu(b.szorzo, 2)} · 4. DCA a mínuszos zárás helyett: ${b.neg ? "×" + hu(b.neg, 2) : "nincs"}`; status.n8 = n8Mod().allapot(status.price); log("8 jeles rendszer", `beállítás: ${m} (PIN; forrás: ${who})`); notify("8️⃣ 8 JELES RENDSZER – új beállítás", `${m}\ncsak az új körökre hat, a nyitottak a régi létrájukat viszik végig`, "n8b:" + Date.now()); if (n8Be()) cycle(); return r(200, "Beállítva: " + m + "."); } catch (e) { return r(500, "Nem sikerült: " + e.message); } }
+    if (req.url === "/nyolc") { const mod = String(j.mod || ""), NV = { proba: "PRÓBA (papíron, megbízás nélkül)", el: "ÉL", kifut: "KIFUT (új kör nem nyílik)", ki: "KI" }; if (!NV[mod]) return r(400, "ismeretlen állapot"); if (running) return r(409, "Épp fut egy ciklus – próbáld pár másodperc múlva."); if (cfg.mode === "dry") return r(409, "száraz futásban nem kapcsolható");
+      try { const P = mod === "proba" || mod === "el" ? await n8Penz(ex[n8Acc()].balance()) : { eq: 0 }, regi = ((LASTSIM && LASTSIM.sb && LASTSIM.sb.trades) || []).filter(t => !t.n8 && t.state === "aktív" && t.open > 0 && t.sub).length, hiba = n8Mod().valt(mod, { ...P, regi, kartyak: [...new Set([...(S.elemzes || []), ...cardsNow()].map(c => c.id))] }); if (hiba) return r(409, "Nem kapcsoltam át: " + hiba + ".");
+        FASTPREP = null; status.n8 = n8Mod().allapot(status.price); saveState(); log("8 jeles rendszer", `${NV[mod]} – a Robot fülről (PIN; forrás: ${who})`); notify(`8️⃣ 8 JELES RENDSZER – ${NV[mod]}`, `a Robot fülről (PIN; forrás: ${who})`, "n8:" + Date.now()); cycle(); return r(200, `8 jeles rendszer: ${NV[mod]}.`); } catch (e) { return r(500, "Nem sikerült: " + e.message); } }
+    if (req.url === "/closeall") { if (NY && NY.el) NY.mindZar(status.price); S.halt = true; saveState(); log("mindent lezár", `a Robot fülről (PIN, dupla megerősítés; forrás: ${who})`);
       for (const [sub, o] of Object.entries(ex)) { try { const a = await readActual(o, TRADE_ID); const acts = a.orders.filter(x => (x.clOrdId || "").startsWith("sz")).map(x => ({ type: "cancel", clOrdId: x.clOrdId, why: "mindent lezár" }))
           .concat(a.algos.filter(x => (x.algoClOrdId || "").startsWith("sz")).map(x => ({ type: "cancelAlgo", algoId: x.algoId, why: "mindent lezár" })))
           .concat(["long", "short"].filter(ps => a.pos[ps] > 0).map(ps => ({ type: "market", posSide: ps, side: ps === "long" ? "sell" : "buy", reduceOnly: true, sz: a.pos[ps], why: "mindent lezár" })));
@@ -1226,7 +1242,10 @@ const UPD_MS = +process.env.SZEZSO_UPDATE_MS || 2 * 60000;   // (2026-12-20 09:5
 //  pedig a kör nyitva maradt. Mostantól a kártya függő belépői, és annak a kártyás körnek a DCA-ja, amelyik nem zárult le (a TP-je csak rész, vagy még kint van), a helyén
 //  marad. Lekerül, mint eddig: a teljesen lezárt kör DCA-ja, és minden, ami nem a kártyáé. WANTG: az utolsó ciklus kívánt megbízásai
 const WANTG = {};
-const gapKeep = (sub, x, live) => { const W = WANTG[sub], o = W && W.get(x.clOrdId); if (!o || !o.card || o.reduce) return false; if (o.key) return true;
+// (2026-12-27) a 8 jeles rendszernél minden kör külön: egy kör zárása a többi kör DCA-ját és a függő belépőket nem veszi le; a lezárt kör DCA-ja most is azonnal lekerül
+const n8Ord = (sub, x) => { const o = WANTG[sub] && WANTG[sub].get(x.clOrdId); return !!(o && o.n8); };
+const gapKeep = (sub, x, live, algos = []) => { const W = WANTG[sub], o = W && W.get(x.clOrdId); if (!o || !(o.card || o.n8) || o.reduce) return false; if (o.key || (o.n8 && /^nyh/.test(o.tid))) return true;
+  if (o.n8) { const st = [...W].find(([, q]) => q.tid === o.tid && q.kind === "S"); if (st && !algos.some(q => q.algoClOrdId === st[0])) return false; }
   const T = [...W].find(([, q]) => q.tid === o.tid && q.kind === "T"); if (!T) return false; if (T[1].part) return true; const h = live.find(q => q.clOrdId === T[0]); return !!h && Math.abs(h.sz * inst.ctVal - T[1].qty) < inst.ctVal * 1.5; };
 async function dcaGap() {
   if (running || cfg.mode === "dry") return;
@@ -1235,7 +1254,7 @@ async function dcaGap() {
     if (running) return; DGAP[sub] = { long: a.pos.long, short: a.pos.short }; if (!P) continue;
     for (const ps of ["long", "short"]) { if (!(a.pos[ps] < P[ps] - 1e-9)) continue;
       const open = ps === "long" ? "buy" : "sell";
-      const acts = a.orders.filter(x => (x.clOrdId || "").startsWith("sz") && x.posSide === ps && x.side === open && !(a.pos[ps] > 0 && gapKeep(sub, x, a.orders)))
+      const acts = a.orders.filter(x => (x.clOrdId || "").startsWith("sz") && x.posSide === ps && x.side === open && !((a.pos[ps] > 0 || n8Ord(sub, x)) && gapKeep(sub, x, a.orders, a.algos)))
         .map(x => ({ type: "cancel", clOrdId: x.clOrdId, why: `DCA-őr: a ${ps} pozíció a tőzsdén csökkent (${P[ps]} → ${a.pos[ps]} kontraktus, stop/TP) – a nyitó limit le (${x.px}), a következő ciklus újraszámol` }));
       if (!acts.length) continue;
       for (const x of await execute(o, TRADE_ID, acts, inst)) log(x.ok ? "megbízás" : "elutasítva", `${sub}: ${x.type} – ${x.why}${x.ok ? "" : " – " + x.err}`); } }
