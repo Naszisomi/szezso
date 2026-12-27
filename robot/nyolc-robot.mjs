@@ -4,6 +4,8 @@
 import { Jelek, Nyolc, ALAP, JELNEV, M5, DAY } from "../js/nyolc.js";
 import { kardSzintek } from "../js/kor-szint.js";
 export const N8ID = 900000;
+// Zsófi elfogadott beállítása (2026-12-27 04:08–04:21): rács ki, utolsó DCA ×1,5, legkisebb belépő 10 HYPE, méret ×1,5, 4. DCA ×1 – a Robot fülön PIN-nel átírható
+export const N8ALAP = { racs: false, utolso: 1.5, minb: 10, szorzo: 1.5, neg: 1 };
 const f3 = x => (+x).toFixed(3), old = d => d > 0 ? "LONG" : "SHORT";
 export class NyolcRobot {
   constructor({ base, S, sub, log = () => {}, ment = () => {} }) { this.base = base; this.S = S; this.sub = sub; this.log = log; this.ment = ment; this.J = null; this.R = null; this.tJ = 0; this.kesz = []; }
@@ -14,7 +16,7 @@ export class NyolcRobot {
   epit(b5, ig) { const B = this.base.b5, T0 = B[0][0], sor = x => [x.t, x.o, x.h, x.l, x.c, x.v], veg = B[B.length - 1][0]; this.J = new Jelek({ d1: this.base.d1.filter(x => x[0] < Math.floor(T0 / DAY) * DAY), h4: this.base.b4h.filter(x => x[0] + 144e5 <= T0) }); this.pc = null;
     const megy = b => { if (b[0] > ig) return; if (b[0] > ig - 5 * 36e5) this.J.szf = kardSzintek; this.J.be(b); this.pc = b[4]; this.tJ = b[0]; }; for (const b of B) megy(b); for (const x of b5) if (x.t > veg) megy(sor(x)); }
   // menet közben állítható (PIN): csak az ÚJ körökre hat, a nyitott kör a nyitásakori létráját viszi végig; az utolsó állás megmarad ki- és bekapcsoláskor is
-  get beall() { return { racs: ALAP.racs, utolso: ALAP.utolso, minb: ALAP.minb, szorzo: ALAP.szorzo, neg: ALAP.neg, ...(this.S.n8b || {}) }; }
+  get beall() { return { ...N8ALAP, ...(this.S.n8b || {}) }; }
   allit(b) { const H = { utolso: [1, 2], minb: [5, 60], szorzo: [0.5, 2], neg: [0, 2] }, uj = {}; for (const [k, v] of Object.entries(b || {})) { if (k === "racs" && typeof v === "boolean") uj.racs = v; else if (H[k] && +v >= H[k][0] && +v <= H[k][1]) uj[k] = +v; else return `${k}: nem megengedett érték (${H[k] ? H[k].join("–") : "ismeretlen beállítás"})`; } if (!Object.keys(uj).length) return "nincs mit állítani"; this.S.n8b = { ...(this.S.n8b || {}), ...uj }; if (this.R) { Object.assign(this.R.o, this.parok()); this.R.kint = null; if ("racs" in uj) this.R.od = uj.racs && this.pc > 0 ? this.R.racsRend(this.pc) : null; } return this.ment(), ""; }
   parok() { const b = this.beall, e0 = this.n.alap || ALAP.e0; return { racs: b.racs, neg: b.neg, utolso: b.utolso, szorzo: b.szorzo, maxb: 200 * b.szorzo, maxl: 3000 * b.szorzo, minb: b.minb * Math.min(1, e0 / ALAP.e0) }; }
   ujMotor(eq, upl) { this.R = new Nyolc({ jelek: this.J, o: { ...ALAP, ...this.parok() }, penz: eq - upl, kerek: 0.1 }); this.R.leb = upl; }

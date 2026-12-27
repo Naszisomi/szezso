@@ -17,7 +17,7 @@ import { Okx, instrument, REST, okxHooks } from "./okx.mjs";
 import { makeEngine, RULES, REAL_V } from "./engine.mjs";
 import { desiredState } from "./desired.mjs";
 import { plan, execute, readActual, idOf, fmt, toltesUtan } from "./reconcile.mjs";
-import { NyolcRobot } from "./nyolc-robot.mjs";
+import { NyolcRobot, N8ALAP } from "./nyolc-robot.mjs";
 import { pnlSummary, dayStartBudapest } from "./pnl.mjs";
 // (2026-12-19, Zsófi: „csinálj meg minden mást” – Zsofirobot 00:35 után hiba nélkül megfagyott, a port foglalt maradt): belső életjel-fájl
 //  a figyelőnek – 15 mp-enként a mostani idő; ha a robot programja megfagy, ez sem frissül, és a figyelő (run.mjs) újraindítja.
@@ -746,7 +746,7 @@ function dailyCmp() { try {
 const EV_PAUSE = [{ from: Date.parse("2026-12-09T18:45:00Z"), to: Date.parse("2026-12-09T20:30:00Z"), why: "FOMC – csak a közlemény és a sajtótájékoztató ideje (19:45–21:30); előtte a rendes grid nyithat a jó szinteken (Zsófi, 14:36)" }];
 // ── 8 JELES RENDSZER (2026-12-27, Zsófi: „Építsd be.") – alapból KI; csak PIN-nel indul (Robot fül). Kikapcsolva ez a rész egyetlen lépést sem végez ──
 let NY = null; const n8Be = () => !!(S.n8 && S.n8.mod && S.n8.mod !== "ki"), n8Sub = () => ONE ? VIRT[0] : Object.keys(cfg.accounts)[0], n8Acc = () => ONE || Object.keys(cfg.accounts)[0];
-status.n8 = { mod: n8Be() ? S.n8.mod : "ki", beall: { racs: true, utolso: 1, minb: 30, szorzo: 1.5, neg: 0, ...(S.n8b || {}) } };
+status.n8 = { mod: n8Be() ? S.n8.mod : "ki", beall: { ...N8ALAP, ...(S.n8b || {}) } };
 const n8Mod = () => NY || (NY = new NyolcRobot({ base: JSON.parse(fs.readFileSync(path.join(HERE, "..", "data", "h24-hype.json"), "utf8")), S, sub: n8Sub(), log, ment: saveState }));
 const n8Penz = async bal => { const b = await bal; if (!b || b instanceof Error) throw new Error("8 jel: nincs friss egyenleg"); const MC = [].concat(cfg.marginCcy || ["USDC", "USD"]), D = (b[0].details || []).filter(d => MC.includes(d.ccy)); return { eq: D.reduce((t, d) => t + (+d.eqUsd || +d.eq || 0), 0), upl: D.reduce((t, d) => t + (+d.upl || 0), 0) }; };
 async function n8Sim(sim, lastBar, price, bal) { if (!n8Be() || cfg.mode === "dry") return sim; const N = n8Mod(), o = ex[n8Acc()], { eq, upl } = await n8Penz(bal || o.balance()), d = eng.pm.data.get("HYPE"), tJ = S.n8.motor ? S.n8.motor.tJ : lastBar; let fills = [];
