@@ -3,6 +3,10 @@
 //  A döntés a js/nyolc.js-ben van (ugyanaz fut a visszajátszásban). Itt: gyertyák etetése, a tőzsdei töltések átvezetése, a körök átadása a robot szokásos rendelés-egyeztetésének.
 import { Jelek, Nyolc, ALAP, JELNEV, M5, DAY } from "../js/nyolc.js";
 import { kardSzintek } from "../js/kor-szint.js";
+import { FormaFigyelo } from "../js/engine/zsreteg.js";
+import { OsszFigyelo, kulsoJel } from "../js/engine/osszecsen.js";
+import { egeszKep } from "../js/engine/egeszkep.js";
+import { runEngine, ctxInfo } from "../js/engine/index.js";
 export const N8ID = 900000;
 // Zsófi elfogadott beállítása (2026-12-27 04:08–04:21): rács ki, utolsó DCA ×1,5, legkisebb belépő 10 HYPE, méret ×1,5, 4. DCA ×1 – a Robot fülön PIN-nel átírható
 export const N8ALAP = { racs: false, utolso: 1.5, minb: 10, szorzo: 1.5, neg: 1 };
@@ -13,8 +17,11 @@ export class NyolcRobot {
   get fut() { return this.n.mod !== "ki"; }
   get el() { return this.n.mod === "el" || this.n.mod === "kifut"; }
   // a jelek újraépítése a kétéves előzményből + a robot saját gyertyáiból, legfeljebb `ig` nyitású gyertyáig
-  epit(b5, ig) { const B = this.base.b5, T0 = B[0][0], sor = x => [x.t, x.o, x.h, x.l, x.c, x.v], veg = B[B.length - 1][0]; this.J = new Jelek({ d1: this.base.d1.filter(x => x[0] < Math.floor(T0 / DAY) * DAY), h4: this.base.b4h.filter(x => x[0] + 144e5 <= T0) }); this.pc = null;
+  epit(b5, ig) { const B = this.base.b5, T0 = B[0][0], sor = x => [x.t, x.o, x.h, x.l, x.c, x.v], veg = B[B.length - 1][0]; this.J = new Jelek({ d1: this.base.d1.filter(x => x[0] < Math.floor(T0 / DAY) * DAY), h4: this.base.b4h.filter(x => x[0] + 144e5 <= T0) }); this.pc = null; this.formaEpit(b5, ig);
     const megy = b => { if (b[0] > ig) return; if (b[0] > ig - 5 * 36e5) this.J.szf = kardSzintek; this.J.be(b); this.pc = b[4]; this.tJ = b[0]; }; for (const b of B) megy(b); for (const x of b5) if (x.t > veg) megy(sor(x)); }
+  // vonal → forma → CRT → irány figyelése (Zsófi, 2026-12-28 13:11): csak kiírás és üzenet, a kereskedésbe nem szól bele; hibája nem állíthatja meg a robotot
+  formaEpit(b5, ig) { this.F = null; try { const F = new FormaFigyelo(), B = this.base.b5, tol = Math.floor((ig - 120 * DAY) / DAY) * DAY, x5 = x => ({ t: x[0], o: x[1], h: x[2], l: x[3], c: x[4] }); for (const x of this.base.d1) if (x[0] < Math.max(tol, B[0][0])) F.nap(x5(x)); const veg = B[B.length - 1][0]; let nap = null; for (const x of B) { if (x[0] > ig) break; if (x[0] >= tol) { if (nap) { F.nap(nap); nap = null; } F.be(x5(x)); continue; } const k = Math.floor(x[0] / DAY) * DAY; if (this.base.d1.length && this.base.d1[this.base.d1.length - 1][0] >= k) continue; if (!nap || nap.t !== k) { if (nap) F.nap(nap); nap = { ...x5(x), t: k }; } else { nap.h = Math.max(nap.h, x[2]); nap.l = Math.min(nap.l, x[3]); nap.c = x[4]; } } for (const x of b5) if (x.t > veg && x.t <= ig) F.be(x); this.F = F; const O = new OsszFigyelo(); O.kepF = egeszKep; O.motor = (b, d) => { const c = runEngine({ bars: b, barSec: 900, daily: d, layers: {}, tick: 0.001, plan: false }).ctx; return kulsoJel(c, ctxInfo(c, b), b, b[b.length - 1].t + 9e5); }; const o0 = ig - 60 * DAY; for (const x of B) if (x[0] >= o0 && x[0] <= ig) O.be({ ...x5(x), v: x[5] }); for (const x of b5) if (x.t > veg && x.t <= ig) O.be(x); this.O = O; } catch (e) { this.log("figyelmeztetés", "formafigyelő: " + e.message); } }
+  formaBe(x) { if (!this.F) return; try { this.F.be(x); if (this.O) this.O.be(x); } catch (e) { this.F = null; this.log("figyelmeztetés", "formafigyelő: " + e.message); } }
   // menet közben állítható (PIN): csak az ÚJ körökre hat, a nyitott kör a nyitásakori létráját viszi végig; az utolsó állás megmarad ki- és bekapcsoláskor is
   get beall() { return { ...N8ALAP, ...(this.S.n8b || {}) }; }
   allit(b) { const H = { utolso: [1, 2], minb: [5, 60], szorzo: [0.5, 2], neg: [0, 2] }, uj = {}; for (const [k, v] of Object.entries(b || {})) { if (k === "racs" && typeof v === "boolean") uj.racs = v; else if (H[k] && +v >= H[k][0] && +v <= H[k][1]) uj[k] = +v; else return `${k}: nem megengedett érték (${H[k] ? H[k].join("–") : "ismeretlen beállítás"})`; } if (!Object.keys(uj).length) return "nincs mit állítani"; this.S.n8b = { ...(this.S.n8b || {}), ...uj }; if (this.R) { Object.assign(this.R.o, this.parok()); this.R.kint = null; if ("racs" in uj) this.R.od = uj.racs && this.pc > 0 ? this.R.racsRend(this.pc) : null; } return this.ment(), ""; }
@@ -35,9 +42,9 @@ export class NyolcRobot {
       R.holt = R.elT !== x.t;   // ennek a gyertyának az elején a robot nem futott: nem voltak kint a limitek, így nem is számolunk töltést – csak azt, ami a tőzsdén tényleg teljesült
       R.nemNyit = R.holt || nemNyit || n.mod === "kifut";
       if (this.el) { const by = new Map(); for (const f of fills) if (+f.ts < x.t + M5) by.set(f.clOrdId, (by.get(f.clOrdId) || 0) + +f.fillSz); R.valodi = new Set(Object.entries(n.kiadva || {}).filter(([id, v]) => (by.get(id) || 0) >= v.sz * 0.98 && !v.volt && (v.volt = 1)).map(([, v]) => v.k)); }
-      R.lep(b, this.pc ?? x.o); R.holt = false; J.be(b); this.pc = x.c; this.tJ = x.t; }
+      R.lep(b, this.pc ?? x.o); R.holt = false; J.be(b); this.formaBe(x); this.pc = x.c; this.tJ = x.t; }
     // kézi körzárás (Robot fül, PIN)
-    for (const m of zarat) for (const k of [...R.korok]) if (k.d === m.dir && this.t0(k) === m.t0) { R.zar(k, Math.max(last.t, k.t), m.p || price, k.Q, "kézi zárás"); }
+    for (const m of zarat) for (const k of [...R.korok]) if (k.d === m.dir && this.t0(k) === m.t0) { const Q0 = k.Q, s0 = k.s, q = m.q > 0 && m.q < Q0 - 0.05 ? m.q : Q0; R.zar(k, Math.max(last.t, k.t), m.p || price, q, q < Q0 ? "kézi részzárás" : "kézi zárás"); if (q < Q0) { k.s = s0; k.qe *= k.Q / Q0; } }
     if (!n.papir) { R.penz = eq - upl; R.leb = upl; } else { n.papir.penz = R.penz; R.leb = R.elo().reduce((s, k) => s + k.lebego(price), 0); }
     R.nemNyit = nemNyit || n.mod === "kifut"; const t = last.t + M5; R.elokeszit(t, price, last.c); this.belepok = R.nemNyit ? (R.kint = {}, []) : R.belepokMerettel(t, price);
     this.kesz = R.nap = [...R.korok.map(k => k.log), ...this.kesz.filter(l => !R.korok.some(k => k.id === l.id)).slice(-60)].sort((a, b) => a.id - b.id); n.kesz = this.kesz; n.motor = { ...JSON.parse(JSON.stringify(R.ment())), tJ: this.tJ };
@@ -53,5 +60,8 @@ export class NyolcRobot {
   // a kiküldött megbízások azonosítói → melyik szint; a töltések ebből kerülnek vissza a körökbe
   kiad(orders, idOf, ctVal) { const m = {}, regi = this.n.kiadva || {}; for (const o of orders) { if (!o.n8 || o.stop) continue; const id = idOf(o), k = o.kind === "T" ? "T" + (+o.tid - N8ID) : /^nyh/.test(o.tid) ? "E" + o.tid.replace(/^nyh:n8/, "").replace(/l$/, "+").replace(/s$/, "-") : "L" + (+o.tid - N8ID) + ":" + (+o.kind.slice(1) - 1); m[id] = { k, sz: Math.round(o.qty / ctVal), t: Date.now() }; }
     for (const [id, v] of Object.entries(regi)) if (!m[id] && Date.now() - (v.t || 0) < 9e5) m[id] = v; this.n.kiadva = m; }
-  allapot(price) { if (!this.fut || !this.R) return { mod: this.n.mod, beall: this.beall }; const R = this.R; return { mod: this.n.mod, beall: this.beall, tol: this.n.tol, penz: +R.penz.toFixed(0), korok: R.elo().map(k => ({ nm: JELNEV[k.nm], d: k.d, q: +k.Q.toFixed(1), a: +k.atl.toFixed(3), n: k.n, leb: +k.lebego(price).toFixed(1) })), belepok: (this.belepok || []).map(x => ({ nm: JELNEV[x.nm], d: x.d, p: +x.p.toFixed(3), q: x.q, ok: x.ok })), zart: this.kesz.filter(l => l.e.length && !R.korok.some(k => k.id === l.id)).length }; }
+  allapot(price) { if (!this.fut || !this.R) return { mod: this.n.mod, beall: this.beall }; const R = this.R; return { mod: this.n.mod, beall: this.beall, tol: this.n.tol, penz: +R.penz.toFixed(0), korok: R.elo().map(k => ({ nm: JELNEV[k.nm], d: k.d, q: +k.Q.toFixed(1), a: +k.atl.toFixed(3), n: k.n, leb: +k.lebego(price).toFixed(1) })), belepok: (this.belepok || []).map(x => ({ nm: JELNEV[x.nm], d: x.d, p: +x.p.toFixed(3), q: x.q, ok: x.ok })), zart: this.kesz.filter(l => l.e.length && !R.korok.some(k => k.id === l.id)).length, formak: this.formaAll(price) }; }
+  // a nehéz olvasat (kb. negyed–fél másodperc, 15 percenként egyszer) a megbízások UTÁN fut, hogy a limiteket ne késleltesse
+  formaFrissit(price) { if (this.O) try { this.O.allapot(); } catch (e) { this.log("figyelmeztetés", "formaolvasat: " + e.message); } return this.formaAll(price); }
+  formaAll(price) { if (!this.F) return null; try { return { most: this.F.allapot(price), tor: this.F.tor.slice(-6), ossz: this.O ? this.O.r : [], kep: this.O ? this.O.kep || null : null }; } catch { return null; } }
 }

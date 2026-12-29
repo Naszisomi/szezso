@@ -18,6 +18,7 @@ import { makeEngine, RULES, REAL_V } from "./engine.mjs";
 import { desiredState } from "./desired.mjs";
 import { plan, execute, readActual, idOf, fmt, toltesUtan } from "./reconcile.mjs";
 import { NyolcRobot, N8ALAP } from "./nyolc-robot.mjs";
+import { kepSzo, hianyzoZaro, hianySzo, ofOlvas, karikaMegb } from "../js/engine/egeszkep.js"; import { gpSzo } from "../js/engine/karika.js"; import { tpRes, tpResSzo } from "../js/engine/tpres.js";
 import { pnlSummary, dayStartBudapest } from "./pnl.mjs";
 // (2026-12-19, Zsófi: „csinálj meg minden mást” – Zsofirobot 00:35 után hiba nélkül megfagyott, a port foglalt maradt): belső életjel-fájl
 //  a figyelőnek – 15 mp-enként a mostani idő; ha a robot programja megfagy, ez sem frissül, és a figyelő (run.mjs) újraindítja.
@@ -749,10 +750,26 @@ let NY = null; const n8Be = () => !!(S.n8 && S.n8.mod && S.n8.mod !== "ki"), n8S
 status.n8 = { mod: n8Be() ? S.n8.mod : "ki", beall: { ...N8ALAP, ...(S.n8b || {}) } };
 const n8Mod = () => NY || (NY = new NyolcRobot({ base: JSON.parse(fs.readFileSync(path.join(HERE, "..", "data", "h24-hype.json"), "utf8")), S, sub: n8Sub(), log, ment: saveState }));
 const n8Penz = async bal => { const b = await bal; if (!b || b instanceof Error) throw new Error("8 jel: nincs friss egyenleg"); const MC = [].concat(cfg.marginCcy || ["USDC", "USD"]), D = (b[0].details || []).filter(d => MC.includes(d.ccy)); return { eq: D.reduce((t, d) => t + (+d.eqUsd || +d.eq || 0), 0), upl: D.reduce((t, d) => t + (+d.upl || 0), 0) }; };
+// csak üzenet és szöveg (Zsófi 2026-12-28): formatörés az egész képpel együtt; és ha a nyereség felé eső megállónál nincs záró megbízás. Hibája nem érhet a kereskedésig.
+function n8Szol(price) { try { if (!NY || !status.n8 || status.n8.mod === "ki") return; status.n8.formak = NY.formaFrissit(price);
+    { const k = status.n8.formak && status.n8.formak.kep; if (k && OFL && OFL.hist) k.of = ofOlvas(OFL.hist(cfg.instId), Date.now(), inst ? inst.ctVal : 0.1); }
+    for (const x of (status.n8.formak && status.n8.formak.tor) || []) if (x.t > (S.n8.formaT || 0)) { S.n8.formaT = x.t; if (Date.now() - x.t < 1800000 && (x.tf !== "1h" || x.crt === x.d)) { const f = v => v.toFixed(2).replace(".", ","), i = x.d > 0 ? "felfelé" : "lefelé", m = x.fd ? (x.fd === x.d ? "a forma irányába" : "a forma irányával szemben") : "a formának nincs saját iránya"; notify(`${x.d > 0 ? "📈" : "📉"} ${x.tf} ${x.d > 0 ? "felső" : "alsó"} vonal ${i} tört`, `vonal ${f(x.L)} · zárás ${f(x.c)} · ${m}\nCRT: ${x.crt ? (x.crt === x.d ? "egyetért" : "ellene szól") : "nincs élő"}\nnyilak: ${x.ny.map(f).join(" / ")}${(q => q ? `\nmellette ${q.mellette.length}: ${q.mellette.join(", ") || "–"}\nellene ${q.ellene.length}: ${q.ellene.join(", ") || "–"}${q.ules ? "\n" + q.ules : ""}` : "")((status.n8.formak.ossz || []).find(q => q.tf === x.tf && q.k === "törés" && q.t === x.t))}${status.n8.formak.kep ? "\n\nAZ EGÉSZ KÉP\n" + kepSzo(status.n8.formak.kep).join("\n") : ""}\ncsak jelzés, a robot kereskedése nem változik`, "forma:" + x.tf + x.t); } }
+    const kep = status.n8.formak && status.n8.formak.kep, A = status.accounts && status.accounts[n8Acc()], O = A && A.pnl && A.pnl.orders; if (!kep || !O) return;
+    const Kr = (status.trades || []).filter(t => t.open > 0 && t.sub === n8Acc()).map(t => ({ d: t.dir, q: t.open, a: t.avg })); kep.megb = karikaMegb(kep, Kr, O.filter(x => x.px > 0 && (x.posSide === "long" ? x.side === "buy" : x.side === "sell")).map(x => ({ d: x.posSide === "long" ? 1 : -1, px: +x.px })));
+    for (const z of (kep.kar && kep.kar.zaszlo) || []) if (z.tf !== "5p" && Date.now() - z.t < 36e5 * 2 && !(S.n8.zaszloT || []).includes(z.tf + z.t)) { S.n8.zaszloT = [...(S.n8.zaszloT || []).slice(-19), z.tf + z.t]; notify(`🚩 ${z.tf} ${z.d > 0 ? "BULL" : "BEAR"} FLAG – kiesett`, `${kepSzo(kep).join("\n")}\ncsak jelzés, a robot nem kereskedik belőle`, "zaszlo:" + z.tf + z.t); }
+    // golden pocket: az első érintés órás zárása (Zsófi, 12-28 22:14); zónánként egyszer
+    for (const z of (kep.kar && kep.kar.gp) || []) if (z.t1 && Date.now() - z.t1 < 3 * 36e5 && !(S.n8.gpT || []).includes(z.t)) { S.n8.gpT = [...(S.n8.gpT || []).slice(-19), z.t]; notify("🟡 golden pocket – az első órás zárás megvolt", `${gpSzo(z)}\ncsak jelzés, a robot nem kereskedik belőle`, "gp:" + z.t); }
+    // TP és rés (Zsófi 12-29 05:48): ha egy kint lévő TP 5p / 1h résben vagy mögötte van, egyszer szól a rés előtti árral; a TP-hez nem nyúl
+    { const D = eng.pm.data.get("HYPE"), zart = b => b.done !== false, TP = O.filter(x => x.px > 0 && (x.posSide === "long" ? x.side === "sell" : x.side === "buy")).map(x => ({ d: x.posSide === "long" ? 1 : -1, px: +x.px })), X = status.n8.tpres = TP.length ? tpRes(D.bars5.filter(zart).slice(-3000), D.bars.filter(zart).slice(-700), TP, price) : [];
+      for (const x of X) { const k = x.d + ":" + x.px.toFixed(3) + ":" + x.jav.toFixed(3); if ((S.n8.tpresT || []).includes(k)) continue; S.n8.tpresT = [...(S.n8.tpresT || []).slice(-19), k]; notify("🟩 TP és rés", `${tpResSzo(x)}\ncsak jelzés, a TP marad, ahol van`, "tpres:" + k); } }
+    const H = status.n8.hianyzo = hianyzoZaro(kep, (status.trades || []).filter(t => t.open > 0 && t.sub === n8Acc()).map(t => ({ d: t.dir, q: t.open, a: t.avg })), O.filter(x => x.px > 0 && (x.posSide === "long" ? x.side === "sell" : x.side === "buy")).map(x => ({ d: x.posSide === "long" ? 1 : -1, px: +x.px })));
+    for (const h of H) { const s = h.d > 0 ? h.z.lo : h.z.hi, R = S.n8.szolt || []; if (Math.abs(s - kep.c) > kep.a || R.some(r => r.d === h.d && Math.abs(r.p - s) < 0.5 * kep.a && Date.now() - r.t < 432e5)) continue; S.n8.szolt = [...R.slice(-9), { d: h.d, p: s, t: Date.now() }]; notify("🧡 megálló, ahol nincs záró megbízás", `${hianySzo(h)}\n${kepSzo(kep).join("\n")}\ncsak jelzés, a robot nem tesz ki semmit`, "hiany:" + h.d + s.toFixed(1)); }
+  } catch (e) { log("figyelmeztetés", "formaüzenet: " + e.message); } }
 async function n8Sim(sim, lastBar, price, bal) { if (!n8Be() || cfg.mode === "dry") return sim; const N = n8Mod(), o = ex[n8Acc()], { eq, upl } = await n8Penz(bal || o.balance()), d = eng.pm.data.get("HYPE"), tJ = S.n8.motor ? S.n8.motor.tJ : lastBar; let fills = [];
   if (N.el && lastBar > tJ) try { fills = await barFills(o, tJ + M5); } catch (e) { log("figyelmeztetés", "8 jel: a töltések lekérése: " + e.message); }
   const zarat = (S.manualClose || []).filter(m => m.imm && !m.n8 && Date.now() - m.T < 900000), nemNyit = S.halt || S.paused || EV_PAUSE.some(e => Date.now() >= e.from && Date.now() < e.to);
-  const X = N.lep({ bars5: d.bars5.filter(b => b.t <= lastBar), price, eq, upl, fills, nemNyit, zarat }); for (const m of zarat) m.n8 = 1; status.n8 = N.allapot(price); if (!X || !N.el) return sim;
+  const X = N.lep({ bars5: d.bars5.filter(b => b.t <= lastBar), price, eq, upl, fills, nemNyit, zarat }); for (const m of zarat) m.n8 = 1; status.n8 = N.allapot(price);
+  setTimeout(() => n8Szol(price), 2500).unref?.(); if (!X || !N.el) return sim;
   // a régi rendszer köreiből csak a bekapcsolás UTÁN küldött kártyák maradnak
   const K = S.n8.kartyak || [], regi = c => K.includes(c); return { ...sim, sb: { ...sim.sb, hegyPrep: null, trades: sim.sb.trades.filter(t => t.card && t.cardId && !regi(t.cardId)).concat(X.trades), pendLim: (sim.sb.pendLim || []).filter(p => p.key && !K.some(c => String(p.key).startsWith(c + ":"))).concat(X.pend) } }; }
 let rejects = 0, running = false; const DGAP = {};   // DGAP: a DCA-őr viszonyítási pozíciói (lent)
@@ -819,7 +836,9 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
     for (const m of (S.manualTp || []).filter(m => m.imm && !m.ell && m.T < lastBar + M5)) { m.ell = true; saveState(); const t = sim.sb.trades.find(t => t.card && t.state === "aktív" && t.open > 0 && t.dir === m.dir && t.fills && t.fills[0] && t.fills[0].t === m.t0);
       if (t && !(S.manualTp || []).some(x => x !== m && x.t0 === m.t0 && x.dir === m.dir && x.T > m.T) && !(m.q > 0 && t.open > m.q + 0.04) && Math.abs((t.cTp || 0) - m.p) > 0.0011) baj("⚠️ szezso – a beírt TP nem él", `${m.dir > 0 ? "long" : "short"}: ${m.p} helyett ${t.cTp ?? "nincs TP"}`, "tpell:" + m.T, "állítsd be újra, vagy zárd a kört a „Kör zárása most” gombbal"); }
     const mcNow = (S.manualClose || []).filter(m => m.imm && Date.now() - m.T < 900000);
-    const keepM = mcNow.length ? t => !mcNow.some(m => m.dir === t.dir && t.fills && t.fills[0] && t.fills[0].t === m.t0) : null;
+    // részzárás (Zsófi 2026-12-29 02:12: „A robot 60 százalékát is”): a kör nyitva marad, csak a kért mennyiséggel kisebb; a stratégia a következő lezárt gyertyán könyveli, addig itt vonjuk le (egyszer)
+    for (const m of mcNow) if (m.q > 0 && m.T >= lastBar + M5) for (const t of sim.sb.trades) if (!t.n8 && t.state === "aktív" && t.open > 0 && t.dir === m.dir && t.fills && t.fills[0] && t.fills[0].t === m.t0 && !(t.mcq || []).includes(m.T)) { t.mcq = [...(t.mcq || []), m.T]; t.open = Math.max(0, t.open - m.q); }
+    const keepM = mcNow.some(m => !(m.q > 0)) ? t => !mcNow.some(m => !(m.q > 0) && m.dir === t.dir && t.fills && t.fills[0] && t.fills[0].t === m.t0) : null;
     const keeps = [keepEv, keepP, keepM].filter(Boolean);
     const want = desiredState(sim, { rkSplit: 0.5, noPend: !!(S.paused || S.halt), keep: keeps.length ? t => keeps.every(f => f(t)) : null }); status.actions = [];
     if (ONE) { const m = { pos: { long: 0, short: 0 }, orders: [] }; status.virtual = {};
@@ -1087,9 +1106,13 @@ http.createServer((req, res) => {
     // (2026-12-10, Zsófi: „Építsd be.”) egy kör azonnali zárása (PIN): a stratégia is lezárja (nem nyitja újra), a robot piaci áron zár
     if (req.url === "/closeround") { const tr = (status.trades || []).find(x => x.id === +j.id && x.open > 0 && x.t0);
       if (!tr) return r(404, "Nincs ilyen nyitott kör (lehet, hogy közben zárt).");
-      S.manualClose = (S.manualClose || []).filter(m => Date.now() - m.T < 90 * 86400000); S.manualClose.push({ t0: tr.t0, dir: tr.dir, T: Date.now(), w: tr.w, who, imm: true }); saveState();
-      log("kézi zárás", `${tr.w} ${tr.dir > 0 ? "long" : "short"} ${tr.open} HYPE @ ${tr.avg} – a Robot fülről (PIN; forrás: ${who}) – AZONNAL, piaci áron (a stratégia a következő lezárt 5m gyertyán könyveli)`);
+      const pct = j.pct == null ? 100 : +j.pct; if (!(pct >= 5 && pct <= 100)) return r(400, "A rész 5 és 100 % között lehet."); const rq = pct < 100 ? Math.round(tr.open * pct / 10) / 10 : 0;
+      if (pct < 100 && !(rq >= 0.1 && rq < tr.open - 0.05)) return r(400, "Ekkora rész nem zárható külön (a legkisebb lépés 0,1 HYPE).");
+      if (rq && (S.manualClose || []).some(m => m.q > 0 && m.t0 === tr.t0 && m.dir === tr.dir && Date.now() - m.T < 30000)) return r(409, "Fél percen belül már kértél részzárást ezen a körön – nézd meg, lement-e. Újat nem indítottam.");
+      S.manualClose = (S.manualClose || []).filter(m => Date.now() - m.T < 90 * 86400000); S.manualClose.push({ t0: tr.t0, dir: tr.dir, T: Date.now(), w: tr.w, who, imm: true, ...(rq ? { q: rq } : {}) }); saveState();
+      log(rq ? "kézi részzárás" : "kézi zárás", `${tr.w} ${tr.dir > 0 ? "long" : "short"} ${rq ? rq + " / " : ""}${tr.open} HYPE @ ${tr.avg} – a Robot fülről (PIN; forrás: ${who}) – AZONNAL, piaci áron (a stratégia a következő lezárt 5m gyertyán könyveli)`);
       const go = n => { if (!running) return cycle(); if (n < 40) setTimeout(() => go(n + 1), 1500); }; go(0);   // ha épp fut egy ciklus, utána rögtön
+      if (rq) return r(200, `Rendben: ${rq} HYPE most, pár másodpercen belül piaci áron zár. A maradék ${+(tr.open - rq).toFixed(1)} HYPE nyitva marad, ugyanazzal a TP-szinttel és ugyanazokkal a DCA-szintekkel.`);
       return r(200, (S.paused || S.halt) ? "Rendben: a kör most piaci áron zár (szünetben / vészleállítva is)." : "Rendben: a kör most, pár másodpercen belül piaci áron zár."); }
     // (v5.30) kártyaterv élesítése (PIN)
     //  VILLÁM-KÜLDÉS (Zsófi 2026-12-25 04:45: „A 6 mp sok.”): a PIN után a robot csak a friss árat kéri le, és a belépőt AZONNAL elküldi – ugyanazzal az azonosítóval,

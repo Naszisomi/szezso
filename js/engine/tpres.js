@@ -1,0 +1,14 @@
+// TP ÉS RÉS (Zsófi 2026-12-29 05:48–05:53: „a zöld rés alá célozni” · „az 5m és az 1h”): ha egy TP nyitott résben vagy közvetlenül mögötte van, megmondja a rés előtti árat. Csak jelzés.
+// mérés (12-29, HYPE 2 év): a rés széle kicsit gyakrabban fordít, mint egy eltolt hely (5p 51 / 47 %); az 5p és az 1h egyezése ehhez nem ad hozzá
+import { computeGaps, atr, GAP_DEFAULTS } from "./gaps.js";
+const nyitott = (B, sec) => computeGaps(B, sec, atr(B), { ...GAP_DEFAULTS, max: 1e9 });
+export function orasra(b5) { const R = []; let g = null; for (const b of b5) { const k = Math.floor(b.t / 36e5) * 36e5; if (!g || g.t !== k) R.push(g = { t: k, o: b.o, h: b.h, l: b.l, c: b.c, done: false }); else { g.h = Math.max(g.h, b.h); g.l = Math.min(g.l, b.l); g.c = b.c; } if (b.t + 3e5 === k + 36e5) g.done = true; } return R; }
+// tps: [{ d: 1 | -1 (a kör iránya), px }]; ar: a mostani ár. tur: a sávhoz tartozás tűrése (arány), hezag: ennyivel a rés elé
+export function tpRes(b5, b1, tps, ar, { tur = 0.0004, moge = 0.001, hezag = 0.01 } = {}) { const G = [...nyitott(b5, 300).map(g => ({ tf: "5p", lo: g.bot, hi: g.top })), ...nyitott(b1, 3600).map(g => ({ tf: "1h", lo: g.bot, hi: g.top }))], ki = [];
+  for (const t of tps) { const d = t.d; if (!(d * (t.px - ar) > 0)) continue; let lo = null, hi = null, tf = new Set();
+    // az a rés, amelyikben a TP van, vagy amelyik legfeljebb `moge` arányban előtte ér véget; utána a hozzáérő rések egy sávvá olvadnak
+    const benne = G.filter(g => d > 0 ? g.lo <= t.px && g.hi >= t.px * (1 - moge) && g.lo > ar : g.hi >= t.px && g.lo <= t.px * (1 + moge) && g.hi < ar); if (!benne.length) { const elott = G.filter(g => d > 0 ? g.lo > t.px && g.lo - t.px < hezag / 2 : g.hi < t.px && t.px - g.hi < hezag / 2); if (elott.length) ki.push({ ...t, lo: Math.min(...elott.map(g => g.lo)), hi: Math.max(...elott.map(g => g.hi)), tf: [...new Set(elott.map(g => g.tf))], jav: +(d > 0 ? Math.min(...elott.map(g => g.lo)) - hezag : Math.max(...elott.map(g => g.hi)) + hezag).toFixed(3), szoros: true }); continue; }
+    lo = Math.min(...benne.map(g => g.lo)); hi = Math.max(...benne.map(g => g.hi)); benne.forEach(g => tf.add(g.tf)); for (let v = true; v;) { v = false; for (const g of G) if (g.lo <= hi * (1 + tur) && g.hi >= lo * (1 - tur) && (d > 0 ? g.lo > ar : g.hi < ar) && (g.lo < lo || g.hi > hi || !tf.has(g.tf))) { lo = Math.min(lo, g.lo); hi = Math.max(hi, g.hi); tf.add(g.tf); v = true; } }
+    ki.push({ ...t, lo, hi, tf: [...tf], jav: +(d > 0 ? lo - hezag : hi + hezag).toFixed(3) }); }
+  return ki; }
+const f = v => v.toFixed(3).replace(".", ","); export const tpResSzo = x => `${x.d > 0 ? "long" : "short"} TP ${f(x.px)}: ${x.szoros ? "épp a rés előtt van, de túl szorosan" : x.d > 0 ? (x.px > x.hi ? "a rés mögött van" : "a résben van") : x.px < x.lo ? "a rés mögött van" : "a résben van"} (${x.tf.sort().join(" + ")}: ${f(x.lo)}–${f(x.hi)}) · a rés előtt: ${f(x.jav)}`;

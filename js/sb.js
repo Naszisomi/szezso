@@ -1857,8 +1857,10 @@ export function* simulateSBGen(bars, cfg) {
     if (M !== "mtf" && isFinite(fx.rs) && dir * fx.rs < (V.patTrRs ?? 1)) return false;
     if (M !== "rs" && dir * fx.mtf < (V.patTrMtf ?? 2)) return false; return true; }
   // kézi körzárás (Robot fül, PIN – 2026-12-10): a kérés utáni első lezárt gyertya záróárán, piaci díjjal
+  const MCU = new Set();   // részzárás (m.q HYPE): egy kérés csak egyszer könyvelhető
   function mcStep(i, b) { const T = b.t + 300000;
     for (const m of cfg.manualClose) { if (!(T > m.T) || T - m.T > 900000) continue;
+      if (m.q > 0) { const k = m.T + "|" + m.t0 + "|" + m.dir; if (MCU.has(k)) continue; MCU.add(k); for (const t of trades) if (t.state === "aktív" && t.open > 0 && t.dir === m.dir && t.fills && t.fills[0] && t.fills[0].t === m.t0) closePart(t, m.q < t.open - 0.05 ? m.q : t.open, b.c, b, "kézi részzárás (Robot fül, PIN)", TAKER_); continue; }
       for (const t of trades) if (t.state === "aktív" && t.open > 0 && t.dir === m.dir && t.fills && t.fills[0] && t.fills[0].t === m.t0) m.p > 0 ? closePart(t, t.open, +m.p, b, "Elemzés: TP (Robot fülről átállítva, a gyertya közben teljesült)", MAKER) : closePart(t, t.open, b.c, b, "kézi zárás (Robot fül, PIN)", TAKER_); } }
   // (v5.27, Zsófi 2026-12-24 18:39: „68.55 a short tpje” · 18:40 „Aztboldd meg te.”) TP átállítása a Robot fülről (PIN): cfg.manualTp = [{ t0, dir, p, T }] – a kérés utáni első lezárt
   //  gyertyától a kártyás kör TOVÁBBI TP-je egyetlen szint, az egész maradékra. A DCA-khoz nem nyúl; egy későbbi kártya-módosítás felülírja. Mínuszban lévő szint kimarad

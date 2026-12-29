@@ -39,6 +39,9 @@ import { ewMulti, ewLayer } from "./elliott2.js";
 import { matchShapes, shapeLayer } from "./mintakep.js";
 import { harmLayer } from "./harmonik.js";
 import { tbsLayer } from "./tbs.js";
+import { zsvonalLayer } from "./zsreteg.js";
+import { osszLayer } from "./osszecsen.js";
+import { kepLayer } from "./egeszkep.js";
 import { bigShapes, bigLayer, bigSummary, bigConfluence, resample as rs4 } from "./vonalak.js";
 
 export const LAYERS = [
@@ -69,6 +72,7 @@ export const LAYERS = [
   { key: "mk",     label: "Mintakép", def: false },   // (Zsófi, 2026-12-15) képi mintakönyvtár + alakillesztés minden idősíkon (js/engine/mintakep.js)   // (Zsófi, 2026-12-15) teljes Elliott-szabályrendszer, fokok, útvonal (js/engine/elliott2.js)   // (Zsófi, 2026-12-15) 4h/1D nagy vonalak, formák, vonalsűrűség, kereszteződések (js/engine/vonalak.js)
   { key: "hm",     label: "Harmonikus", def: true },   // (Zsófi, 2026-12-23) minden harmonikus forma rajza a három TP-vel (js/engine/harmonik.js)
   { key: "tb",     label: "TBS · TWS", def: true },   // (Zsófi, 2026-12-24 12:12) Turtle Body / Wick Soup a CRT-n: 5m→1h, 15m→4h, 1h→1D, 4h→1W (js/engine/tbs.js)
+  { key: "zv",     label: "Saját vonalak", def: false },   // (Zsófi, 2026-12-28 13:02) kanócvégi vonalak, formák, irány (forma + CRT) és nyilak 5p–1D (js/engine/zsreteg.js)
   { key: "cme",    label: "CME gap",   def: false },
   { key: "gy",     label: "Gyertyaminták", def: false },   // az app rajzolja a rögzített kötésekből (ofsignals.js), a motor nem
   { key: "cf",     label: "Egyezés",   def: true },
@@ -174,6 +178,7 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
       if (B4 && B4.length >= 60) rs.push({ tf: "4h", w: 4, r: bigShapes(B4, 14400) }); else rs.push({ tf: "4h (ehhez a nézethez kevés a gyertya – 1h vagy 4h nézetben látszik)", w: 0, r: null });
       if (daily && daily.length >= 60) rs.push({ tf: "1D", w: 8, r: bigShapes(daily, 86400) });
       ctx.big = bigSummary(rs); items.push(...bigLayer(bars, barSec, rs)); } catch (e) { /* ne állítsa meg a motort */ } }
+  if (layers.zv) { try { items.push(...zsvonalLayer(bars, barSec, rs4)); } catch (e) { /* ne állítsa meg a motort */ } try { items.push(...osszLayer(bars, barSec, ctx, ctxInfo(ctx, bars))); } catch (e) { /* ne állítsa meg a motort */ } try { items.push(...kepLayer(bars, barSec, daily)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.tb) { try { items.push(...tbsLayer(bars, barSec)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.hm) { try { items.push(...harmLayer(bars, barSec, of5)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.cf) items.push(...confluenceLayer(bars, barSec, ctx.cf));
