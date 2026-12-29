@@ -1038,6 +1038,7 @@ status.lastBar = lastBar; status.price = price; if (OFL) status.of = OFL.summary
     if (ONE) { status.oneBal = S.oneBal || null; status.oneSince = S.oneSince || null; }
     status.events = (S.events || []).slice(-150);
     status.manualClose = (S.manualClose || []).slice(-30);
+    status.reszAr = S.reszAr || [];
     status.cardLive = { at: S.cardAt || {}, run: S.cardRun || {}, q: S.cardQ || [], open: S.cardOpen || [] };
     tervKi();
     status.elemzes = { kartyak: [...(S.elemzes || []), ...cardsNow()].sort((a, b) => a.at - b.at).slice(-5), rajzok: (S.rajzok || []).length, at: S.elemzesAt || null, cAt: S.elemzesCAt || null, who: S.elemzesWho || null };   // (2026-12-11) a papír is átveszi a robot kézi zárásait
@@ -1111,6 +1112,11 @@ http.createServer((req, res) => {
     if (req.url === "/dcaround") { const tr = (status.trades || []).find(x => x.id === +j.id && x.open > 0 && x.t0), p = +String(j.px ?? "").replace(",", "."); if (!tr) return r(404, "Nincs ilyen nyitott kör (lehet, hogy közben zárt)."); if (!(tr.id > N8ID)) return r(400, "Ez csak a 8 jeles rendszer körénél állítható.");
       if (running) return r(409, "Épp fut egy ciklus – próbáld pár másodperc múlva."); const regi = tr.next ? tr.next.p : null, b = n8Mod().dcaAthelyez({ t0: tr.t0, dir: tr.dir, p, price: +status.price }); if (b) { log("DCA áthelyezése", `elutasítva (${p}): ${b}`); return r(400, `Nem helyeztem át: ${b}. Semmi nem változott.`); }
       const sz = `${tr.w} ${tr.dir > 0 ? "long" : "short"} ${tr.open} HYPE: következő DCA ${regi ?? "–"} → ${p}`; log("DCA áthelyezése", `${sz} – a Robot fülről (PIN; forrás: ${who})`); notify("📍 szezso – DCA áthelyezve (PIN)", sz, "dcar:" + Date.now()); cycle(); return r(200, `Rendben: ${sz}. Kb. 10 másodpercen belül kint van az OKX-en.${S.paused || S.halt ? " Figyelem: a robot most szünetel." : ""}`); }
+    // (2026-12-29 19:16, Zsófi: „66.6on 60 százalékot le kellene tpzni”) részzárás egy ELŐRE megadott áron (PIN): a robot 5 mp-enként nézi az árat, és amikor odaér, a „részzárás most” útján zár. A TP-szint és a DCA-k maradnak
+    if (req.url === "/reszar") { const tr = (status.trades || []).find(x => x.id === +j.id && x.open > 0 && x.t0); if (!tr) return r(404, "Nincs ilyen nyitott kör (lehet, hogy közben zárt)."); const L = S.reszAr || [], van = L.find(m => m.t0 === tr.t0 && m.dir === tr.dir);
+      if (j.torol) { if (!van) return r(404, "Ennél a körnél nincs beállított részzárás."); S.reszAr = L.filter(m => m !== van); saveState(); status.reszAr = S.reszAr; log("részzárás áron", `törölve: ${van.pct} % @ ${van.p} (PIN; forrás: ${who})`); return r(200, `Törölve: a ${van.p} árú részzárás nem fog lefutni.`); }
+      const p = +String(j.px ?? "").replace(",", "."), pct = +j.pct, ar = +status.price, q = Math.round(tr.open * pct / 10) / 10; const b = !(pct >= 5 && pct <= 95) ? "a rész 5 és 95 % között lehet" : !(p > 0) || !(ar > 0) || p / ar < 0.7 || p / ar > 1.3 ? "hibás ár" : !(tr.dir * (p - tr.avg) > tr.avg * 0.002) ? `ez az ár nem lenne pluszban (átlag ${tr.avg})` : !(tr.dir * (p - ar) > 0) ? `az ár már odaért (${ar}) – ehhez az „Egy részének zárása most” gomb való` : tr.tp > 0 && !(tr.dir * (tr.tp - p) > 0) ? `a kör TP-je (${tr.tp}) előbb jön` : !(q >= 0.1 && q < tr.open - 0.05) ? "ekkora rész nem zárható külön (a legkisebb lépés 0,1 HYPE)" : null;
+      if (b) return r(400, `Nem állítottam be: ${b}. Semmi nem változott.`); S.reszAr = [...L.filter(m => m !== van), { t0: tr.t0, dir: tr.dir, p, pct, w: tr.w, T: Date.now(), who }]; saveState(); status.reszAr = S.reszAr; const sz = `${tr.w} ${tr.dir > 0 ? "long" : "short"}: ${pct} % (most ${q} HYPE) @ ${p}`; log("részzárás áron", `beállítva: ${sz}${van ? ` (a régi ${van.p} helyett)` : ""} (PIN; forrás: ${who})`); notify("🎯 szezso – részzárás beállítva (PIN)", sz, "reszar:" + Date.now()); return r(200, `Rendben: ${sz}. Amikor az ár odaér, a robot piaci áron zárja ezt a részt; a maradék TP-je és a DCA-k maradnak. A robotnak futnia kell hozzá.`); }
     if (req.url === "/closeround") { const tr = (status.trades || []).find(x => x.id === +j.id && x.open > 0 && x.t0);
       if (!tr) return r(404, "Nincs ilyen nyitott kör (lehet, hogy közben zárt).");
       const pct = j.pct == null ? 100 : +j.pct; if (!(pct >= 5 && pct <= 100)) return r(400, "A rész 5 és 100 % között lehet."); const rq = pct < 100 ? Math.round(tr.open * pct / 10) / 10 : 0;
@@ -1291,6 +1297,16 @@ async function dcaGap() {
   catch (e) { log("figyelmeztetés", "DCA-őr: " + e.message); } }
 }
 setInterval(dcaGap, 15000);
+// részzárás előre megadott áron (Zsófi 2026-12-29 19:16): egyszer fut le; előbb kiveszi a listából és elmenti, csak utána indítja a zárást, így újraindulás után sem ismétlődhet
+let RESZF = false;
+async function reszArFigyel() { const L = S.reszAr || []; if (!L.length || RESZF || running || ARMING || S.halt || cfg.mode === "dry") return; RESZF = true;
+  try { const TR = status.trades; if (!Array.isArray(TR) || !status.last) return; const elo = L.filter(m => TR.some(t => t.open > 0 && t.t0 === m.t0 && t.dir === m.dir)); if (elo.length < L.length) { log("részzárás áron", "a kör lezárult, a beállított részzárás törölve"); S.reszAr = status.reszAr = elo; saveState(); } if (!elo.length) return;
+    const q = await (await fetch(`${REST}/api/v5/market/ticker?instId=${encodeURIComponent(TRADE_ID)}`, { signal: AbortSignal.timeout(4000) })).json(), T = q.data && q.data[0]; if (!T || running) return;
+    for (const m of elo) { const px = +(m.dir > 0 ? T.bidPx : T.askPx) || +T.last; if (!(px > 0) || m.dir * (px - m.p) < 0) continue; const t = TR.find(t => t.open > 0 && t.t0 === m.t0 && t.dir === m.dir), rq = Math.round(t.open * m.pct / 10) / 10; S.reszAr = status.reszAr = (S.reszAr || []).filter(x => x !== m);
+      if (!(rq >= 0.1 && rq < t.open - 0.05)) { saveState(); continue; } S.manualClose = (S.manualClose || []).filter(x => Date.now() - x.T < 90 * 86400000); S.manualClose.push({ t0: t.t0, dir: t.dir, T: Date.now(), w: t.w, who: "részzárás áron", imm: true, q: rq }); saveState();
+      log("kézi részzárás", `${t.w} ${t.dir > 0 ? "long" : "short"} ${rq} / ${t.open} HYPE – az ár elérte a beállított ${m.p}-t (${px}) – piaci áron`); notify("🎯 szezso – részzárás: az ár odaért", `${rq} HYPE zár piaci áron (${px}); marad ${+(t.open - rq).toFixed(1)} HYPE, ugyanazzal a TP-szinttel`, "reszart:" + m.T); cycle(); return; } }
+  catch (e) { log("figyelmeztetés", "részzárás-figyelő: " + e.message); } finally { RESZF = false; } }
+setInterval(reszArFigyel, 5000);
 setInterval(() => { if (!running) { pullCardsGh(); kcTry(); } }, 10000); // (2026-12-20) Claude-kártya: ciklustól függetlenül, 20 mp-enként
 setTimeout(checkUpdate, Math.min(60000, UPD_MS)); setInterval(checkUpdate, UPD_MS);
 
