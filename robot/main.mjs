@@ -17,7 +17,7 @@ import { Okx, instrument, REST, okxHooks } from "./okx.mjs";
 import { makeEngine, RULES, REAL_V } from "./engine.mjs";
 import { desiredState } from "./desired.mjs";
 import { plan, execute, readActual, idOf, fmt, toltesUtan } from "./reconcile.mjs";
-import { NyolcRobot, N8ALAP } from "./nyolc-robot.mjs";
+import { NyolcRobot, N8ALAP, N8ID } from "./nyolc-robot.mjs";
 import { kepSzo, hianyzoZaro, hianySzo, ofOlvas, karikaMegb } from "../js/engine/egeszkep.js"; import { gpSzo } from "../js/engine/karika.js"; import { tpRes, tpResSzo } from "../js/engine/tpres.js";
 import { pnlSummary, dayStartBudapest } from "./pnl.mjs";
 // (2026-12-19, Zsófi: „csinálj meg minden mást” – Zsofirobot 00:35 után hiba nélkül megfagyott, a port foglalt maradt): belső életjel-fájl
@@ -40,6 +40,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url)), ICONS = path.join(HER
 const PUBLIC = { "/": [path.join(HERE, "panel.html"), "text/html; charset=utf-8"], "/robotview.js": [path.join(HERE, "..", "js", "robotview.js"), "text/javascript; charset=utf-8"], "/optc.js": [path.join(HERE, "..", "js", "optc.js"), "text/javascript; charset=utf-8"], "/elemzes.js": [path.join(HERE, "..", "js", "elemzes.js"), "text/javascript; charset=utf-8"],   // (2026-12-17) a Robot fül elemzéskártyája – nélküle a panel „Betöltés…”-nél elakadt
   "/manifest.webmanifest": [path.join(HERE, "panel.webmanifest"), "application/manifest+json"], "/sw.js": [path.join(HERE, "panel-sw.js"), "text/javascript; charset=utf-8"],
   "/icon-192.png": [path.join(ICONS, "icon-192.png"), "image/png"], "/icon-512.png": [path.join(ICONS, "icon-512.png"), "image/png"] };
+// (2026-12-29) a lap moduljai (a robotview.js 12-29 óta a js/engine-ből is tölt): csak a js mappa .js fájljai, almappából csak az engine; adat nincs bennük, a gombokhoz továbbra is kód és PIN kell
+const modul = pk => { const m = /^\/((?:engine\/)?[A-Za-z0-9_-]+\.js)$/.exec(pk); if (!m) return null; const f = path.join(HERE, "..", "js", ...m[1].split("/")); return fs.existsSync(f) ? [f, "text/javascript; charset=utf-8"] : null; };
 const CFG_F = path.join(DATA_DIR, "config.json"), STATE_F = path.join(DATA_DIR, "state.json"), LOG_F = path.join(DATA_DIR, "log.jsonl");
 const DEF = { mode: "dry", instId: "HYPE-USD_UM_XPERP-310523", start: Date.now(), accounts: { "Fő": 51000, "Al1": 51000 }, lever: 10,
   warnPct: 0.70, pausePct: 0.50, staleMs: 120000, port: 8787, deadman: 120, marginCcy: ["USDC", "USD"], autoUpdate: "demo", locked: false, token: null };
@@ -553,7 +555,8 @@ function tervReszBaj(d, u, px) {
     if (u.kieg && !(u.dir * (px - u.kieg.p) > px * 0.002)) return "a visszatöltő DCA túl közel van vagy rossz oldalon"; return null; }
   const e = u.most ? px : u.entry; if ((u.dcas || []).some(v => !(u.dir * (e - v) > e * 0.005))) return "egy DCA túl közel van vagy rossz oldalon"; if (!(u.tps || []).length || u.tps.some(z => !(u.dir * (z.p - e) > e * 0.002))) return "egy TP már nem nyereséges a mostani árhoz";
   if (u.kieg && !(u.dir * (e - u.kieg.p) > e * 0.002)) return "a visszatöltő DCA túl közel van vagy rossz oldalon";
-  if (((status.trades || []).some(t => t.open > 0 && t.dir === u.dir))) return "ebben az irányban már van nyitott kör"; return null; }
+  if (((status.trades || []).some(t => t.open > 0 && t.dir === u.dir && !(t.id > N8ID)))) return "ebben az irányban már van nyitott kézi kör";   // (2026-12-29) a 8 jeles rendszer köre mellett új kézi kör élhet
+   return null; }
 async function pullCardsGh() {
   if (!gh || Date.now() - gcT < 9000) return; gcT = Date.now(); // (2026-12-20) 20 mp-enként, nem 5 percenként: a kártya azonnal éljen
   try { const tx = await gh.getText(`kartyak/${RID || "robot"}.json`); if (tx == null) return; const j = JSON.parse(tx), AL = Array.isArray(j.cards) ? j.cards : [],
@@ -1067,7 +1070,7 @@ http.createServer((req, res) => {
   if (req.method === "OPTIONS") { res.end(); return; }
   // saját Robot-oldal (2026-12-04): https://…ts.net/ – ugyanarról a címről jön, mint az állapot, így a tablet Chrome-ja nem blokkolja
   //  (a github.io-s app → Tailscale-cím kérést a böngésző letiltja). Csak ez a két rögzített fájl megy kód nélkül; adat és gombok kóddal.
-  const pk = req.url.replace(/\?.*$/, ""), pub = req.method === "GET" && Object.hasOwn(PUBLIC, pk) && PUBLIC[pk];
+  const pk = req.url.replace(/\?.*$/, ""), pub = req.method === "GET" && ((Object.hasOwn(PUBLIC, pk) && PUBLIC[pk]) || modul(pk));
   if (pub) { res.setHeader("Content-Type", pub[1]); res.setHeader("Cache-Control", "no-store"); res.end(fs.readFileSync(pub[0])); return; }
   const tok = req.headers["x-szezso-token"] || new URL(req.url, "http://x").searchParams.get("t");
   if (tok !== cfg.token) { res.statusCode = 401; res.end(JSON.stringify({ msg: "Hiányzó vagy hibás hozzáférési kód." })); return; }
@@ -1104,6 +1107,10 @@ http.createServer((req, res) => {
       S.flows.splice(k, 1); const sub = f.to === "Külső" ? f.from : f.to, amt = f.to === "Külső" ? f.amt : -f.amt; if (S.peak[sub] != null) S.peak[sub] = Math.max(0, S.peak[sub] + amt);
       saveState(); eng.setFlows(engFlows()); log("pénzmozgás", `törölve: ${f.from} → ${f.to} ${f.amt} $ (${f.src}; forrás: ${who})`); return r(200, "Törölve."); }
     // (2026-12-10, Zsófi: „Építsd be.”) egy kör azonnali zárása (PIN): a stratégia is lezárja (nem nyitja újra), a robot piaci áron zár
+    // (2026-12-29 12:49, Zsófi) a 8 jeles rendszer nyitott körének következő DCA-ja máshova (PIN): a régi limit lekerül, az új kimegy; méret, mélyebb DCA-k, TP-szabály marad
+    if (req.url === "/dcaround") { const tr = (status.trades || []).find(x => x.id === +j.id && x.open > 0 && x.t0), p = +String(j.px ?? "").replace(",", "."); if (!tr) return r(404, "Nincs ilyen nyitott kör (lehet, hogy közben zárt)."); if (!(tr.id > N8ID)) return r(400, "Ez csak a 8 jeles rendszer körénél állítható.");
+      if (running) return r(409, "Épp fut egy ciklus – próbáld pár másodperc múlva."); const regi = tr.next ? tr.next.p : null, b = n8Mod().dcaAthelyez({ t0: tr.t0, dir: tr.dir, p, price: +status.price }); if (b) { log("DCA áthelyezése", `elutasítva (${p}): ${b}`); return r(400, `Nem helyeztem át: ${b}. Semmi nem változott.`); }
+      const sz = `${tr.w} ${tr.dir > 0 ? "long" : "short"} ${tr.open} HYPE: következő DCA ${regi ?? "–"} → ${p}`; log("DCA áthelyezése", `${sz} – a Robot fülről (PIN; forrás: ${who})`); notify("📍 szezso – DCA áthelyezve (PIN)", sz, "dcar:" + Date.now()); cycle(); return r(200, `Rendben: ${sz}. Kb. 10 másodpercen belül kint van az OKX-en.${S.paused || S.halt ? " Figyelem: a robot most szünetel." : ""}`); }
     if (req.url === "/closeround") { const tr = (status.trades || []).find(x => x.id === +j.id && x.open > 0 && x.t0);
       if (!tr) return r(404, "Nincs ilyen nyitott kör (lehet, hogy közben zárt).");
       const pct = j.pct == null ? 100 : +j.pct; if (!(pct >= 5 && pct <= 100)) return r(400, "A rész 5 és 100 % között lehet."); const rq = pct < 100 ? Math.round(tr.open * pct / 10) / 10 : 0;
