@@ -6,7 +6,8 @@ const roundTo = (x, s) => Math.round(x / s) * s;
 const dec = s => Math.max(0, (String(s).split(".")[1] || "").length);
 export function fmt(x, s) { return roundTo(x, s).toFixed(dec(s)); }
 
-export function idOf(o) { return (PREFIX + o.tid + o.kind + Math.round(o.px * 1000)).replace(/[^A-Za-z0-9]/g, "").slice(0, 32); }
+// (2026-12-29) oid: saját, állandó azonosító (a kártya előre kitett DCA-i: a belépő töltése előtt és után ugyanaz; az előre beállított részzárás limitje)
+export function idOf(o) { return o.oid || (PREFIX + o.tid + o.kind + Math.round(o.px * 1000)).replace(/[^A-Za-z0-9]/g, "").slice(0, 32); }
 
 // actual: { pos: { long: kontraktus, short: kontraktus }, orders: [{ clOrdId, px, sz, posSide }], algos: [{ algoClOrdId, algoId, px, sz, posSide }] }
 export function plan(desired, actual, inst, { posTol = 0.02, price = null, cross = false } = {}) {

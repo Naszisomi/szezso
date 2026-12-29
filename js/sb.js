@@ -907,7 +907,10 @@ export function* simulateSBGen(bars, cfg) {
         if (t0.cAnch > 0 && t0.open <= t0.cAnch + 0.04) { t0.cTps = t0.cTps.slice(-1); t0.cTpI = 0; }   // (v5.13) ha már csak a horgony van nyitva, a módosítás sem ad neki közelebbi TP-t
         cardTpNow(t0);   // (v5.10) az új TP rögtön ez a kör TP-je (eddig a tőzsdére csak a KÖVETKEZŐ 5 perces záráskor került ki)
         wlog(t0, `kártya-módosítás: DCA ${ps.slice(1).map(f3).join(" / ")} (arány ${W.join(":")})${u.dyn ? ", érvénytelenedés után dinamikus TP" : ""}${u.dynLeg > 0 ? `, a ${u.dynLeg}. DCA töltése után dinamikus TP is` : ""}`); }
-  const cardPend = (C, u, k, un, W, sub) => CARDP.push({ key: C.id + ":" + k, dir: u.dir, px: u.entry, qty: +(un * W[0]).toFixed(2), sub, why: `Elemzés ${u.dir > 0 ? "long" : "short"} – függő limit ${f3(u.entry)}${C.src === "claude" ? " (Claude-kártya)" : ""}` });
+  // (2026-12-29 21:15, Zsófi: „Ne az egyszerűbbet válaszd soha, hanem a kedvezőbbet!”) a kártya MINDEN DCA-ja a belépővel együtt kint van a tőzsdén (labak); ezért egy
+  //  gyertyán belül több láb is teljesülhet, és a könyvelés is mindet viszi (LABT óta; a régi köröknél marad a gyertyánkénti egy láb)
+  const LABT = globalThis.SZEZSO_LABT || 1798576200000, tobbLab = (t, b) => { if (!(b.t >= LABT) || t.lanc || t.cKieg || t.harmD) return; while (t.filled < t.legs.length && !t.legs[t.filled].off && t.legs[t.filled].p > 0 && (t.dir > 0 ? b.l <= t.legs[t.filled].p : b.h >= t.legs[t.filled].p)) { const n = t.filled; fill(t, n, b, MAKER); if (t.filled === n) break; } };
+  const cardPend = (C, u, k, un, W, sub) => CARDP.push({ ...(!(u.kieg && u.kieg.p > 0) && (u.dcas || []).length ? { labak: (u.dcas || []).filter(v => v > 0).map((p, j) => ({ k: j + 1, p: +p, q: un * W[j + 1] })) } : {}), key: C.id + ":" + k, dir: u.dir, px: u.entry, qty: +(un * W[0]).toFixed(2), sub, why: `Elemzés ${u.dir > 0 ? "long" : "short"} – függő limit ${f3(u.entry)}${C.src === "claude" ? " (Claude-kártya)" : ""}` });
   // a most érkezett kártya állapota az utolsó LEZÁRT gyertya után (a robot ezt teszi ki rögtön); a szimuláció története nem változik tőle
   function cardPreview(C) { const lb = bars[bars.length - 1]; if (!lb || halted || sbDead || !C || !C.setups) return; const T = lb.t + 300000, sub = SUBS1()[0]; CARDP = [];
     C.setups.forEach((u, k) => { if (CARDU.has(C.id + ":" + k) || !(u.entry > 0) || !u.dir) return;
@@ -1002,7 +1005,7 @@ export function* simulateSBGen(bars, cfg) {
       { const z = t.cTps[t.cTpI], pr = C && C.harm && C.harm.prof && typeof cfg.profAt === "function" ? cfg.profAt(b.t) : null; if (z && z.p0 && !(pr && pr.dir === d)) { t.cTps[t.cTpI] = { ...z, p: z.p0, p0: 0 }; wlog(t, `a TP visszaáll ${f3(z.p0)}-ra (a profil napja véget ért)`); }
         else if (z && !z.p0 && pr && pr.dir === d) { const p = +(pr.p * (1 - d * 0.0003)).toFixed(3), e = d * (z.p / pr.p - 1), a = d > 0 ? Math.max(ravg(t), t.avg) : Math.min(ravg(t), t.avg); if (e >= 0.003 && e <= 0.01 && d * (p - a) > a * (MAKER + TAKER_) * 2 && !(t.cTpMin > 0 && d * (p - t.cTpMin) < 0)) { t.cTps[t.cTpI] = { ...z, p, p0: z.p }; wlog(t, `ICT-profil (${pr.nev}): a TP ${f3(z.p)} helyett ${f3(p)}, a cél (${f3(pr.p)}) előtt, a nap végéig`); } } }
       if (SG || RT.has(t)) continue;   // (v5.10) a régi szintek a gyertya közben már lekerültek a tőzsdéről – lent, a módosítás után a valós töltések számítanak
-      if (t.filled < t.legs.length && (d > 0 ? b.l <= t.legs[t.filled].p : b.h >= t.legs[t.filled].p)) fill(t, t.filled, b, MAKER);
+      if (t.filled < t.legs.length && (d > 0 ? b.l <= t.legs[t.filled].p : b.h >= t.legs[t.filled].p)) fill(t, t.filled, b, MAKER); tobbLab(t, b);
       while (t.open > 0 && t.cTpI < t.cTps.length) { const z = t.cTps[t.cTpI]; if (!(d > 0 ? b.h >= z.p : b.l <= z.p)) break;
         const last = t.cTpI === t.cTps.length - 1, q = last ? t.open : Math.round(cardTpQ(t, z) * 10) / 10;
         if (q > 0) closePart(t, Math.min(q, t.open), z.p, b, `Elemzés: TP${t.cTpI + 1}${last ? "" : t.cAnch > 0 && t.cTpI === t.cTps.length - 2 ? ` (a ${t.cAnch} HYPE horgony bent marad)` : ` (${z.pct} %)`}`, MAKER); if (!last) cardRe(t, z, Math.min(q, t.open + q), b); t.cTpI++; if (!last) kiegKi(t); }
@@ -1093,7 +1096,7 @@ export function* simulateSBGen(bars, cfg) {
       const hit = SG && !sp && !brk ? false : RN && !sp && !brk ? RF.some(f => f.kind === "E" && f.dir === u.dir && Math.abs(f.p - u.entry) < 0.0011) : sp ? true : brk ? (u.dir > 0 ? b.h >= u.entry : b.l <= u.entry) : (u.dir > 0 ? b.l <= u.entry : b.h >= u.entry);
       const { un, ps, W } = cardUnit(u, sub, T); if (!(un > 0)) return;
       if (!hit) { if (!brk && i === bars.length - 1) cardPend(C, u, k, un, W, sub); return; }
-      CARDU.add(key); cardOpenT(u, C, k, b, i, un, ps, W, brk, sp); }); }
+      CARDU.add(key); const n0 = trades.length; cardOpenT(u, C, k, b, i, un, ps, W, brk, sp); if (!SG && !RN && !brk && !sp && trades.length > n0 && trades[trades.length - 1].open > 0) { const t = trades[trades.length - 1]; tobbLab(t, b); cardTpNow(t); } }); }
   function vbqStep(i, b) { for (let q = VBQ.length - 1; q >= 0; q--) { const o = VBQ[q]; if (b.t + 300000 > o.exp || (o.d > 0 ? b.l < o.ext : b.h > o.ext)) { VBQ.splice(q, 1); continue; }
       if (b.t < o.from || !(o.d > 0 ? b.l <= o.p : b.h >= o.p)) continue; VBQ.splice(q, 1);
       openRk(o.d, b, o.p, null, V.sigX ?? 1, o.d > 0 ? "V-visszapattanás long" : "Gyenge visszapattanás short", `${o.d > 0 ? "erős V-visszapattanás az esés után" : "gyenge visszapattanás / erős V-tető"} – belépő a visszatesztnél (${o.why}, ${f3(o.p)})`, atr[i], MAKER, curLines); } }
@@ -1860,7 +1863,7 @@ export function* simulateSBGen(bars, cfg) {
   const MCU = new Set();   // részzárás (m.q HYPE): egy kérés csak egyszer könyvelhető
   function mcStep(i, b) { const T = b.t + 300000;
     for (const m of cfg.manualClose) { if (!(T > m.T) || T - m.T > 900000) continue;
-      if (m.q > 0) { const k = m.T + "|" + m.t0 + "|" + m.dir; if (MCU.has(k)) continue; MCU.add(k); for (const t of trades) if (t.state === "aktív" && t.open > 0 && t.dir === m.dir && t.fills && t.fills[0] && t.fills[0].t === m.t0) closePart(t, m.q < t.open - 0.05 ? m.q : t.open, b.c, b, "kézi részzárás (Robot fül, PIN)", TAKER_); continue; }
+      if (m.q > 0) { const k = m.T + "|" + m.t0 + "|" + m.dir; if (MCU.has(k)) continue; MCU.add(k); for (const t of trades) if (t.state === "aktív" && t.open > 0 && t.dir === m.dir && t.fills && t.fills[0] && t.fills[0].t === m.t0) closePart(t, m.q < t.open - 0.05 ? m.q : t.open, m.p > 0 ? +m.p : b.c, b, m.p > 0 ? "részzárás limiten (Robot fül, PIN)" : "kézi részzárás (Robot fül, PIN)", m.p > 0 ? MAKER : TAKER_); continue; }
       for (const t of trades) if (t.state === "aktív" && t.open > 0 && t.dir === m.dir && t.fills && t.fills[0] && t.fills[0].t === m.t0) m.p > 0 ? closePart(t, t.open, +m.p, b, "Elemzés: TP (Robot fülről átállítva, a gyertya közben teljesült)", MAKER) : closePart(t, t.open, b.c, b, "kézi zárás (Robot fül, PIN)", TAKER_); } }
   // (v5.27, Zsófi 2026-12-24 18:39: „68.55 a short tpje” · 18:40 „Aztboldd meg te.”) TP átállítása a Robot fülről (PIN): cfg.manualTp = [{ t0, dir, p, T }] – a kérés utáni első lezárt
   //  gyertyától a kártyás kör TOVÁBBI TP-je egyetlen szint, az egész maradékra. A DCA-khoz nem nyúl; egy későbbi kártya-módosítás felülírja. Mínuszban lévő szint kimarad
