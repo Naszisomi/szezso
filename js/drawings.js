@@ -345,6 +345,7 @@ function segDist(x, y, a, b) {
 }
 
 // eszközsor (a fejlécben): eszközök, szín, vastagság, mágnes, törlés, visszavonás, elrejtés, „Kész” a törött vonalhoz
+const FORMAK = ["csésze", "csésze füllel", "Éva & Ádám", "Bart", "gyémánt", "háromszög", "pennant", "zászló", "ék", "folyosó", "fej-váll", "W", "M", "harmonikus", "Wyckoff"];
 export function buildDrawBar(box, controllers) {
   const s = drawState;
   box.innerHTML = "";
@@ -365,6 +366,13 @@ export function buildDrawBar(box, controllers) {
   btn("≡" + (sel ? sel.width : s.width), "Vastagság", false, () => { const w = ((sel ? sel.width : s.width) % 4) + 1; s.width = w; if (sel) edit(x => x.width = w); s.changed(); });
   btn(s.locked ? "🔒" : "🔓", s.locked ? "A rajzok zárolva (nem mozdulnak) – koppints a szerkesztéshez" : "A rajzok szerkeszthetők – koppints a zároláshoz", s.locked, () => { s.locked = !s.locked; setPref("draw.locked", s.locked); s.changed(); });
   btn("🧲", "Mágnes (OHLC)", s.magnet, () => { s.magnet = !s.magnet; setPref("draw.magnet", s.magnet); s.changed(); });
+  // 🏷 formanév a kijelölt rajzra (Zsófi 2026-12-29 07:33: „Az appban remélem, hogy észrevenném a gombot”): ebből tanul a mintafelismerő; a kereskedést nem érinti
+  btn(sel && sel.nev ? "🏷 " + sel.nev : "🏷 Mi ez?", "A kijelölt rajz formájának neve – ebből tanul a mintafelismerő", !!(sel && sel.nev) || s.nevez, () => { if (!sel) { s.nevez = false; alertLite("Előbb koppints a rajzodra, aztán ide."); return; } s.nevez = !s.nevez; s.changed(); }, "tog");
+  if (s.nevez && sel) { const bx = document.createElement("div"); bx.className = "drawlist nevek"; const R = [...FORMAK, "más…", ...(sel.nev ? ["név törlése"] : [])];
+    for (const n of R) { const b = document.createElement("button"); b.textContent = n; b.className = "tog" + (sel.nev === n ? " on" : ""); b.onclick = () => { let v = n; if (n === "más…") { v = (prompt("Mi ez a forma?") || "").trim().slice(0, 40); if (!v) return; } const now = Date.now(), u = s.nevUt;
+        // ha pár percen belül több vonalnak adsz ugyanolyan nevet, azok egy formához tartoznak
+        const cs = u && u.v === v && u.key === s.sel.key && now - u.t < 180000 ? u.cs : "f" + now; edit(x => { if (n === "név törlése") { delete x.nev; delete x.nevT; delete x.nevCs; } else { x.nev = v; x.nevT = now; x.nevCs = cs; } }); s.nevUt = n === "név törlése" ? null : { v, key: s.sel.key, t: now, cs }; s.nevez = false; s.changed(); alertLite(n === "név törlése" ? "Név törölve" : `Megjegyezve: ${v}. Ha több vonalból áll, a többire is add rá.`); }; bx.appendChild(b); }
+    box.appendChild(bx); }
   btn("🗑", "Kijelölt rajz törlése", false, () => { if (!sel) return; remember(s.sel.key); saveDrawings(s.sel.key, loadDrawings(s.sel.key).filter(d => d.id !== sel.id)); s.sel = null; s.changed(); });
   btn("↶", "Visszavonás", false, () => { const u = s.undo.pop(); if (u) { localStorage.setItem("szezso.draw." + u.key, u.list); s.sel = null; s.changed(); } });
   // „!” – kész a chart: a mostani rajzok ettől a pillanattól számítanak a kereskedésben (nyíl = irány, vízszintes vonal = DCA/TP-jelölt)
@@ -384,7 +392,7 @@ export function buildDrawBar(box, controllers) {
       any = true;
       const row = document.createElement("div"), on = s.sel && s.sel.id === d.id;
       const at = d.at ?? (/^d\d{12,}$/.test(d.id) ? +d.id.slice(1) : null), ts = x => new Date(x).toLocaleString("hu-HU", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
-      row.innerHTML = `<span style="color:${d.color}">■</span> ${key} · ${NAME[d.type] || d.type} · ${d.type === "brush" ? d.pts.length + " pont" : d.pts.map(q => fmt(q.p)).join(" → ")}${at ? ` · rajzolva ${ts(at)}` : ""}${d.fin ? ` · lezárva ${ts(d.fin)}` : ""}`;
+      row.innerHTML = `<span style="color:${d.color}">■</span> ${key} · ${d.nev ? "🏷 " + String(d.nev).replace(/[<>&]/g, "") + " · " : ""}${NAME[d.type] || d.type} · ${d.type === "brush" ? d.pts.length + " pont" : d.pts.map(q => fmt(q.p)).join(" → ")}${at ? ` · rajzolva ${ts(at)}` : ""}${d.fin ? ` · lezárva ${ts(d.fin)}` : ""}`;
       row.className = on ? "on" : "";
       row.onclick = () => { s.sel = { key, id: d.id }; s.changed(); };
       const del = document.createElement("button"); del.textContent = "🗑";
