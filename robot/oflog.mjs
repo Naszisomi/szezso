@@ -60,7 +60,8 @@ export async function startOfLog({ dataDir, root, insts, log, onBdd }) {
         try { fs.appendFileSync(SIG_F, JSON.stringify(e) + "\n"); } catch (er) { S.err = "írás: " + er.message; }
         S.last.push(e); if (S.last.length > 30) S.last.shift();
         // (2026-12-11, Zsófi: „a medvés delta divergenciát most is veheti jelecskének … írjuk még csak”) – külön lista, csak kijelzéshez
-        if (e.k === "delta-div ▼" && /XPERP/.test(id)) { S.bdd.push(e); if (S.bdd.length > 20) S.bdd.shift(); if (onBdd) try { onBdd(e); } catch { } } } } }
+        if (e.k === "delta-div ▼" && /XPERP/.test(id)) { S.bdd.push(e); if (S.bdd.length > 20) S.bdd.shift(); if (onBdd) try { onBdd(e); } catch { }
+        else if (e.k === "delta-div ▲" && /XPERP/.test(id) && onBdd) try { onBdd(e); } catch { } } } } }
   function connect() {
     let ws; try { ws = new WebSocket(WS_PUBLIC); } catch (e) { S.err = e.message; return; }
     ws.onopen = () => { S.retry = 0; S.err = null; ws.send(JSON.stringify({ op: "subscribe", args: insts.filter(x => !x.raw).flatMap(x => [{ channel: "trades", instId: x.instId }, { channel: "books5", instId: x.instId }]) }));
