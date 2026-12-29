@@ -59,9 +59,10 @@ export async function startOfLog({ dataDir, root, insts, log, onBdd }) {
         const e = { key, t: b.t, tf, inst: id, k: r.k, dir: r.dir, p: +(+r.p).toFixed(4), lo: r.lo, hi: r.hi, px, delta: +(b.delta || 0).toFixed(1), v: +(b.v || 0).toFixed(1), cvd: +(b.cvd || 0).toFixed(1), ofi: +(b.ofi || 0).toFixed(1), logT: Date.now() };
         try { fs.appendFileSync(SIG_F, JSON.stringify(e) + "\n"); } catch (er) { S.err = "írás: " + er.message; }
         S.last.push(e); if (S.last.length > 30) S.last.shift();
+        // (2026-12-29 22:20) a NAGY piac (HYPE-USDT-SWAP) jelei látszanak: az X-Perp deltája alig mozog együtt vele (0,12); a naplóba mindkettő bekerül
         // (2026-12-11, Zsófi: „a medvés delta divergenciát most is veheti jelecskének … írjuk még csak”) – külön lista, csak kijelzéshez
-        if (e.k === "delta-div ▼" && /XPERP/.test(id)) { S.bdd.push(e); if (S.bdd.length > 20) S.bdd.shift(); if (onBdd) try { onBdd(e); } catch { }
-        else if (e.k === "delta-div ▲" && /XPERP/.test(id) && onBdd) try { onBdd(e); } catch { } } } } }
+        if (e.k === "delta-div ▼" && id === "HYPE-USDT-SWAP") { S.bdd.push(e); if (S.bdd.length > 20) S.bdd.shift(); if (onBdd) try { onBdd(e); } catch { }
+        else if (e.k === "delta-div ▲" && id === "HYPE-USDT-SWAP" && onBdd) try { onBdd(e); } catch { } } } } }
   function connect() {
     let ws; try { ws = new WebSocket(WS_PUBLIC); } catch (e) { S.err = e.message; return; }
     ws.onopen = () => { S.retry = 0; S.err = null; ws.send(JSON.stringify({ op: "subscribe", args: insts.filter(x => !x.raw).flatMap(x => [{ channel: "trades", instId: x.instId }, { channel: "books5", instId: x.instId }]) }));
@@ -112,5 +113,5 @@ export async function startOfLog({ dataDir, root, insts, log, onBdd }) {
   log("indulás", `order flow napló: ${insts.map(x => x.instId).join(", ")} → ${path.join(dataDir, "of-jelek.jsonl")} (jelek 5m/15m/1h), nyers 5 perces adat is`);
   // (2026-12-21) a lezárt 5 perces vödrök a kártyás söprés-megerősítéshez (js/sb.js, u.kind = "sopres"): at(id, t) → a t-kor kezdődő vödör
   // hist: a jelzésekhez – a most letelt, de még le nem zárt (új kötésre váró) vödör is benne van
-  return { hist: id => { const H = S.hist.get(id) || [], c = S.cur.get(id); return c && c.n && c.t + BUCKET <= Date.now() ? [...H, c] : H; }, at: (id, t) => { const M = S.all.get(id); return M && M.get(t) || null; }, summary: () => ({ live: !!S.lastTs && Date.now() - S.lastTs < 120000, n: S.n, err: S.err, book: S.book, last: S.last.slice(-12).map(({ key, ...e }) => e), bdd: S.bdd.slice(-10).map(({ key, ...e }) => e) }) };
+  return { hist: id => { const H = S.hist.get(id) || [], c = S.cur.get(id); return c && c.n && c.t + BUCKET <= Date.now() ? [...H, c] : H; }, mind: id => S.all.get(id) || new Map(), at: (id, t) => { const M = S.all.get(id); return M && M.get(t) || null; }, summary: () => ({ live: !!S.lastTs && Date.now() - S.lastTs < 120000, n: S.n, err: S.err, book: S.book, last: S.last.slice(-12).map(({ key, ...e }) => e), bdd: S.bdd.slice(-10).map(({ key, ...e }) => e) }) };
 }
