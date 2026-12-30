@@ -4,7 +4,7 @@ import { arrowPlans } from "./drawings.js";
 import { hetiTerv, tervMent, tervErtekel, tervHtml } from "./terv.js";
 import { valasztasHtml, valasztasKot } from "./valasztas.js";
 import { kovetkezo as NAPK, adatSzoveg as NAPA, datumSzoveg as NAPD, hirSav as NAPS } from "./naptar.js";
-import { riskPerUnit } from "./grid.js";
+import { riskPerUnit } from "./grid.js"; import { idosikLap, lapHtml, smt, smtSzo } from "./engine/idosiklap.js";
 import { SWAN, DEFAULT_BAL } from "./plans.js";
 import { getPref, setPref } from "./store.js";
 const fmtT = new Intl.DateTimeFormat("hu-HU", { timeZone: "Europe/Budapest", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -92,6 +92,10 @@ export function renderData(el, key, inst, plans) {
     out.push(`</ul>`);
   }
 
+  // (2026-12-30) Idősíkok lapja: minden idősík a saját gyertyáiból, aztán egyeztetve – csak kijelzés
+  if (d && d.bars5 && d.bars5.length && /HYPE/.test(key)) try { const now = Date.now(), z = (X, ms) => (X || []).filter(b => b.t + ms <= now), X = d.btc ? [["4h", "bars4", 144e5], ["1h", "bars", 36e5], ["15p", "bars15", 9e5]].map(([tf, k, ms]) => smtSzo(smt(z(d[k], ms), z(d.btc[tf], ms)), tf)) : [];
+    out.push(lapHtml(idosikLap({ "1D": d.daily, "4h": d.bars4, "1h": d.bars, "15p": d.bars15, "5p": d.bars5 }, now), X)); } catch (e) { out.push(`<p class="muted">Idősíkok lapja: hiba – ${esc(e.message)}</p>`); }
+
   // indikátorok
   if (info) {
     const o = info.osc || {}, rows = [];
@@ -111,7 +115,7 @@ export function renderData(el, key, inst, plans) {
     const nr = d && d.info15 && d.info15.nyrev;
     rows.push(["NY reversal jel (15m)", nr ? `<b class="${nr.dir > 0 ? "up" : "dn"}">${nr.dir > 0 ? "bull" : "bear"}</b> · ${fmtT.format(nr.t)} · kisöpört egyezésvonal ${f(nr.line)} (${esc(nr.codes.join("·"))}) · volumen ${nr.vol.toFixed(1)}×${nr.div ? " · volumen-divergencia megerősíti" : ""}` : "ma még nincs"]);
     if (info.voldiv && info.voldiv[0]) rows.push(["Volumen-divergencia (utolsó)", `${info.voldiv[0].bear ? "bear" : "bull"}${info.voldiv[0].t ? " · " + fmtT.format(info.voldiv[0].t) : ""}`]);
-    if (rows.length) out.push(`<h3>Indikátorok</h3><table>${rows.map(([a, b]) => `<tr><th>${a}</th><td>${b}</td></tr>`).join("")}</table>`);
+    if (rows.length) out.push(`<h3>Indikátorok</h3><table class="tor">${rows.map(([a, b]) => `<tr><th>${a}</th><td>${b}</td></tr>`).join("")}</table>`);
     const g = [], gn = info.gannNow;
     if (info.gannYear) g.push(`<li><b>Év:</b> ${esc(info.gannYear)}</li>`);
     if (gn) g.push(`<li><b>Most:</b> ${gn.strong ? `<b class="up">erős Gann-ablak</b> (súly ${gn.w})` : `súly ${gn.w}${gn.w ? " – gyenge, nem erős ablak" : ""}`}${gn.why && gn.why.length ? " · " + gn.why.map(esc).join("; ") : ""}</li>`);

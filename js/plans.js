@@ -308,6 +308,8 @@ export class PlanManager {
     d.bars15 = await this.series(inst, "15m", d.bars15, 400, from);
     if (inst.short === "HYPE") d.bars5 = await this.series(inst, "5m", d.bars5 || [], 400, from);   // a silver bullethez
     d.daily = await this.fetchLatest(inst.instId, "1D");
+    // (2026-12-30) BTC–HYPE SMT az Idősíkok lapjához: a nagy piac BTC-gyertyái, legfeljebb 5 percenként; hiba esetén a sor kimarad
+    if (inst.short === "HYPE" && !(d.btcT > Date.now() - 3e5)) try { d.btcT = Date.now(); const [a, b, c] = await Promise.all(["15m", "1h", "4h"].map(tf => this.fetchLatest("BTC-USDT-SWAP", tf))); d.btc = { "15p": a, "1h": b, "4h": c }; } catch (e) { /* csak kijelzés */ }
   }
 
   // TP-célok idősíkonként a terv idejében: TP1 15m, TP2 1h, TP3 4h, swing 1D; mindegyikhez az idősík egyezésvonalai is
