@@ -84,9 +84,11 @@ export function renderData(el, key, inst, plans) {
       `${s.target != null ? ` · cél ${f(s.target)}${s.tag ? " (" + esc(s.tag) + ")" : ""}` : ""}${s.votes ? " · " + esc(s.votes.text) + (s.votes.names ? " (" + esc(s.votes.names.join(", ")) + ")" : "") : ""}</li>`);
     out.push(`</ol>`);
   }
-  if (info && info.nrPast && info.nrPast.length) {
-    out.push(`<h3>ICT-értékelések (előző napok)</h3><ul>`);
-    for (const p of info.nrPast.slice().reverse()) out.push(`<li class="${p.ok ? "up" : "dn"}">${esc(fmtD.format(p.t))}: ${esc(p.text)}</li>`);
+  // (2026-12-30) az értékelés 15 perces gyertyákból: 1 óráson a 9:30–11:00 NY-ablakba csak a 10 órás gyertya fért. A napi sablon iránya mérve önmagában nem jel (munka/ict-ertekeles-1230, két program).
+  const nrP = d && d.info15 && d.info15.nrPast && d.info15.nrPast.length ? d.info15.nrPast : info && info.nrPast;
+  if (nrP && nrP.length) {
+    out.push(`<h3>ICT-értékelések (előző napok, ${nrP === (info && info.nrPast) ? "a chart gyertyáiból" : "15m"})</h3><p class="muted" style="margin:.2em 0">A napi sablon iránya önmagában nem jel: 514 napból 240-szer lett jó 22:00-ig (47 %). Többet mond, hogy a tegnapi aljat / csúcsot kisöpörte-e (New York-i forduló, lent).</p><ul>`);
+    for (const p of nrP.slice().reverse()) out.push(`<li class="${p.ok ? "up" : "dn"}">${esc(fmtD.format(p.t))}: ${esc(p.text)}</li>`);
     out.push(`</ul>`);
   }
 
