@@ -100,7 +100,7 @@ export function renderData(el, key, inst, plans) {
     if (o.ema) rows.push(["EMA 50 / 100 / 200", Object.values(o.ema).map(f).join(" / ")]);
     if (info.st) rows.push(["Supertrend", `${info.st.trend > 0 ? "emelkedő" : "eső"} · vonal ${f(info.st.line)}`]);
     if (info.pd) rows.push(["Premium / discount", `${info.pd.premium ? "premium" : "discount"} · egyensúly ${f(info.pd.eq)}`]);
-    if (info.wy) rows.push(["Wyckoff", `${esc(info.wy.type)} · ${esc(info.wy.phase)} fázis${info.wy.events && info.wy.events.length ? " · " + esc(info.wy.events.join(", ")) : ""}${info.wy.target != null ? " · cél " + f(info.wy.target) : ""}`]);
+    if (info.wy) rows.push(["Wyckoff, 1h", `${esc(info.wy.type)} · ${esc(info.wy.phase)} fázis${info.wy.events && info.wy.events.length ? " · " + esc(info.wy.events.join(", ")) : ""}${info.wy.target != null ? " · cél " + f(info.wy.target) : ""}`]);
     if (info.week && info.week.length) rows.push(["Heti ICT-profil", info.week.map(w => `<b>${esc(w.name)}</b>${w.text ? `<br><span class="muted">${esc(w.text)}</span>` : ""}`).join("<br>")]);
     { const N = info.profil && info.profil.nap, x = (a, b) => `${b.egy ? "<b>" : ""}${esc(b.text)}${b.egy ? " · egységes</b>" : ""} · ${f(b.p)}${b.meg ? " · ma már megvolt" : ""}`;
       if (N) { rows.push(["Napi ICT-profil", `<b>${esc(N.nev)}</b>${N.S && !N.kesz ? " (London még tart)" : ""}${N.sorok.length ? "<br>" + N.sorok.map(s => x(0, s)).join("<br>") + `<br><span class="muted">London végétől 23:00-ig (téli idő), a HYPE 419 napjából</span>` : ""}`]);
