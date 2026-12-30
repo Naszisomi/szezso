@@ -79,9 +79,9 @@ const engine = (() => {
         const st = (this._st ||= new Map()), s0 = st.get(msg.id) || { bars: [], daily: null };
         if (msg.bars) s0.bars = msg.bars;
         if (msg.tail) for (const b of msg.tail) { const l = s0.bars[s0.bars.length - 1]; if (l && l.t === b.t) s0.bars[s0.bars.length - 1] = b; else if (!l || b.t > l.t) s0.bars.push(b); }
-        if (msg.daily !== undefined) s0.daily = msg.daily;
+        if (msg.daily !== undefined) s0.daily = msg.daily; if (msg.hist !== undefined) s0.hist = msg.hist;
         st.set(msg.id, s0);
-        const r = runEngine({ bars: s0.bars, barSec: msg.barSec, daily: s0.daily, layers: msg.layers, tick: msg.tick, plan: msg.plan, minGap: msg.minGap, gannUser: msg.gannUser, ofSig: msg.ofSig, of5: msg.of5 });
+        const r = runEngine({ bars: s0.bars, barSec: msg.barSec, daily: s0.daily, layers: msg.layers, tick: msg.tick, plan: msg.plan, minGap: msg.minGap, gannUser: msg.gannUser, ofSig: msg.ofSig, of5: msg.of5, hist: s0.hist });
         const codes = new Uint8Array(r.barColors ? s0.bars.length : 0);
         if (r.barColors) r.barColors.forEach((c, i) => { codes[i] = c === "#FFEB3B" ? 1 : c === "#9C27B0" ? 2 : 0; });
         cb({ id: msg.id, seq: msg.seq, items: r.items, plans: r.ctx && r.ctx.plans, info: msg.info ? ctxInfo(r.ctx, s0.bars) : null, codes, hasColors: !!r.barColors, t0: s0.bars.length ? s0.bars[0].t : 0 });
@@ -234,6 +234,9 @@ class DataSet {
       this.emitReset(this.bars.length - before);
     } catch (e) { setStatus("Hyperliquid előzmény nem érhető el", "err"); }
   }
+  // a felismerő múltja idősíkonként (HYPE): 1h és 4h a saját X-Perp, 1D az X-Perp indulása előtt a nagy piac (HYPE-USDT) – amíg nincs meg, az a felismerő a régi módon olvas
+  multHist() { if (this.inst.short !== "HYPE") return null; const d = plans.data.get(this.key); if (!d || !d.lap || !d.lap["1D"] || !d.bars || !d.bars4 || !d.daily) return this.histSent || null; const j = [d.bars.length, d.bars4.length, d.lap["1D"].length, d.daily.length, d.bars4.length ? d.bars4[d.bars4.length - 1].t : 0].join(); if (this._hj === j) return this._h; const u = d.lap["1D"];
+    this._hj = j; return this._h = { "1h": d.bars.slice(-900), "4h": d.bars4.slice(-700), "1D": u }; }
   // A motor a háttérszálon fut: ide csak a kérés és az eredmény átvétele tartozik.
   compute() {
     if (this.busy) { this.pending = true; return; }
@@ -245,6 +248,7 @@ class DataSet {
     if (this.sentFirst === first && b.length >= this.sentLen && b.length - this.sentLen <= 2) msg.tail = b.slice(Math.max(0, this.sentLen - 1));
     else msg.bars = b;
     this.sentFirst = first; this.sentLen = b.length;
+    try { const h = this.multHist(); if (this.histSent !== h) { msg.hist = h; this.histSent = h; } } catch (e) { /* múlt nélkül is rajzol */ }
     if (this.dailySent !== this.daily) { msg.daily = this.daily || null; this.dailySent = this.daily; }
     engine.send(msg, r => this.onResult(r));
   }

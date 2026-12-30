@@ -16,10 +16,11 @@ self.onmessage = e => {
     else if (!last || b.t > last.t) s.bars.push(b);
   }
   if (m.daily !== undefined) s.daily = m.daily;
+  if (m.hist !== undefined) s.hist = m.hist;
   state.set(m.id, s);
   let items = [], codes = new Uint8Array(0), plans = null, info = null;
   try {
-    const r = runEngine({ bars: s.bars, barSec: m.barSec, daily: s.daily, layers: m.layers, tick: m.tick, plan: m.plan, minGap: m.minGap, gannUser: m.gannUser, ofSig: m.ofSig, of5: m.of5 });
+    const r = runEngine({ bars: s.bars, barSec: m.barSec, daily: s.daily, layers: m.layers, tick: m.tick, plan: m.plan, minGap: m.minGap, gannUser: m.gannUser, ofSig: m.ofSig, of5: m.of5, hist: s.hist });
     items = m.plan ? [] : r.items;
     if (m.plan) plans = r.ctx && r.ctx.plans;
     if (m.info) { info = ctxInfo(r.ctx, s.bars); items = []; }

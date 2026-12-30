@@ -82,7 +82,7 @@ export const LAYERS = [
 ];
 
 // input: { bars, barSec, daily, layers:{kz:true,...} } -> { items, ctx, barColors }
-export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gannUser, ofSig, of5 }) {
+export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gannUser, ofSig, of5, hist }) {
   const items = [];
   if (!bars.length) return { items, ctx: null };
   const ny = nyClock(bars);
@@ -178,7 +178,7 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
       if (B4 && B4.length >= 60) rs.push({ tf: "4h", w: 4, r: bigShapes(B4, 14400) }); else rs.push({ tf: "4h (ehhez a nézethez kevés a gyertya – 1h vagy 4h nézetben látszik)", w: 0, r: null });
       if (daily && daily.length >= 60) rs.push({ tf: "1D", w: 8, r: bigShapes(daily, 86400) });
       ctx.big = bigSummary(rs); items.push(...bigLayer(bars, barSec, rs)); } catch (e) { /* ne állítsa meg a motort */ } }
-  if (layers.zv) { try { items.push(...zsvonalLayer(bars, barSec, rs4)); } catch (e) { /* ne állítsa meg a motort */ } try { items.push(...osszLayer(bars, barSec, ctx, ctxInfo(ctx, bars))); } catch (e) { /* ne állítsa meg a motort */ } try { items.push(...kepLayer(bars, barSec, daily)); } catch (e) { /* ne állítsa meg a motort */ } }
+  if (layers.zv) { try { items.push(...zsvonalLayer(bars, barSec, hist)); } catch (e) { /* ne állítsa meg a motort */ } try { items.push(...osszLayer(bars, barSec, ctx, ctxInfo(ctx, bars))); } catch (e) { /* ne állítsa meg a motort */ } try { items.push(...kepLayer(bars, barSec, daily, hist)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.tb) { try { items.push(...tbsLayer(bars, barSec)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.hm) { try { items.push(...harmLayer(bars, barSec, of5)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.cf) items.push(...confluenceLayer(bars, barSec, ctx.cf));
