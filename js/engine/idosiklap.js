@@ -40,6 +40,7 @@ export const MERT = [
   { k: "B15", tf: "15p", nev: "15p gyenge volumenű kitörés visszazár, az 1h Heikin Ashi ellen", tal: 60, n: 303, b: 0 },
   // 5p: az irány jó (kb. 54 %), de önálló kötésnek kevés, a költség elviszi – csak egy amúgy is tervezett belépő / DCA időzítéséhez. 1p, 3p: érme-feldobás (120 nap), nincs benne.
   { k: "B5", tf: "5p", nev: "5p kitörés visszazár, az 1h Heikin Ashi ellen", tal: 54, n: 1114, b: 0, ido: 1 },
+  { k: "R1", tf: "1h", nev: "1h RSI visszajön a 25/75 szélről → az ár megy tovább az eredeti irányba", tal: 61, n: 155, b: 1 },
   { k: "V1", tf: "1h", nev: "1h 3 gyertyás volumendivergencia", tal: 54, n: 909, b: 0 },
   { k: "C1", tf: "1h", nev: "1h állapotváltás a 4h szerkezet ellen", tal: 58, n: 349, b: 0 }];
 const cs = (Z, i, f, n) => { let m = f(Z[i - n]); for (let u = i - n + 1; u < i; u++) m = Math.max(m, f(Z[u])); return m; };
@@ -52,6 +53,7 @@ export function napIrany(D) { const M = new Map(); return t => { let n = 0; whil
 export function mertEsemenyek(B, d1 = null, tol = 0) { const ki = [], ms = { "5p": 3e5, "15p": 9e5, "1h": 36e5, "4h": 144e5 }, Z = B, fel = (H, A, tf) => { let k = -1; const m = ms[H]; return t => { while (k + 1 < Z[H].length && Z[H][k + 1].t + m <= t + ms[tf]) k++; return k < 0 ? 0 : A[k]; }; }; if (!["15p", "1h", "4h"].every(k => Z[k] && Z[k].length > 160)) return ki; const S4 = szerkSor(Z["4h"]), A4 = adxSor(Z["4h"]), H1 = heikin(Z["1h"]), A1 = adxSor(Z["1h"]), C1 = allapotValtas(Z["1h"]), add = (k, tf, i, d) => ki.push({ k, tf, i, t: Z[tf][i].t, d });
   for (const x of vol3(Z["1h"], 22)) add("V1", "1h", x.b, x.bear ? -1 : 1);
   if (d1) for (const x of vol3(Z["4h"], 22)) { const d = x.bear ? -1 : 1; if (x.b >= tol && S4.D[x.b] === -d && d1(Z["4h"][x.b].t + 144e5) === d) add("V4", "4h", x.b, d); }
+  { const r = rsi(Z["1h"].map(b => b.c)); for (let i = 15; i < r.length; i++) { if (r[i - 1] < 25 && r[i] >= 25) add("R1", "1h", i, -1); else if (r[i - 1] > 75 && r[i] <= 75) add("R1", "1h", i, 1); } }
   S4.T.forEach((t, i) => { if (t) add("T4", "4h", i, -t); });
   { const f = fel("4h", S4.D, "1h"), a = fel("4h", A4, "1h"), z = Z["1h"], hol = i => { if (i < 20) return 0; const h = cs(z, i, g => g.h, 20), l = -cs(z, i, g => -g.l, 20), c = z[i].c, w = 0.15 * (h - l); return c >= h - w && c <= h ? 1 : c <= l + w && c >= l ? -1 : 0; }; let e = 0; z.forEach((g, i) => { const d4 = f(g.t), x4 = a(g.t), s = hol(i); if (C1[i] && C1[i] * d4 < 0) add("C1", "1h", i, C1[i]); if (s && s !== e && i >= 22 && A1[i] <= 25 && x4 > 25) { let v = 0; for (let u = i - 12; u < i - 2; u++) v += z[u].v; if ((g.v + z[i - 1].v + z[i - 2].v) / 3 <= 0.8 * v / 10) add("S1", "1h", i, -s); } e = s; }); }
   for (const [k, tf] of [["B15", "15p"], ["B5", "5p"]]) { if (!Z[tf] || Z[tf].length < 60) continue; const f = fel("1h", H1, tf), z = Z[tf]; z.forEach((g, i) => { const h = f(g.t); if (i < 42) return; const p = z[i - 1], a = vAtl(z, i - 1); if (!a || k === "B15" && p.v >= a) return; const ph = cs(z, i - 1, q => q.h, 20), pl = -cs(z, i - 1, q => -q.l, 20), d = p.c > ph && g.c < ph ? -1 : p.c < pl && g.c > pl ? 1 : 0; if (d && d * h < 0) add(k, tf, i, d); }); }
