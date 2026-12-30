@@ -93,7 +93,7 @@ export function renderData(el, key, inst, plans) {
   }
 
   // (2026-12-30) Idősíkok lapja: minden idősík a saját gyertyáiból, aztán egyeztetve – csak kijelzés
-  if (d && d.lap && /HYPE/.test(key)) try { const now = Date.now(), z = {}; for (const [tf, ms] of [["15p", 9e5], ["1h", 36e5], ["4h", 144e5]]) z[tf] = (d.lap[tf] || []).filter(b => b.t + ms <= now);
+  if (d && d.lap && /HYPE/.test(key)) try { const now = Date.now(), z = {}; for (const [tf, ms] of [["5p", 3e5], ["15p", 9e5], ["1h", 36e5], ["4h", 144e5]]) z[tf] = (d.lap[tf] || []).filter(b => b.t + ms <= now);
     out.push(lapHtml(idosikLap(d.lap, now), mertAllas(z), plusz(d.lap, now))); } catch (e) { out.push(`<p class="muted">Idősíkok lapja: hiba – ${esc(e.message)}</p>`); }
 
   // indikátorok
