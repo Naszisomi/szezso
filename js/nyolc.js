@@ -104,12 +104,14 @@ export class Kor { constructor(x) { Object.assign(this, x); } // {nm,d,t,p,e(HYP
   tervLab() { const x = FAJTA[this.nm]; return this.lab.map((p, j) => [p, this.e * (x.din ? (this.maxu - 1) * DIN.reszek[j] : this.l3[j] / 30)]); }
   dcaK(V) { const r = [], x = FAJTA[this.nm]; let Q = this.Q, C = this.C; for (let n = this.n; n < this.lab.length; n++) { const p = this.lab[n], q = x.din ? this.e * dcaMeret(this.d, Q / this.e, C / this.e, p, n < 2 ? this.lab[2] : null, V, x.din, { ...DIN, maxu: this.maxu }) : this.e * this.l3[n] / 30; r.push({ k: "dca", n, p, q }); Q += q; C += p * q; } return r; }
   // érvényes ív csak a st3-nál; mid: a 20 napos sáv közepe (D2)
-  kilepok(iv, mid) { const { d, nm } = this, a = this.atl, x = FAJTA[nm]; if (nm === "racs") return [{ k: "tp", p: this.p * (1 + RTP), q: this.Q }];
+  // ktp (2026-12-30 07:25, Zsófi: „A maradèk tpje 81.3”): PIN-nel megadott TP a kör egész maradékára; a jel TP-je helyett áll, a záró szintek maradnak. Ha DCA töltődik, lekerül, és újra a jel TP-je él
+  kilepok(iv, mid) { const r = this.kilepokJel(iv, mid); return this.ktp > 0 ? [...r.filter(x => x.k !== "tp"), { k: "tp", p: this.ktp, q: this.Q, kezi: true }] : r; }
+  kilepokJel(iv, mid) { const { d, nm } = this, a = this.atl, x = FAJTA[nm]; if (nm === "racs") return [{ k: "tp", p: this.p * (1 + RTP), q: this.Q }];
     if (nm === "D2") { if (this.tpar == null) this.tpar = d > 0 ? Math.max(mid, a * 1.005) : Math.min(mid, a * 0.995); return [{ k: "tp", p: this.tpar, q: this.Q }]; }
     const r = []; if (x.etap && d > 0 && this.n === 3 && !this.van4) r.push({ k: "minusz", p: this.lab[2] * (1 - d * x.etap), q: this.Q });
     if (Array.isArray(x.tp)) { if (this.s) r.push({ k: "stop", p: a * (1 + d * 0.002), q: this.Q }); const V = [0.6, 0.25, 1]; r.push({ k: "tp", p: a * (1 + d * x.tp[this.s]), q: this.s === 2 ? this.Q : Math.min(this.Q, V[this.s] * this.qe) }); return r; }
     let tp = a * (1 + d * (this.n > 3 ? this.tp4 : x.tp)); if (x.iv && iv && iv.d === d && d * (iv.c - a) > a * 0.006) tp = iv.c; r.push({ k: "tp", p: tp, q: this.Q, iv: x.iv && tp === iv?.c }); return r; }
-  dca(p, q) { this.n++; if (q > 0) { this.Q += q; this.C += p * q; } this.s = 0; this.qe = this.Q; this.tpar = null; }
+  dca(p, q) { this.n++; if (this.ktp) { this.ktpR = this.ktp; this.ktp = null; } if (q > 0) { this.Q += q; this.C += p * q; } this.s = 0; this.qe = this.Q; this.tpar = null; }
   ki(p, q) { const a = this.atl, z = Math.min(q, this.Q), h = this.d * (p - a) * z; this.Q -= z; this.C = a * this.Q; this.s++; if (this.Q < 1e-9) this.Q = this.C = 0; return h; }
   legrosszabb(p) { if (!this.Q) return 0; if (this.d < 0) return Math.min(0, this.C - p * this.Q); let q = this.Q, c = this.C; const a = c / q; for (const [lp, lq] of this.tervLab().slice(this.n)) if (lp >= p && lp < a * 0.9999) { q += lq; c += lq * lp; } return p * q - c; }
   felfele(p) { if (!this.Q || this.d > 0) return 0; let q = this.Q, c = this.C; const a = c / q; for (const [lp, lq] of this.tervLab().slice(this.n)) if (lp <= p && lp > a * 1.0001) { q += lq; c += lq * lp; } return Math.min(0, c - p * q); }
@@ -162,7 +164,7 @@ export class Nyolc { constructor({ jelek, o = ALAP, penz = ALAP.e0, meret = true
     for (const k of [...this.korok]) { if (k.nm === "racs") continue; const { d, nm } = k, belep = k.t === t, st = nm === "st3" || nm === "st30", ma = PIACI(nm); if (belep && !ma) continue; let volt = false;
       for (;;) { const x = this.dcaK(k)[0]; if (!x || !(van("L" + k.id + ":" + x.n) || tul(d, x.p, ma ? 0 : 2e-4))) break; k.dca(x.p, x.q); if (!k.ures) this.penz -= x.p * x.q * 0.0005; if (x.q > 0) k.log.f.push([t, x.p, x.q]); volt = true; }
       if (volt || belep) continue;
-      for (const x of this.kiK(k)) { if (!k.Q) break; if (x.k === "tp") { if (cel(d, x.p) || van("T" + k.id)) this.zar(k, t, st || ma ? (nm === "st30" ? Math.max(x.p, d > 0 ? o : 0) : d > 0 ? Math.max(x.p, o) : Math.min(x.p, o)) : x.p, x.q, x.iv ? "TP a tiszta ív céljánál" : nm === "st30" ? `TP${k.s + 1}` : "TP"); } else if (d > 0 ? l <= x.p : h >= x.p) this.zar(k, t, d > 0 ? Math.min(o, x.p) : Math.max(o, x.p), k.Q, x.k === "minusz" ? "mínuszos zárás: 12 %-kal az utolsó DCA alatt" : "maradék zár az átlagnál"); } }
+      for (const x of this.kiK(k)) { if (!k.Q) break; if (x.k === "tp") { if (cel(d, x.p) || van("T" + k.id)) this.zar(k, t, st || ma ? (nm === "st30" ? Math.max(x.p, d > 0 ? o : 0) : d > 0 ? Math.max(x.p, o) : Math.min(x.p, o)) : x.p, x.q, x.kezi ? "kézi TP" : x.iv ? "TP a tiszta ív céljánál" : nm === "st30" ? `TP${k.s + 1}` : "TP"); } else if (d > 0 ? l <= x.p : h >= x.p) this.zar(k, t, d > 0 ? Math.min(o, x.p) : Math.max(o, x.p), k.Q, x.k === "minusz" ? "mínuszos zárás: 12 %-kal az utolsó DCA alatt" : "maradék zár az átlagnál"); } }
     if (this.b++ % 96 === 0) this.penz -= 0.0001 * c * this.elo().reduce((s, k) => s + k.d * k.Q, 0);
     this.leb = this.elo().reduce((s, k) => s + k.lebego(k.d > 0 ? l : h), 0); this.valodi = null; }
   // mentés / visszatöltés (újraindulás): a jelek a gyertyákból újraszámolódnak, csak a körök és a számlálók mentődnek
