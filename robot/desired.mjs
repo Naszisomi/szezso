@@ -19,8 +19,9 @@ export function desiredState(sim, { rkSplit = 0.5, keep = null, noPend = false }
     const a = acc(t.sub), side = t.dir > 0 ? "long" : "short", open = t.open || 0;
     a.pos[side] += open;
     // (2026-12-27) a 8 jeles rendszer köre: minden hátralévő DCA egyszerre kint van, a TP a jel szerinti rész, a záró szint feltételes stop
-    if (t.n8) { const q = t.tpq || open; for (let k = t.filled; k < t.legs.length; k++) { const L = t.legs[k]; if (L.p > 0 && L.units * t.unit >= 0.05) a.orders.push({ tid: t.id, kind: "L" + k, side, reduce: false, n8: true, px: L.p, qty: L.units * t.unit, why: `${t.window} – ${L.why}` }); }
-      if (open > 0 && t.tp) a.orders.push({ tid: t.id, kind: "T", side, reduce: true, n8: true, px: t.tp.p, qty: q, part: q < open, why: `${t.window} – TP: ${t.tp.why}` }); if (open > 0 && t.stop > 0) a.orders.push({ tid: t.id, kind: "S", side, reduce: true, stop: true, n8: true, px: t.stop, qty: open, why: `${t.window} – ${t.stopW}` }); continue; }
+    //  (2026-12-30) a hírkereskedés köre ugyanígy; n8: a DCA-őr körönként védi, hir: a 8 jeles könyvelés kihagyja
+    if (t.n8 || t.hir) { const q = t.tpq || open, hj = t.hir ? { hir: true } : {}; for (let k = t.filled; k < t.legs.length; k++) { const L = t.legs[k]; if (L.p > 0 && L.units * t.unit >= 0.05) a.orders.push({ ...hj, tid: t.id, kind: "L" + (L.n ?? k), side, reduce: false, n8: true, px: L.p, qty: L.units * t.unit, why: `${t.window} – ${L.why}` }); }
+      if (open > 0 && t.tp) a.orders.push({ ...hj, tid: t.id, kind: "T", side, reduce: true, n8: true, px: t.tp.p, qty: q, part: q < open, why: `${t.window} – TP: ${t.tp.why}` }); if (open > 0 && t.stop > 0) a.orders.push({ ...hj, tid: t.id, kind: "S", side, reduce: true, stop: true, n8: true, px: t.stop, qty: open, why: `${t.window} – ${t.stopW}` }); continue; }
     // következő láb (limit)
     const k = t.filled || 0, L = t.legs && t.legs[k];
     if (t.card && t.cardKey && !t.lanc && !t.cKieg && !t.harmD && t.fills && t.fills[0] && t.fills[0].t >= LABT && !t.tp1Hit) { for (let j = k; j < t.legs.length; j++) { const l = t.legs[j]; if (!l.off && l.p > 0 && t.unit > 0) a.orders.push({ tid: t.id, oid: labId(t.cardKey, j, l.p), kind: "L" + j, side, reduce: false, card: true, px: l.p, qty: (l.units || 1) * t.unit, why: `${t.window || "kör"} – ${l.why || "láb " + j}` }); } }
