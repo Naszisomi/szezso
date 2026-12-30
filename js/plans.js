@@ -300,6 +300,8 @@ export class PlanManager {
     saveCandles(inst.instId, tf, bars);
     return bars;
   }
+  // (2026-12-30) Idősíkok lapja: a NAGY piac (HYPE-USDT-SWAP) gyertyái és volumene, idősíkonként mindig ugyanakkora múlttal – az X-Perpnek csak ~220 napja van, és rövid múltból a felismerő más formát lát
+  async lapAdat(volt = {}) { const i = "HYPE-USDT-SWAP", o = {}; for (const [k, tf, want] of [["5p", "5m", 500], ["15p", "15m", 500], ["1h", "1h", 500], ["4h", "4h", 500], ["1D", "1D", 1000]]) { const uj = await this.fetchLatest(i, tf); let b = volt[k] || []; if (!b.length || !uj.length || uj[0].t > b[b.length - 1].t) b = []; b = this.merge(b, uj); if (!volt[k] || b.length < volt[k].length) for (let q = 0; q < 12 && b.length && b.length < want; q++) { const r = await this.fetchOlder(i, tf, b[0].t); if (!r.length) break; b = this.merge(r, b); } o[k] = b.slice(-want); } return o; }
   async load(key) {
     const inst = this.insts[key], d = this.data.get(key), st = this.store(key);
     const from = (st.start || asiaClose(Date.now(), 1)) - 2 * DAY;
@@ -308,8 +310,8 @@ export class PlanManager {
     d.bars15 = await this.series(inst, "15m", d.bars15, 400, from);
     if (inst.short === "HYPE") d.bars5 = await this.series(inst, "5m", d.bars5 || [], 400, from);   // a silver bullethez
     d.daily = await this.fetchLatest(inst.instId, "1D");
-    // (2026-12-30) BTC–HYPE SMT az Idősíkok lapjához: a nagy piac BTC-gyertyái, legfeljebb 5 percenként; hiba esetén a sor kimarad
-    if (inst.short === "HYPE" && !(d.btcT > Date.now() - 3e5)) try { d.btcT = Date.now(); const [a, b, c] = await Promise.all(["15m", "1h", "4h"].map(tf => this.fetchLatest("BTC-USDT-SWAP", tf))); d.btc = { "15p": a, "1h": b, "4h": c }; } catch (e) { /* csak kijelzés */ }
+    // nem várunk rá: a terv és a rács nem késhet miatta; hiba esetén a lap marad a régi, 1 perc múlva újra
+    if (inst.short === "HYPE" && !(d.lapT > Date.now() - 24e4)) { d.lapT = Date.now(); (async () => { const l = await this.lapAdat(d.lap), b = {}; for (const [k, tf] of [["15p", "15m"], ["1h", "1h"], ["4h", "4h"]]) b[k] = await this.fetchLatest("BTC-USDT-SWAP", tf); d.lap = l; d.btc = b; this.onChange(key); })().catch(e => { d.lapT = Date.now() - 18e4; console.warn("[szezso] idősíklap:", e); }); }
   }
 
   // TP-célok idősíkonként a terv idejében: TP1 15m, TP2 1h, TP3 4h, swing 1D; mindegyikhez az idősík egyezésvonalai is

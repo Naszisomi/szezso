@@ -4,7 +4,7 @@ import { arrowPlans } from "./drawings.js";
 import { hetiTerv, tervMent, tervErtekel, tervHtml } from "./terv.js";
 import { valasztasHtml, valasztasKot } from "./valasztas.js";
 import { kovetkezo as NAPK, adatSzoveg as NAPA, datumSzoveg as NAPD, hirSav as NAPS } from "./naptar.js";
-import { riskPerUnit } from "./grid.js"; import { idosikLap, lapHtml, smt, smtSzo } from "./engine/idosiklap.js";
+import { riskPerUnit } from "./grid.js"; import { idosikLap, lapHtml, smt, smtSzo, plusz } from "./engine/idosiklap.js";
 import { SWAN, DEFAULT_BAL } from "./plans.js";
 import { getPref, setPref } from "./store.js";
 const fmtT = new Intl.DateTimeFormat("hu-HU", { timeZone: "Europe/Budapest", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -93,8 +93,8 @@ export function renderData(el, key, inst, plans) {
   }
 
   // (2026-12-30) Idősíkok lapja: minden idősík a saját gyertyáiból, aztán egyeztetve – csak kijelzés
-  if (d && d.bars5 && d.bars5.length && /HYPE/.test(key)) try { const now = Date.now(), z = (X, ms) => (X || []).filter(b => b.t + ms <= now), X = d.btc ? [["4h", "bars4", 144e5], ["1h", "bars", 36e5], ["15p", "bars15", 9e5]].map(([tf, k, ms]) => smtSzo(smt(z(d[k], ms), z(d.btc[tf], ms)), tf)) : [];
-    out.push(lapHtml(idosikLap({ "1D": d.daily, "4h": d.bars4, "1h": d.bars, "15p": d.bars15, "5p": d.bars5 }, now), X)); } catch (e) { out.push(`<p class="muted">Idősíkok lapja: hiba – ${esc(e.message)}</p>`); }
+  if (d && d.lap && /HYPE/.test(key)) try { const now = Date.now(), z = (X, ms) => (X || []).filter(b => b.t + ms <= now), X = d.btc ? [["4h", 144e5], ["1h", 36e5], ["15p", 9e5]].map(([tf, ms]) => smtSzo(smt(z(d.lap[tf], ms), z(d.btc[tf], ms)), tf)) : [];
+    out.push(lapHtml(idosikLap(d.lap, now), X, plusz(d.lap, now))); } catch (e) { out.push(`<p class="muted">Idősíkok lapja: hiba – ${esc(e.message)}</p>`); }
 
   // indikátorok
   if (info) {
