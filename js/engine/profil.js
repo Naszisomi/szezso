@@ -52,6 +52,23 @@ export function napNev(d) { const A = d.A === "R" ? "Ázsia sáv" : `Ázsia expa
   if (S === "C") return d.A === "R" ? `${A} → London a sávon belül → New York söpör, aztán indul` : `${A} → London konszolidáció → New York-i folytatás ${d.A === "XU" ? "fel" : "le"}`;
   return `${A} → London expanzió ${f} → New York-i konszolidáció`; }
 
+// ── NEW YORK-I FORDULÓ ── (2026-12-30, Zsófi: „Aztán MINDENT összegezz, építsd be.”; Reza Bagheri, ICT Trend Reversal 7. pont) – csak kijelzés
+//  fel (dir 1): 00:00–02:30 NY-ig az ár az ázsiai csúcs fölé szúr, London (02–05) az ázsiai alj alá viszi, és 03:00 után nincs új csúcs; tükre lefelé (dir -1).
+//  sop: 07:00 NY-ig a tegnapi (20–20 NY) aljat / csúcsot is kiszedte. A 07–16 NY közti kimenet a kész napoknál: vissza (Ázsia túlsó széléig), tul (a reggeli szélsőn túl), uj (előbb új szélső), jo (07:00-hoz képest a forduló irányába zárt).
+export function nyFordulok(bars, ny) { const D = [], add = (o, b) => { if (!o) return { h: b.h, l: b.l, c: b.c }; o.h = Math.max(o.h, b.h); o.l = Math.min(o.l, b.l); o.c = b.c; return o; }; let d = null;
+  for (let i = 0; i < bars.length; i++) { const b = bars[i], m = ny.min[i]; if (!d || (m >= AZS && b.t - d.t > 5 * 3600000)) { D.push(d = { t: b.t, n: 0, teli: m === AZS }); }
+    d.n++; d.v = b.t; d.E = add(d.E, b); const z = m >= AZS ? "A" : m < 150 ? "F" : null; if (z) d[z] = add(d[z], b);
+    if (m >= LK && m < LV) { d.L = add(d.L, b); if (m >= 180) d.K = add(d.K, b); } if (m >= LK && m < 420) d.S = add(d.S, b); if (m >= 420 && m < 960) d.N = add(d.N, b); if (m >= 420 && m < AZS) d.ny = true; if (m >= LV && m < AZS) d.lv = true; }
+  D.forEach((d, i) => { const e = D[i - 1], { A, F, L, K, S, N } = d; d.dir = 0; if (!d.teli || !A || !F || !L || !K || !e || !e.teli || d.t - e.t > 26 * 3600000) return;
+    d.dir = F.h > A.h && L.l < A.l && K.h < F.h ? 1 : F.l < A.l && L.h > A.h && K.l > F.l ? -1 : 0; const u = d.dir > 0; if (!d.dir) return;
+    Object.assign(d, { pd: u ? e.E.l : e.E.h, sz: u ? S.l : S.h, cel: u ? A.h : A.l, cs: u ? F.h : F.l }); d.sop = u ? d.sz <= d.pd : d.sz >= d.pd;
+    if (N) Object.assign(d, { vissza: u ? N.h >= d.cel : N.l <= d.cel, tul: u ? N.h >= d.cs : N.l <= d.cs, uj: u ? N.l < d.sz : N.h > d.sz, jo: u ? N.c > S.c : N.c < S.c }); });
+  return D; }
+
+export function fordSzoveg(g, F = AD.ford) { const u = g.dir > 0, w = u ? "aljat" : "csúcsot", q = F && F[(u ? "fel" : "le") + (g.sop ? "S" : "N")];
+  return { dir: g.dir, sop: g.sop, kesz: !!g.ny, pd: g.pd, cel: g.cel, cs: g.cs, sz: g.sz, vissza: !!g.vissza, tul: !!g.tul, nev: `New York-i forduló ${u ? "fel" : "le"} – ${g.sop ? `a tegnapi ${w} kiszedte` : `a tegnapi ${w} ${g.ny ? "13:00-ig" : "még"} nem szedte ki`}`,
+    text: q ? `${q[0]} ilyen napból ${u ? "feljebb" : "lejjebb"} zárt ${q[1]}, visszaért az ázsiai ${u ? "csúcsig" : "aljig"} ${q[2]}, előbb új ${u ? "aljat" : "csúcsot"} csinált ${q[3]} (13–22 óra${g.ny ? "" : ", ha 13-ig így marad"})${q[0] < 30 ? " – kevés eset" : ""}` : "" }; }
+
 // ── MILÁNA ── a nyitóvonalak és az első FVG-k a t időpontban ismert állapotban; az FVG-nek az árhoz közelebbi széle a cél
 export function milSzintek(bars15) { const it = milana(bars15, 900, { ...MILANA_DEFAULTS, days: 5000, labels: false }).items, nev = Object.fromEntries(MILANA_DEFAULTS.opens.map(o => [o.color, o.name])), O = [];
   for (const x of it) { if (x.type === "line") O.push({ n: nev[x.color], t: x.t1, p1: x.p1, p2: x.p1 }); else if (x.type === "box") O.push({ n: x.text, t: x.t1 + 3 * 900000, p1: x.p1, p2: x.p2 }); }
@@ -76,6 +93,7 @@ export function profil(bars, barSec, ny) {
       sor("új csúcs a londoni fölött", d.lH, s.uH, hit(b => b.h > d.lH)); sor("a londoni alj alá", d.lL, s.uL, hit(b => b.l < d.lL));
       if (d.S === "EU") sor("vissza az ázsiai csúcsig", d.aH, s.az, hit(b => b.l <= d.aH)); if (d.S === "ED") sor("vissza az ázsiai aljig", d.aL, s.az, hit(b => b.h >= d.aL));
       if (barSec <= 900) for (const c of milCelok(milSzintek(B), d.tv - 1, d.px)) { const k = milSav(c.e), x = k >= 0 && AD.mil[c.n] && AD.mil[c.n][k]; if (x) N.cel.push({ ...c, x, egy: egys(x), meg: hit(b => b.l <= c.p && b.h >= c.p), text: `${c.n} ${ar(x)}` }); } }
+    { const F = nyFordulok(B, n15), g = F[F.length - 1]; if (g && g.dir && now - g.t < 24 * 3600000 && g.lv) N.ford = fordSzoveg(g); }
     R.nap = N; }
   return R; }
 

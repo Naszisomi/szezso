@@ -102,6 +102,7 @@ export function renderData(el, key, inst, plans) {
     if (info.week && info.week.length) rows.push(["Heti ICT-profil", info.week.map(w => `<b>${esc(w.name)}</b>${w.text ? `<br><span class="muted">${esc(w.text)}</span>` : ""}`).join("<br>")]);
     { const N = info.profil && info.profil.nap, x = (a, b) => `${b.egy ? "<b>" : ""}${esc(b.text)}${b.egy ? " · egységes</b>" : ""} · ${f(b.p)}${b.meg ? " · ma már megvolt" : ""}`;
       if (N) { rows.push(["Napi ICT-profil", `<b>${esc(N.nev)}</b>${N.S && !N.kesz ? " (London még tart)" : ""}${N.sorok.length ? "<br>" + N.sorok.map(s => x(0, s)).join("<br>") + `<br><span class="muted">London végétől 23:00-ig (téli idő), a HYPE 419 napjából</span>` : ""}`]);
+        if (N.ford) rows.push(["New York-i forduló", `<b class="${N.ford.dir > 0 ? "up" : "dn"}">${esc(N.ford.nev)}</b> · tegnapi ${N.ford.dir > 0 ? "alj" : "csúcs"} ${f(N.ford.pd)} · cél ${f(N.ford.cel)}, aztán ${f(N.ford.cs)}${N.ford.text ? `<br><span class="muted">${esc(N.ford.text)}</span>` : ""}`]);
         if (N.cel.length) rows.push(["Milána-célok", N.cel.map(s => x(0, s)).join("<br>") + `<br><span class="muted">visszatért-e ide az ár London vége után, ugyanekkora távolságból</span>`]); } }
     if (info.forecast && info.forecast.length) rows.push(["Várható ár", info.forecast.map(x => `${f(x.p)} (${esc(x.src)})`).join(", ")]);
     const nr = d && d.info15 && d.info15.nyrev;
