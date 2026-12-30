@@ -3,7 +3,7 @@
 import { arrowPlans } from "./drawings.js";
 import { hetiTerv, tervMent, tervErtekel, tervHtml } from "./terv.js";
 import { valasztasHtml, valasztasKot } from "./valasztas.js";
-import { kovetkezo as NAPK, adatSzoveg as NAPA, datumSzoveg as NAPD } from "./naptar.js";
+import { kovetkezo as NAPK, adatSzoveg as NAPA, datumSzoveg as NAPD, hirSav as NAPS } from "./naptar.js";
 import { riskPerUnit } from "./grid.js";
 import { SWAN, DEFAULT_BAL } from "./plans.js";
 import { getPref, setPref } from "./store.js";
@@ -106,6 +106,7 @@ export function renderData(el, key, inst, plans) {
       if (N) { rows.push(["Napi ICT-profil", `<b>${esc(N.nev)}</b>${N.S && !N.kesz ? " (London még tart)" : ""}${N.sorok.length ? "<br>" + N.sorok.map(s => x(0, s)).join("<br>") + `<br><span class="muted">London végétől 23:00-ig (téli idő), a HYPE 419 napjából</span>` : ""}`]);
         if (N.ford) rows.push(["New York-i forduló", `<b${N.ford.sop ? ` class="${N.ford.dir > 0 ? "up" : "dn"}"` : ""}>${esc(N.ford.nev)}</b> · tegnapi ${N.ford.dir > 0 ? "alj" : "csúcs"} ${f(N.ford.pd)} · cél ${f(N.ford.cel)}, aztán ${f(N.ford.cs)}${N.ford.text ? `<br><span class="muted">${esc(N.ford.text)}</span>` : ""}`]);
         if (N.cel.length) rows.push(["Milána-célok", N.cel.map(s => x(0, s)).join("<br>") + `<br><span class="muted">visszatért-e ide az ár London vége után, ugyanekkora távolságból</span>`]); } }
+    { const H = NAPS(d && d.bars15); if (H) rows.push(["Hír előtti sáv", `<b>${esc(H.nev)}</b> · ${NAPD(H.t)}<br>${H.utana ? "a hír előtti" : "az utolsó"} 4 óra: ${f(H.lo)} – ${f(H.hi)}${H.utana ? ` · a hír ${H.elso ? `kiszedte ${H.elso}` : "még egyik szélét sem szedte ki"}` : ""}<br><span class="muted">a hír gyakran előbb az egyik szélt szedi ki; söprés és 5p szerkezetváltás után 72 esetből 42-ben a túlsó szélig ment (csak kijelzés)</span>`]); }
     if (info.forecast && info.forecast.length) rows.push(["Várható ár", info.forecast.map(x => `${f(x.p)} (${esc(x.src)})`).join(", ")]);
     const nr = d && d.info15 && d.info15.nyrev;
     rows.push(["NY reversal jel (15m)", nr ? `<b class="${nr.dir > 0 ? "up" : "dn"}">${nr.dir > 0 ? "bull" : "bear"}</b> · ${fmtT.format(nr.t)} · kisöpört egyezésvonal ${f(nr.line)} (${esc(nr.codes.join("·"))}) · volumen ${nr.vol.toFixed(1)}×${nr.div ? " · volumen-divergencia megerősíti" : ""}` : "ma még nincs"]);

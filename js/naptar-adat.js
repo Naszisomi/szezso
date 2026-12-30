@@ -543,3 +543,6 @@ export const VARHATO = {
   "2026-12-16|kiskereskedelem": { mi: "Kiskereskedelmi forgalom (november), havi", varhato: "0,0 %", elozo: "+0,2 %", mag: "autók nélkül: várható −0,1 %, előző +0,6 %", forras: "investinglive.com heti előzetes (2026-12-12)" },
   "2026-12-17|heti segély": { mi: "Heti munkanélküli-segély kérelmek", varhato: "–", elozo: "–", forras: "a várakozás még nincs feltöltve" },
 };
+
+// Fed-jegyzőkönyvek (NY 14:00), KÜLÖN listában: csak kijelzéshez; a stratégia és a hírkereskedő robot a NAPTAR-t olvassa, ezt nem (2026-12-30)
+export const JEGYZOKONYV = [[1798657200000, "Fed-jegyzőkönyv"]];
