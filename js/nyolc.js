@@ -101,8 +101,13 @@ export function dcaMeret(d, Q, C, p, veg, V, tp, o = DIN) { const P = d * p, K =
 export class Kor { constructor(x) { Object.assign(this, x); } // {nm,d,t,p,e(HYPE),lab,Q,C,n,s,qe,tpar}
   static nyit(nm, d, t, p, e, lab, u = 1) { return new Kor({ ...letra(u), nm, d, t, p, e, lab, Q: e, C: e * p, n: 0, s: 0, qe: e, st: false, tpar: null, zart: 0 }); }
   get atl() { return this.C / this.Q; }
-  tervLab() { const x = FAJTA[this.nm]; return this.lab.map((p, j) => [p, this.e * (x.din ? (this.maxu - 1) * DIN.reszek[j] : this.l3[j] / 30)]); }
-  dcaK(V) { const r = [], x = FAJTA[this.nm]; let Q = this.Q, C = this.C; for (let n = this.n; n < this.lab.length; n++) { const p = this.lab[n], q = x.din ? this.e * dcaMeret(this.d, Q / this.e, C / this.e, p, n < 2 ? this.lab[2] : null, V, x.din, { ...DIN, maxu: this.maxu }) : this.e * this.l3[n] / 30; r.push({ k: "dca", n, p, q }); Q += q; C += p * q; } return r; }
+  // let (2026-12-30 09:23 · 09:35, Zsófi: „vegye a mostani méretet egy egységnek” · „lemehet 38ig az ár” · „oldjuk meg a mostani long dcazását”): PIN-nel megadott DCA-létra csak ezen a körön.
+  //  egység = a kör nyitott mérete, amíg a létrából nem töltődik (részzárás után a maradék); az első töltéskor rögzül. sulyok: 1–2–4–8, n0: innentől számol
+  letQ(n) { const L = this.let; return (L.e > 0 ? L.e : this.Q) * L.w[n - L.n0]; }
+  // más jelek új belépőinek méretezésénél a kör eredeti létrája is lefoglal helyet: a kézi (kisebb) létra így nem enged ki új megbízást
+  jelLab() { const L = this.let, x = FAJTA[this.nm]; return L.regi.map((p, j) => { const q = this.e * (x.din ? (this.maxu - 1) * DIN.reszek[j] : this.l3[j] / 30); return [p, j < this.n && L.w[j - L.n0] ? Math.max(0, q - this.letQ(j)) : q]; }).slice(L.n0); }
+  tervLab() { if (this.let) return this.lab.map((p, j) => [p, j < this.let.n0 ? 0 : this.letQ(j)]); const x = FAJTA[this.nm]; return this.lab.map((p, j) => [p, this.e * (x.din ? (this.maxu - 1) * DIN.reszek[j] : this.l3[j] / 30)]); }
+  dcaK(V) { if (this.let) return this.lab.slice(this.n).map((p, i) => ({ k: "dca", n: this.n + i, p, q: this.letQ(this.n + i) })); const r = [], x = FAJTA[this.nm]; let Q = this.Q, C = this.C; for (let n = this.n; n < this.lab.length; n++) { const p = this.lab[n], q = x.din ? this.e * dcaMeret(this.d, Q / this.e, C / this.e, p, n < 2 ? this.lab[2] : null, V, x.din, { ...DIN, maxu: this.maxu }) : this.e * this.l3[n] / 30; r.push({ k: "dca", n, p, q }); Q += q; C += p * q; } return r; }
   // érvényes ív csak a st3-nál; mid: a 20 napos sáv közepe (D2)
   // ktp (2026-12-30 07:25, Zsófi: „A maradèk tpje 81.3”): PIN-nel megadott TP a kör egész maradékára; a jel TP-je helyett áll, a záró szintek maradnak. Ha DCA töltődik, lekerül, és újra a jel TP-je él
   kilepok(iv, mid) { const r = this.kilepokJel(iv, mid); return this.ktp > 0 ? [...r.filter(x => x.k !== "tp"), { k: "tp", p: this.ktp, q: this.Q, kezi: true }] : r; }
@@ -110,12 +115,12 @@ export class Kor { constructor(x) { Object.assign(this, x); } // {nm,d,t,p,e(HYP
     if (nm === "D2") { if (this.tpar == null) this.tpar = d > 0 ? Math.max(mid, a * 1.005) : Math.min(mid, a * 0.995); return [{ k: "tp", p: this.tpar, q: this.Q }]; }
     const r = []; if (x.etap && d > 0 && this.n === 3 && !this.van4) r.push({ k: "minusz", p: this.lab[2] * (1 - d * x.etap), q: this.Q });
     if (Array.isArray(x.tp)) { if (this.s) r.push({ k: "stop", p: a * (1 + d * 0.002), q: this.Q }); const V = [0.6, 0.25, 1]; r.push({ k: "tp", p: a * (1 + d * x.tp[this.s]), q: this.s === 2 ? this.Q : Math.min(this.Q, V[this.s] * this.qe) }); return r; }
-    let tp = a * (1 + d * (this.n > 3 ? this.tp4 : x.tp)); if (x.iv && iv && iv.d === d && d * (iv.c - a) > a * 0.006) tp = iv.c; r.push({ k: "tp", p: tp, q: this.Q, iv: x.iv && tp === iv?.c }); return r; }
-  dca(p, q) { this.n++; if (this.ktp) { this.ktpR = this.ktp; this.ktp = null; } if (q > 0) { this.Q += q; this.C += p * q; } this.s = 0; this.qe = this.Q; this.tpar = null; }
+    let tp = a * (1 + d * (this.n > 3 && !this.let ? this.tp4 : x.tp)); if (x.iv && iv && iv.d === d && d * (iv.c - a) > a * 0.006) tp = iv.c; r.push({ k: "tp", p: tp, q: this.Q, iv: x.iv && tp === iv?.c }); return r; }
+  dca(p, q) { if (this.let && !(this.let.e > 0)) this.let.e = this.Q; this.n++; if (this.ktp) { this.ktpR = this.ktp; this.ktp = null; } if (q > 0) { this.Q += q; this.C += p * q; } this.s = 0; this.qe = this.Q; this.tpar = null; }
   ki(p, q) { const a = this.atl, z = Math.min(q, this.Q), h = this.d * (p - a) * z; this.Q -= z; this.C = a * this.Q; this.s++; if (this.Q < 1e-9) this.Q = this.C = 0; return h; }
-  legrosszabb(p) { if (!this.Q) return 0; if (this.d < 0) return Math.min(0, this.C - p * this.Q); let q = this.Q, c = this.C; const a = c / q; for (const [lp, lq] of this.tervLab().slice(this.n)) if (lp >= p && lp < a * 0.9999) { q += lq; c += lq * lp; } return p * q - c; }
-  felfele(p) { if (!this.Q || this.d > 0) return 0; let q = this.Q, c = this.C; const a = c / q; for (const [lp, lq] of this.tervLab().slice(this.n)) if (lp <= p && lp > a * 1.0001) { q += lq; c += lq * lp; } return Math.min(0, c - p * q); }
-  teljes() { let c = this.C; const a = this.atl; for (const [lp, lq] of this.tervLab().slice(this.n)) if (this.d * (a - lp) > a * 1e-4) c += lq * lp; return c; }
+  legrosszabb(p, T = this.tervLab().slice(this.n)) { if (this.let && arguments.length < 2) return Math.min(this.legrosszabb(p, T), this.legrosszabb(p, this.jelLab())); if (!this.Q) return 0; if (this.d < 0) return Math.min(0, this.C - p * this.Q); let q = this.Q, c = this.C; const a = c / q; for (const [lp, lq] of T) if (lp >= p && lp < a * 0.9999) { q += lq; c += lq * lp; } return p * q - c; }
+  felfele(p, T = this.tervLab().slice(this.n)) { if (this.let && arguments.length < 2) return Math.min(this.felfele(p, T), this.felfele(p, this.jelLab())); if (!this.Q || this.d > 0) return 0; let q = this.Q, c = this.C; const a = c / q; for (const [lp, lq] of T) if (lp <= p && lp > a * 1.0001) { q += lq; c += lq * lp; } return Math.min(0, c - p * q); }
+  teljes(T = this.tervLab().slice(this.n)) { if (this.let && arguments.length < 1) return Math.max(this.teljes(T), this.teljes(this.jelLab())); let c = this.C; const a = this.atl; for (const [lp, lq] of T) if (this.d * (a - lp) > a * 1e-4) c += lq * lp; return c; }
   lebego(ar) { return this.d * (ar * this.Q - this.C); } }
 
 // ── mekkora legyen az új kör belépője HYPE-ban ── szl: {penz, leb, ath}; q0: a jel saját alapmérete (30; rácsnál a láb súlya)
