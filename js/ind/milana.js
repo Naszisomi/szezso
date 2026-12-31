@@ -117,7 +117,10 @@ export function milana(bars, barSec, cfg = MILANA_DEFAULTS) {
       const endIdx = isCur ? last + cfg.ext : hits[k + 1];   // a régi a következő nyitásnál ér véget
       const price = bars[s].o;
       items.push({ type: "line", t1: tAt(s), p1: price, t2: tAt(endIdx), p2: price, color: o.color, width: cfg.width, style });
-      if (lblOn) items.push({ type: "label", t: tAt(endIdx), p: price, text: o.name, color: o.color, size: 11, align: "left", vAlign: "middle" });
+      // (2026-12-31) cfg.sors: a legutóbbi nyitóvonal sorsa – legalább 0,3 %-ra eltávolodott-e, és visszaért-e (csak felirat; két év: a visszaérés a távtól függ, nem mágnes)
+      let sors = "";
+      if (cfg.sors && isCur) { let el = false, v = false; for (let j = s + 1; j <= last && !v; j++) { const x = bars[j]; if (el && x.l <= price && x.h >= price) v = true; else if (Math.max(x.h - price, price - x.l) >= price * 0.003) el = true; } sors = v ? " ✓" : el ? " · még nem ért vissza" : ""; }
+      if (lblOn) items.push({ type: "label", t: tAt(endIdx), p: price, text: o.name + sors, color: o.color, size: 11, align: "left", vAlign: "middle" });
 
       if (!o.fvg) return;
       // első FVG: a nyitás után, a következő nyitásig, csak lezárt gyertyákon
@@ -130,9 +133,11 @@ export function milana(bars, barSec, cfg = MILANA_DEFAULTS) {
         if (!bull && !bear) continue;
         const top = bull ? b.l : b2.l, bot = bull ? b2.h : b.h;
         const bc = bull ? cfg.bullCol : cfg.bearCol;
+        let be = "";
+        if (cfg.sors && isCur) for (let q = j + 1; q <= last; q++) if (bull ? bars[q].l <= bot : bars[q].h >= top) { be = " ✓ betölt"; break; }
         items.push({ type: "box", t1: tAt(j - 2), p1: top, t2: tAt(endIdx), p2: bot,
           border: rgba(bc, 50), borderWidth: 1, bg: rgba(bc, cfg.transp),
-          text: o.name + " FVG", textColor: cfg.fvgLabels && lblOn ? cfg.fvgLabelCol : null, textSize: 11, hAlign: "right" });
+          text: o.name + " FVG" + be, textColor: cfg.fvgLabels && lblOn ? cfg.fvgLabelCol : null, textSize: 11, hAlign: "right" });
         break;
       }
     });

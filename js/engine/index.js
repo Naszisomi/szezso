@@ -133,7 +133,7 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
   if (plan) ctx.plans = planPair(bars, ctx, milItems, minGap);
 
   if (layers.kz) items.push(...kzLayer(bars, barSec, ny, sessions, daily, KZ_DEFAULTS));
-  if (layers.milana) items.push(...milItems);
+  if (layers.milana) items.push(...milana(bars, barSec, { ...MILANA_DEFAULTS, sors: true }).items);   // sorsfelirat csak a rajzon
   if (layers.gaps) items.push(...gapLayer(bars, barSec, gaps));
   if (layers.vp) items.push(...vpArrowLayer(bars, vp));
   if (layers.fib) items.push(...fibLayer(bars, barSec, ctx.fib));

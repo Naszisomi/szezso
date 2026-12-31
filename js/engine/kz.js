@@ -5,6 +5,7 @@
 //  1 óráig látszik (kérésre), 3 munkamenet / időszak marad. Vonalvastagság a TradingView-os beállítás szerint.
 import { rgba } from "../draw.js";
 import { inSession, parseSession } from "./ny.js";
+import { kzAllapotok } from "./kzallapot.js";
 
 const C = { blue: "#2196F3", red: "#F23645", teal: "#089981", orange: "#FF9800", fuchsia: "#E040FB",
   black: "#363A45", green: "#4CAF50", gray: "#787B86", pure_red: "#FF0000" };
@@ -69,6 +70,10 @@ export function kzLayer(bars, barSec, ny, sessions, daily, cfg = KZ_DEFAULTS) {
   if (!bars.length || barSec > cfg.tfLimit) return items;
   const last = bars.length - 1, T = i => bars[i].t, fs = cfg.labelSize;
 
+  // ── a mai szintek sorsa a saját 15p gyertyán: söprés (visszazárt) vagy áttörés (2026-12-31) ──
+  let allap = []; try { allap = kzAllapotok(bars, barSec, ny, sessions); } catch (e) { /* csak felirat */ }
+  const sors = (nev, k) => { const a = allap.find(x => x.nev === nev), q = a && a[k]; return q ? " · " + q.faj : ""; };
+
   // ── Killzone dobozok, pivotok, középvonal ──
   for (const z of cfg.zones) {
     if (!z.on) continue;
@@ -101,11 +106,12 @@ export function kzLayer(bars, barSec, ny, sessions, daily, cfg = KZ_DEFAULTS) {
       items.push({ type: "line", t1: T(s.loI), p1: s.lo, t2: T(loEnd), p2: s.lo, color: solid, width: cfg.pivotWidth, style: cfg.pivotStyle });
       if (cfg.midpoints) {
         const mid = (s.hi + s.lo) / 2, mEnd = recent ? last : (next ? next.i0 - 1 : last);
+        if (recent) { const a = allap.find(x => x.nev === z.name), q = a && [a.fel, a.le].find(y => y && y.elso && y.stat); if (q) items.push({ type: "label", t: T(Math.max(s.i1, mEnd)), p: mid, text: q.kozep ? `${z.name} közép ✓` : `${z.name} közép: ${q.faj} után ${q.stat[0]} / ${q.stat[2]}, másik irány ${q.stat[3]}`, color: solid, size: fs, align: "left", vAlign: "middle" }); }
         items.push({ type: "line", t1: T(s.i1), p1: mid, t2: T(Math.max(s.i1, mEnd)), p2: mid, color: solid, width: cfg.midWidth, style: cfg.midStyle });
       }
       if (cfg.pivotLabels) {
-        items.push({ type: "label", t: T(hiEnd), p: s.hi, text: z.name + " High", color: solid, size: fs, align: "left", vAlign: hiBroke ? "above" : "middle" });
-        items.push({ type: "label", t: T(loEnd), p: s.lo, text: z.name + " Low", color: solid, size: fs, align: "left", vAlign: loBroke ? "below" : "middle" });
+        items.push({ type: "label", t: T(hiEnd), p: s.hi, text: z.name + " High" + (recent ? sors(z.name, "fel") : ""), color: solid, size: fs, align: "left", vAlign: hiBroke ? "above" : "middle" });
+        items.push({ type: "label", t: T(loEnd), p: s.lo, text: z.name + " Low" + (recent ? sors(z.name, "le") : ""), color: solid, size: fs, align: "left", vAlign: loBroke ? "below" : "middle" });
       }
     });
   }
