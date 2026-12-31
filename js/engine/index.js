@@ -20,13 +20,13 @@ import { wyckoff } from "./wyckoff.js";
 import { weeklyProfile, profil } from "./profil.js";   // (2026-12-24) ICT-profilok szabályból, a HYPE múltjával és a Milánával; a régi weekly.js már nem számít
 import { confluence, confluenceLayer } from "./confluence.js";
 import { narrativeLayer } from "./narrative.js";
-import { wyEgysegLayer } from "./wyegyseg.js"; import { obReteg } from "./obreteg.js"; import { zonaLayer } from "./zonak.js";
+import { wyEgysegLayer } from "./wyegyseg.js"; import { obReteg, kulcsSzintek } from "./obreteg.js"; import { zonaLayer } from "./zonak.js";
 import { nagyResLayer } from "./resek-htf.js";
 import { hetiKep, hetiLayer } from "./heti.js";
 import { planPair } from "./trade.js";
 import { dgtMove, mostTouched, premiumDiscount, goldenPocketZones, elliott, oteAbc, pois, angleStructure } from "./struct2.js";
 import { tgif, tgifLayer, volDivergence, volDivLayer, volDivUjLayer } from "./extra.js";
-import { crtSignals, vol3, crtLayer } from "./crt3.js";
+import { crtSignals, vol3, crtLayer, crtLapLayer } from "./crt3.js";
 import { wyckoffScan, wyckoffLayer } from "./wyckoff2.js";
 import { wyckoffSchemaAll, wyckoffSchemaLayer } from "./wysem.js";
 import { wyComboLayer } from "./wycombo.js";
@@ -142,7 +142,7 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
   if (layers.fib) items.push(...fibLayer(bars, barSec, autoFib(bars, { ...FIB_DEFAULTS, szelso: true, elo: true })));   // a rajz a valódi szélsőktől; a többi réteg (ctx.fib) változatlan
   if (layers.tgif) items.push(...tgifLayer(bars, barSec, ctx.tgif));
   if (layers.voldiv) items.push(...volDivUjLayer(bars));
-  if (layers.crt3) items.push(...crtLayer(bars, ctx.crt3));
+  if (layers.crt3) { try { items.push(...crtLapLayer(bars, barSec, ctx.crt3.filter(x => x.i >= bars.length - 90), kulcsSzintek(bars, barSec, hist), hist)); } catch (e) { items.push(...crtLayer(bars, ctx.crt3)); } }
   if (layers.gy) { try { items.push(...candleLayer(bars.filter(b => b.done !== false), barSec)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.liq) { try { items.push(...liqLayer(bars.filter(b => b.done !== false), { hist, barSec })); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.zona) { try { items.push(...zonaLayer(bars, barSec, ny, daily, hist)); } catch (e) { /* ne állítsa meg a motort */ } }

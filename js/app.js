@@ -271,7 +271,7 @@ class DataSet {
   ofRecent() {
     const F = globalThis.szezsoFlow; if (!F || !this.inst) return null;
     const ids = this.inst.short === "HYPE" ? [this.inst.instId, "HYPE-USDT-SWAP"] : [this.inst.instId];
-    const step = this.inst.short === "HYPE" ? 0.01 : 10, src = ids.map(id => F.bars.get(id) || []).find(a => a.filter(x => x.n).length >= 12);
+    const step = this.inst.short === "HYPE" ? 0.01 : 10, src = [...ids].reverse().map(id => F.bars.get(id) || []).find(a => a.filter(x => x.n).length >= 12);   // a nagy piac elöl
     if (!src) return null;
     const A = ofAggregate(src.slice(-400), 300, step); if (A.length < 12) return null;
     const S = ofSignals(A, step), from = A.length - 12;
@@ -284,7 +284,9 @@ class DataSet {
     let r = null;
     try {
       const ids = this.inst.short === "HYPE" ? [this.inst.instId, "HYPE-USDT-SWAP"] : [this.inst.instId];
-      const step = this.inst.short === "HYPE" ? 0.01 : 10, src = ids.map(id => F.bars.get(id) || []).find(a => a.filter(x => x.n).length >= 3);
+      // (2026-12-31) HYPE: a forgalom és a delta a NAGY piacról (HYPE-USDT-SWAP; Zsófi 12-29 21:53, 22:20: SOHA nem csak az X-Perp) – az áraira a két piac különbségével eltolva; ha nincs adata, az X-Perp
+      const step = this.inst.short === "HYPE" ? 0.01 : 10, L = ids.map(id => F.bars.get(id) || []), nagy = L[1] && L[1].filter(x => x.n).length >= 12; let src = nagy ? L[1] : L.find(a => a.filter(x => x.n).length >= 3);
+      if (nagy) { const M = new Map(L[0].filter(x => x.n).map(x => [x.t, x.c])), kul = L[1].filter(x => x.n && M.has(x.t)).slice(-24).map(x => M.get(x.t) - x.c).sort((a, b) => a - b), e = kul.length >= 6 ? kul[kul.length >> 1] : 0; if (e) src = L[1].map(x => x.n ? { ...x, o: x.o + e, h: x.h + e, l: x.l + e, c: x.c + e, fp: Object.fromEntries(Object.entries(x.fp || {}).map(([k, v]) => [(+k + e).toFixed(3), v])) } : x); }
       if (src) { const A = ofAggregate(src, BARS[this.tf].sec, step); if (A.length >= 3) r = ofItems(A, ofSignals(A, step), BARS[this.tf].sec); }
     } catch (e) { console.warn("[szezso] order flow rajz:", e); }
     this._of = { at: Date.now(), tf: this.tf, r };

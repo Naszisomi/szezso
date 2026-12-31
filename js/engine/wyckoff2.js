@@ -109,7 +109,9 @@ export function wyckoffLayer(bars, scan, keep = 3) {
     const up = /akkumul/.test(R.type), col = up ? COL.akk : COL.dis, t1 = R.events.length ? Math.max(R.events.at(-1).t, R.dead || R.phase === "E" ? R.events.at(-1).t : last) : last;
     items.push({ type: "box", t1: bars[R.start].t, t2: t1, p1: R.lo, p2: R.hi, bg: col + "18", border: col, borderWidth: 1 });
     items.push({ type: "label", t: bars[R.start].t, p: R.hi, text: `Wyckoff: ${R.type} · ${R.phase} fázis`, color: col, size: 11, align: "left", vAlign: "above", bold: true });
-    for (const e of R.events) if (e.k !== "E") items.push({ type: "label", t: e.t, p: e.p, text: e.k.replace("AR_lo", "AR"), color: /Spring|LPS$|SOS|SC/.test(e.k) ? COL.akk : /UTAD|LPSY|SOW|BC/.test(e.k) ? COL.dis : "#555", size: 11, align: "center", vAlign: /(SC|ST|Spring|LPS$|AR_lo)/.test(e.k) && !(R.prior > 0 && e.k === "ST") ? "below" : "above", bold: /Spring|UTAD|LPS/.test(e.k) });
+    // (2026-12-31) több UTAD / Spring ugyanazon a szélen: egy címke a legszélsőnél, ×n
+    const E1 = []; for (const e of R.events) { const u = E1.find(x => x.k0 === e.k && /UTAD|Spring|LPSY|LPS|SOW|SOS/.test(e.k)); if (u) { u.db++; if (/UTAD|LPSY|SOS/.test(e.k) ? e.p > u.p : e.p < u.p) { u.p = e.p; u.t = e.t; } u.k = `${u.k0} ×${u.db}`; } else E1.push({ ...e, k0: e.k, db: 1 }); }
+    for (const e of E1) if (e.k !== "E") items.push({ type: "label", t: e.t, p: e.p, text: e.k.replace("AR_lo", "AR"), color: /Spring|LPS$|SOS|SC/.test(e.k) ? COL.akk : /UTAD|LPSY|SOW|BC/.test(e.k) ? COL.dis : "#555", size: 11, align: "center", vAlign: /(SC|ST|Spring|LPS$|AR_lo)/.test(e.k) && !(R.prior > 0 && e.k === "ST") ? "below" : "above", bold: /Spring|UTAD|LPS/.test(e.k) });
   }
   return items;
 }
