@@ -20,6 +20,7 @@ import { wyckoff } from "./wyckoff.js";
 import { weeklyProfile, profil } from "./profil.js";   // (2026-12-24) ICT-profilok szabályból, a HYPE múltjával és a Milánával; a régi weekly.js már nem számít
 import { confluence, confluenceLayer } from "./confluence.js";
 import { narrativeLayer } from "./narrative.js";
+import { hetiKep, hetiLayer } from "./heti.js";
 import { planPair } from "./trade.js";
 import { dgtMove, mostTouched, premiumDiscount, goldenPocketZones, elliott, oteAbc, pois, angleStructure } from "./struct2.js";
 import { tgif, tgifLayer, volDivergence, volDivLayer, volDivUjLayer } from "./extra.js";
@@ -77,6 +78,7 @@ export const LAYERS = [
   { key: "gy",     label: "Gyertyaminták", def: false },   // az app rajzolja a rögzített kötésekből (ofsignals.js), a motor nem
   { key: "cf",     label: "Egyezés",   def: true },
   { key: "ict",    label: "ICT-rajz",  def: true },
+  { key: "hict",   label: "Heti ICT",  def: true },   // (Zsófi, 2026-12-31 20:39) a 12 heti sablon, a hátralévő napok kivetítése, heti táv (js/engine/heti.js)
   { key: "plan",   label: "Javaslat",  def: true },
   { key: "fk",     label: "Forgatókönyv", def: false },   // Zsófi C-terve (csak HYPE)
 ];
@@ -118,7 +120,7 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
   catch (e) { ctx.pat2 = null; }
   ctx.wy = wyckoff(bars);
   try { ctx.profil = profil(bars, barSec, ny); } catch (e) { ctx.profil = null; }
-  ctx.week = ctx.profil && weeklyProfile(bars, barSec, ny, ctx.profil);
+  ctx.week = ctx.profil && weeklyProfile(bars, barSec, ny, ctx.profil); try { ctx.heti = hetiKep(bars, barSec, ny); } catch (e) { ctx.heti = null; }
   ctx.dwm = dwmLevels(daily, now);
   const milItems = milana(bars, barSec, MILANA_DEFAULTS).items;
   ctx.cf = confluence(bars, ctx, milItems);
@@ -183,6 +185,7 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
   if (layers.hm) { try { items.push(...harmLayer(bars, barSec, of5)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.cf) items.push(...confluenceLayer(bars, barSec, ctx.cf));
   if (layers.ict) items.push(...nr.items);
+  if (layers.hict && barSec <= 3600) try { items.push(...hetiLayer(bars, barSec, ctx.heti)); } catch (e) { /* ne állítsa meg a motort */ }
   const barColors = layers.crt ? crtColors(bars) : null;
   return { items, ctx, barColors };
 }

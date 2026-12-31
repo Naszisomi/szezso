@@ -33,6 +33,7 @@ import { hegyJel } from "../js/engine/hegy.js";
 import { harmFigyelo, harmHatas } from "../js/engine/harmonik.js";
 import { tbsFigyelo, tbsSzoveg } from "../js/engine/tbs.js";
 import { napAllasok, napNev, napTav } from "../js/engine/profil.js";
+import { hetiKep, hetiSzo } from "../js/engine/heti.js";
 import { nyClock } from "../js/engine/ny.js";
 import { to15 } from "../js/filters.js";
 
@@ -337,7 +338,7 @@ const eng = await makeEngine({ instId: cfg.instId, start: cfg.start, bal: ONE &&
         const p = { nap: x.key, from: lb + 300000, until: x.L[11].t + 900000 + 12 * 3600000, S: x.S, A: x.A, nev: napNev(x), dir: x.S === "EU" ? 1 : 0, p: x.S === "EU" ? x.lH : 0, aH: x.aH, aL: x.aL, lH: x.lH, lL: x.lL };
         S.profil = [...(S.profil || []), p].slice(-120); saveState(); log("elemzés", `ICT-profil: ${p.nev} · Ázsia ${p.aL}–${p.aH} · London ${p.lL}–${p.lH}${p.dir ? ` · egyértelmű cél: ${p.p}` : " · nincs mért előnyű cél"}`);
         // (Zsófi 2026-12-31 19:41 „eleve kellene használni” · 20:03 „a táv fel”) London zárása után Telegramon a profil, a távok és a lap kivetítése. Csak üzenet; frissítés után a már megállapított napról nem szól
-        const v = napTav(x), h = z => z.toFixed(2).replace(".", ","), k = v && v.lap; if (v) notify("🗽 a mai ICT-profil", `${p.nev}\nÁzsia ${h(p.aL)}–${h(p.aH)} · London ${h(p.lL)}–${h(p.lH)} · London zárása ${h(x.px)}\ntáv fel: ${h(v.fel)} (nagy napon ${h(v.felS)})\ntáv le: ${h(v.le)} (nagy napon ${h(v.leS)})\na lap kivetítése New Yorkra: ${k.d ? `${k.d > 0 ? "fel" : "le"}, cél ${h(k.p[0])}` : `előbb az egyik szélt söpri, aztán a másik oldal: fent ${h(k.p[0])}, lent ${h(k.p[1])}`}\n${v.n} ilyen nap két évből; csak jelzés`, "prof:" + x.key); } }
+        let H = null; try { H = hetiSzo(hetiKep(b15, 900, nyClock(b15))); } catch {} const v = napTav(x), h = z => z.toFixed(2).replace(".", ","), k = v && v.lap; if (v) notify("🗽 a mai ICT-profil", `${p.nev}\nÁzsia ${h(p.aL)}–${h(p.aH)} · London ${h(p.lL)}–${h(p.lH)} · London zárása ${h(x.px)}\ntáv fel: ${h(v.fel)} (nagy napon ${h(v.felS)})\ntáv le: ${h(v.le)} (nagy napon ${h(v.leS)})\na lap kivetítése New Yorkra: ${k.d ? `${k.d > 0 ? "fel" : "le"}, cél ${h(k.p[0])}` : `előbb az egyik szélt söpri, aztán a másik oldal: fent ${h(k.p[0])}, lent ${h(k.p[1])}`}\n${v.n} ilyen nap két évből${H ? "\n\n" + H : ""}\ncsak jelzés`, "prof:" + x.key); } }
     catch (e) { log("figyelmeztetés", "ICT-profil: " + e.message); } } });
 globalThis.szezsoProf = t => (S.profil || []).find(p => p.dir && t >= p.from && t < p.until) || null;
 globalThis.szezsoHarm = T => (S.harmJel || []).filter(j => j.T === T);
