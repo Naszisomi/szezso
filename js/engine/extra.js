@@ -20,20 +20,32 @@ export function tgif(bars, barSec, ny, pct = 0.25) {
     }
     hi = Math.max(hi, b.h); lo = Math.min(lo, b.l);
     const bull = b.c >= wkOpen;
-    curDay.i1 = i; curDay.bull = bull; curDay.level = bull ? hi - (hi - lo) * pct : lo + (hi - lo) * pct; curDay.fri = ny.wd[i] === 5;
+    curDay.i1 = i; curDay.hi = hi; curDay.lo = lo; curDay.bull = bull; curDay.level = bull ? hi - (hi - lo) * pct : lo + (hi - lo) * pct; curDay.fri = ny.wd[i] === 5;
   }
   if (curDay) days.push(curDay);
   return days.slice(-5);
 }
 
+// (2026-12-31) a forrás-script szerinti 20–30 %-os sáv is látszik a legutóbbi napon; pénteken kiírja, megvolt-e („Megvolt a tgif”).
+// Két év, péntek 15:30-tól 22:00-ig, ha az ár még nem ment át a szinten: 47 hétből 33-szor odaért; ugyanilyen messze a másik irányba 21-szer (Node = Python).
+export const TGIF_STAT = { n: 47, oda: 33, masik: 21 };
 export function tgifLayer(bars, barSec, days) {
   const items = [], last = bars.length - 1;
   days.forEach((d, k) => {
     if (isNaN(d.level)) return;
     const recent = k === days.length - 1;
     const t2 = recent ? bars[last].t + 5 * barSec * 1000 : bars[d.i1].t;
+    let txt = "";
+    if (recent && isFinite(d.hi)) {
+      const R = d.hi - d.lo, a = d.bull ? d.hi - R * 0.2 : d.lo + R * 0.2, b = d.bull ? d.hi - R * 0.3 : d.lo + R * 0.3;
+      items.push({ type: "box", t1: bars[d.i0].t, p1: Math.max(a, b), t2, p2: Math.min(a, b), bg: "#FF980018", border: "#FF980059", borderWidth: 1 });
+      if (d.fri) { // megvolt: a pénteki szélső UTÁN ért a szintre (a szint maga is követi a friss heti szélsőt)
+        let m = d.i0; for (let i = d.i0; i <= last; i++) if (d.bull ? bars[i].h > bars[m].h : bars[i].l < bars[m].l) m = i;
+        const uj = d.bull ? bars[m].h >= d.hi : bars[m].l <= d.lo, tol = uj ? m + 1 : d.i0; let v = false; for (let i = tol; i <= last; i++) if (d.bull ? bars[i].l <= d.level : bars[i].h >= d.level) { v = true; break; }
+        txt = v ? " ✓ megvolt" : ` · pénteken NY-tól ${TGIF_STAT.oda} / ${TGIF_STAT.n}, másik irány ${TGIF_STAT.masik}`; }
+    }
     items.push({ type: "line", t1: bars[d.i0].t, p1: d.level, t2, p2: d.level, color: "#FF9800", width: d.fri ? 3 : 2, style: "solid" });
-    items.push({ type: "label", t: t2, p: d.level, text: `TGIF ${+d.level.toPrecision(6)}`, color: "#FF9800", size: 13, align: "left", vAlign: "middle", bold: d.fri });
+    items.push({ type: "label", t: t2, p: d.level, text: `TGIF ${+d.level.toPrecision(6)}${txt}`, color: "#FF9800", size: 13, align: "left", vAlign: "middle", bold: d.fri });
   });
   return items;
 }

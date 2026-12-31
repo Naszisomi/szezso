@@ -30,14 +30,16 @@ export function autoFib(bars, cfg = FIB_DEFAULTS) {
   if (N < cfg.pivLen * 2 + 20) return null;
   const a14 = atr(bars, 14), { ph, pl } = pivots(bars, cfg.pivLen);
   let lastPH = null, lastPL = null, leg = null;
+  // (2026-12-31) cfg.szelso: a láb két vége a valódi szélső – A óta a legmélyebb alj / legmagasabb csúcs marad B, egy magasabban lévő második alj nem veszi át (Zsófi Fibjei is a szélsőktől indulnak: 63,471 → 71,7125)
+  const kihagy = (d, p) => cfg.szelso && leg && leg.dir === d && (d > 0 ? p < leg.b.p && lastPL.p >= leg.a.p : p > leg.b.p && lastPH.p <= leg.a.p);
   for (let i = 0; i < N; i++) {
     if (!bars[i].done) break;
     const hNew = ph[i] !== null, lNew = pl[i] !== null;
     if (hNew) lastPH = { i: ph[i], p: bars[ph[i]].h, atr: a14[ph[i]] };
     if (lNew) lastPL = { i: pl[i], p: bars[pl[i]].l, atr: a14[pl[i]] };
-    if (hNew && lastPL && lastPH.i > lastPL.i && !isNaN(lastPH.atr) && lastPH.p - lastPL.p >= cfg.minLegAtr * lastPH.atr)
+    if (hNew && lastPL && lastPH.i > lastPL.i && !isNaN(lastPH.atr) && lastPH.p - lastPL.p >= cfg.minLegAtr * lastPH.atr && !kihagy(1, lastPH.p))
       leg = { a: lastPL, b: lastPH, dir: 1, c: null };
-    if (lNew && lastPH && lastPL.i > lastPH.i && !isNaN(lastPL.atr) && lastPH.p - lastPL.p >= cfg.minLegAtr * lastPL.atr)
+    if (lNew && lastPH && lastPL.i > lastPH.i && !isNaN(lastPL.atr) && lastPH.p - lastPL.p >= cfg.minLegAtr * lastPL.atr && !kihagy(-1, lastPL.p))
       leg = { a: lastPH, b: lastPL, dir: -1, c: null };
     if (leg) {
       if (leg.dir === 1 && lNew && pl[i] > leg.b.i) leg.c = { i: pl[i], p: bars[pl[i]].l };
@@ -45,6 +47,9 @@ export function autoFib(bars, cfg = FIB_DEFAULTS) {
     }
   }
   if (!leg) return null;
+  // cfg.elo: ha az ár már a láb KEZDETÉN is túlment, a láb befejeződött – az új láb B-től az azóta elért szélsőig fut (még alakul, minden új szélsővel nyúlik)
+  if (cfg.elo) { const d = leg.dir; let m = leg.b.i; for (let i = leg.b.i + 1; i < N; i++) if (d > 0 ? bars[i].l < bars[m].l || m === leg.b.i : bars[i].h > bars[m].h || m === leg.b.i) m = i;
+    const p = d > 0 ? bars[m].l : bars[m].h; if (m > leg.b.i && (d > 0 ? p < leg.a.p : p > leg.a.p)) leg = { a: leg.b, b: { i: m, p, atr: a14[m] }, dir: -d, c: null, elo: true }; }
   const A = leg.a.p, B = leg.b.p, retr = r => B - (B - A) * r, extd = e => A + (B - A) * e;
   const close = bars[N - 1].c, live = (B - close) / (B - A);
   const zone = live < 0 ? "EXTENSION" : live < 0.382 ? "SEKÉLY" : live < 0.485 ? "KÖZÉP" : live <= 0.515 ? "EGYENSÚLY"
@@ -80,10 +85,14 @@ export function fibLayer(bars, barSec, fib, cfg = FIB_DEFAULTS) {
   items.push({ type: "label", t: bT, p: fib.B, text: "B", color: cfg.gold, size: 12, align: "center", vAlign: up ? "above" : "below", bold: true });
   items.push({ type: "box", t1: aT, p1: Math.max(...fib.pocket), t2: lastT, p2: Math.min(...fib.pocket), bg: rgba(cfg.gold, 84), border: "rgba(0,0,0,0)" });
   items.push({ type: "box", t1: aT, p1: Math.max(...fib.ote), t2: lastT, p2: Math.min(...fib.ote), bg: rgba(cfg.gold2, 93), border: rgba(cfg.gold2, 72) });
+  // (2026-12-31) 1h-n a láb 1,25–1,30-szorosa az egyetlen Fib-hely, ahol két évben mindkét irányból többször fordult, mint ahányszor átment: 1,272-n 63 / 88 (2025: 70 %, 2026: 73 %; Node = Python); a többi szint 46–58 %
+  if (fib.leg.elo) items.push({ type: "label", t: bT, p: fib.B, text: "alakuló láb", color: cfg.gold, size: 12, align: "left", vAlign: up ? "above" : "below" });
+  if (barSec === 3600 && !fib.leg.elo) { const E = e => fib.A + (fib.B - fib.A) * e; items.push({ type: "box", t1: bT, p1: Math.max(E(1.25), E(1.3)), t2: lastT, p2: Math.min(E(1.25), E(1.3)), bg: rgba(cfg.gold, 70), border: cfg.gold, borderWidth: 1 }); items.push({ type: "label", t: bT, p: E(1.3), text: "fordulóhely: 88-ból 63 fordult", color: cfg.gold, size: 12, align: "left", vAlign: up ? "above" : "below", bold: true }); }
+  const elert = l => { const f = l.kind === "ext" ? up : !up; for (let i = fib.leg.b.i + 1; i < bars.length; i++) if (f ? bars[i].h >= l.p : bars[i].l <= l.p) return true; return false; };
   for (const l of fib.levels) {
     const c = col(l.r);
     items.push({ type: "line", t1: aT, p1: l.p, t2: lastT, p2: l.p, color: rgba(c, 15), width: [0.618, 1.618, 0.5, 0.705, 1].includes(l.r) ? 2 : 1, style: solid(l.r) ? "solid" : "dashed" });
-    items.push({ type: "label", t: lastT, p: l.p, text: `${l.r.toFixed(3)}${[0.618, 1.618].includes(l.r) ? " ★" : ""}  ${+l.p.toPrecision(6)}`, color: c, size: 12, align: "left", vAlign: "middle" });
+    items.push({ type: "label", t: lastT, p: l.p, text: `${l.r.toFixed(3)}${[0.618, 1.618].includes(l.r) ? " ★" : ""}  ${+l.p.toPrecision(6)}${l.r > 0 && elert(l) ? " ✓" : ""}`, color: c, size: 12, align: "left", vAlign: "middle" });
   }
   if (fib.leg.c) {
     const cT = bars[fib.leg.c.i].t;

@@ -12,7 +12,7 @@ import { volumeProfile, vpArrowLayer } from "./vp.js";
 import { orderBlocks, liquidity, volumaticFvg, htfLevels } from "./struct.js";
 import { oscillators } from "./osc.js";
 import { gannEvents, gannTimeScore, gannDays, GANN_YEARS } from "./gann.js";
-import { autoFib, gann, fibLayer } from "./fib.js";
+import { autoFib, gann, fibLayer, FIB_DEFAULTS } from "./fib.js";
 import { supertrend } from "./st.js";
 import { allPatterns } from "./patterns.js";
 import { patterns2, patterns2Layer } from "./patterns2.js";
@@ -20,6 +20,7 @@ import { wyckoff } from "./wyckoff.js";
 import { weeklyProfile, profil } from "./profil.js";   // (2026-12-24) ICT-profilok szabályból, a HYPE múltjával és a Milánával; a régi weekly.js már nem számít
 import { confluence, confluenceLayer } from "./confluence.js";
 import { narrativeLayer } from "./narrative.js";
+import { nagyResLayer } from "./resek-htf.js";
 import { hetiKep, hetiLayer } from "./heti.js";
 import { planPair } from "./trade.js";
 import { dgtMove, mostTouched, premiumDiscount, goldenPocketZones, elliott, oteAbc, pois, angleStructure } from "./struct2.js";
@@ -134,9 +135,9 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
 
   if (layers.kz) items.push(...kzLayer(bars, barSec, ny, sessions, daily, KZ_DEFAULTS));
   if (layers.milana) items.push(...milana(bars, barSec, { ...MILANA_DEFAULTS, sors: true }).items);   // sorsfelirat csak a rajzon
-  if (layers.gaps) items.push(...gapLayer(bars, barSec, gaps));
+  if (layers.gaps) { items.push(...gapLayer(bars, barSec, gaps)); try { items.push(...nagyResLayer(bars, barSec, hist)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.vp) items.push(...vpArrowLayer(bars, vp));
-  if (layers.fib) items.push(...fibLayer(bars, barSec, ctx.fib));
+  if (layers.fib) items.push(...fibLayer(bars, barSec, autoFib(bars, { ...FIB_DEFAULTS, szelso: true, elo: true })));   // a rajz a valódi szélsőktől; a többi réteg (ctx.fib) változatlan
   if (layers.tgif) items.push(...tgifLayer(bars, barSec, ctx.tgif));
   if (layers.voldiv) items.push(...volDivUjLayer(bars));
   if (layers.crt3) items.push(...crtLayer(bars, ctx.crt3));
