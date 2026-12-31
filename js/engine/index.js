@@ -20,7 +20,7 @@ import { wyckoff } from "./wyckoff.js";
 import { weeklyProfile, profil } from "./profil.js";   // (2026-12-24) ICT-profilok szabályból, a HYPE múltjával és a Milánával; a régi weekly.js már nem számít
 import { confluence, confluenceLayer } from "./confluence.js";
 import { narrativeLayer } from "./narrative.js";
-import { wyEgysegLayer } from "./wyegyseg.js"; import { jelKomboLayer } from "./jelkombo.js"; import { egyezesLayer } from "./egyezes2.js"; import { formaLayer } from "./formaegy.js"; import { obReteg, kulcsSzintek } from "./obreteg.js"; import { zonaLayer } from "./zonak.js";
+import { wyEgysegLayer } from "./wyegyseg.js"; import { wyEloLayer } from "./wyelo.js"; import { jelKomboLayer } from "./jelkombo.js"; import { egyezesLayer } from "./egyezes2.js"; import { formaLayer } from "./formaegy.js"; import { obReteg, kulcsSzintek } from "./obreteg.js"; import { zonaLayer } from "./zonak.js";
 import { nagyResLayer } from "./resek-htf.js";
 import { hetiKep, hetiLayer } from "./heti.js";
 import { planPair } from "./trade.js";
@@ -160,6 +160,7 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
     ctx.wysem = wyckoffSchemaAll(bars, hy, barSec); if (!hist) items.push(...wyckoffSchemaLayer(bars, ctx.wysem)); /* ha van teljes múlt, az egységes sor (wyegyseg.js) mondja meg */ } catch (e) { /* ne állítsa meg a motort */ } }
   // Wyckoff-események szabály szerint (SC/BC, AR, ST, Spring/UTAD, Test, SOS/SOW, LPS/LPSY) a chart idősíkján
   if (layers.wy) { try { items.push(...wyRulesLayer(bars, barSec, barSec <= 900 ? "15m" : barSec <= 3600 ? "1h" : barSec <= 14400 ? "4h" : "1D")); } catch (e) { /* ne állítsa meg a motort */ } }
+  if (layers.wy) { try { items.push(...tarolt("wyel", () => wyEloLayer(bars, barSec, hist, daily))); } catch (e) { /* ne állítsa meg a motort */ } }   // (2026-12-31) az épp alakuló sáv: PSY · BC · AR · ST …
   if (layers.wy) { try { items.push(...tarolt("wye", () => wyEgysegLayer(bars, barSec, hist, daily))); } catch (e) { /* ne állítsa meg a motort */ } }
   // Wyckoff-jelkombó (Zsófi, 2026-12-10): a várt fázispontokhoz mi áll össze (minta, gyertya, CRT, volumen, voldiv, fib, likviditás, Gann, kisebb TF, OF)
   if (layers.wk) { try { if (!ctx.wysem) ctx.wysem = wyckoffSchemaAll(bars, [], barSec);
