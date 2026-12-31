@@ -4,6 +4,7 @@
 //  Volumendivergencia: két egymást követő swing-csúcsnál magasabb ár, de kisebb volumen = medvés (piros);
 //  két swing-aljnál alacsonyabb ár, de kisebb volumen = bikás (zöld, fogy az eladó). A volumen panelen,
 //  szaggatott vonallal a volumenoszlopok fölött.
+import { volTrend, volRovid } from "../ero.js";
 import { swings } from "./osc.js";
 
 export function tgif(bars, barSec, ny, pct = 0.25) {
@@ -84,3 +85,8 @@ export function volDivLayer(bars, divs) {
   return divs.map(d => ({ type: "line", pane: "vol", t1: bars[d.a].t, p1: bars[d.a].v * 1.08, t2: bars[d.b].t, p2: bars[d.b].v * 1.08,
     color: d.bear ? "#F23645" : "#089981", width: d.live ? 3 : 2, style: "dashed", arrow: !!d.live }));
 }
+// „Vol. div.” réteg Zsófi meghatározása szerint (2026-12-31 09:03, 14:30): az ár megy, a saját oszlopok fogynak. Vonal az áron és az oszlopok fölött, a kettő egy pár; a szűrőkhöz (ctx.voldiv) nem nyúl
+export function volDivUjLayer(bars, db = 300, max = 14) { const Z = bars.filter(b => b.done !== false && b.v >= 0), o = [], ki = []; let utolso = { "-1": -99, "1": -99 };
+  for (let i = Math.max(20, Z.length - db); i < Z.length; i++) { const r = volRovid(Z, i), t = r ? 0 : volTrend(Z, i), d = r ? r.d : t; if (!d) continue; const a = r ? i - r.w + 1 : i - 7, u = o[o.length - 1]; if (u && u.d === d && a <= u.b) { u.b = i; continue; } o.push({ d, a, b: i }); }
+  for (const x of o.slice(-max)) { const A = Z[x.a], B = Z[x.b], c = x.d < 0 ? "#F23645" : "#089981", q = b => x.d < 0 ? b.h : b.l; ki.push({ type: "line", t1: A.t, p1: q(A), t2: B.t, p2: q(B), color: c, width: 2, style: "solid" }, { type: "line", pane: "vol", t1: A.t, p1: A.v * 1.08, t2: B.t, p2: B.v * 1.08, color: c, width: 2, style: "dashed" }); }
+  return ki; }

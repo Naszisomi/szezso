@@ -1,7 +1,7 @@
 // ÖSSZESSÉG IDŐSÍKONKÉNT (Zsófi 2026-12-29 21:53: „Mindegyik timeframenek saját összessége van, ami egyezhet a többivel”). Minden idősík a saját gyertyáiból, a saját forgalmával és deltájával kap olvasatot,
 //  és utána nézzük, melyik idősíkok mutatnak egy irányba. Csak szöveg és kijelzés, nem kereskedik. Ugyanaz, mint munka/osszesseg-1229/motor.py (a kettő egymás ellenőrzése).
 //  Hull 20 (fordulópont), EMA 20/50 + SMA 50/200 állása, Gann (60 gyertya fele + 1×1), Bollinger 20/2, KDJ 9/3/3, volumen- / RSI- / delta-divergencia, felszívás, erőfeszítés–eredmény, CRT
-import { volTrend } from "../ero.js";
+import { volTrend, volRovid } from "../ero.js";
 const N0 = n => new Array(n).fill(0), jel = x => x > 0 ? 1 : x < 0 ? -1 : 0;
 const wma = (a, n) => a.map((_, i) => { if (i < n - 1) return NaN; let s = 0; for (let k = 0; k < n; k++) s += a[i - n + 1 + k] * (k + 1); return s / (n * (n + 1) / 2); });
 const sma = (a, n) => { let s = 0; return a.map((x, i) => { s += x; if (i >= n) s -= a[i - n]; return i >= n - 1 ? s / n : NaN; }); };
@@ -17,7 +17,7 @@ export function olvasat(G, vdRegi = false) { const n = G.length; if (n < 30) ret
   const rsi = N0(n); { let u = 0, d = 0; for (let i = 0; i < n; i++) { const x = i ? c[i] - c[i - 1] : 0; if (i === 1) { u = Math.max(x, 0); d = Math.max(-x, 0); } else if (i > 1) { u += (Math.max(x, 0) - u) / 14; d += (Math.max(-x, 0) - d) / 14; } rsi[i] = i && d > 0 ? 100 - 100 / (1 + u / d) : 50; } }
   { const K = [], D = [], z = N0(n); for (let i = 0; i < n; i++) { let r = 50; if (i >= 8) { const a = Math.min(...l.slice(i - 8, i + 1)), b = Math.max(...h.slice(i - 8, i + 1)); r = b > a ? (c[i] - a) / (b - a) * 100 : 50; } K.push(i ? K[i - 1] + (r - K[i - 1]) / 3 : r); D.push(i ? D[i - 1] + (K[i] - D[i - 1]) / 3 : K[i]); if (i >= 3) { const e = K.slice(i - 3, i); if (K[i] < D[i] && K[i - 1] >= D[i - 1] && Math.max(...e) > 75) z[i] = -1; if (K[i] > D[i] && K[i - 1] <= D[i - 1] && Math.min(...e) < 25) z[i] = 1; } } R.kdj = el(z, 6); }
   const cv = N0(n), cn = N0(n + 1); for (let i = 0; i < n; i++) { cv[i] = (i ? cv[i - 1] : 0) + (van[i] ? G[i].d : 0); cn[i + 1] = cn[i] + (van[i] ? 1 : 0); } const teli = (a, b) => cn[b + 1] - cn[a] === b + 1 - a;
-  const vd = N0(n), rd = N0(n), dd = N0(n), er = N0(n), cr = N0(n), fe = N0(n); if (!vdRegi) for (let i = Math.max(21, n - 8); i < n; i++) vd[i] = volTrend(G, i);   // volumendivergencia: az ár emelkedik, a saját volumenoszlopok csökkennek (Zsófi 2026-12-31 09:03)
+  const vd = N0(n), rd = N0(n), dd = N0(n), er = N0(n), cr = N0(n), fe = N0(n); if (!vdRegi) for (let i = Math.max(21, n - 8); i < n; i++) vd[i] = volTrend(G, i) || (volRovid(G, i) || { d: 0 }).d;   // volumendivergencia: az ár emelkedik, a saját volumenoszlopok csökkennek (Zsófi 2026-12-31 09:03)
   for (let i = 21; i < n; i++) { let j = i - 20, q = i - 20, a = 0; for (let k = i - 20; k < i; k++) { if (h[k] > h[j]) j = k; if (l[k] < l[q]) q = k; a += v[k] / 20; }
     if (h[i] > h[j]) { if (vdRegi && v[i] < 0.8 * v[j]) vd[i] = -1; if (rsi[i] < rsi[j]) rd[i] = -1; if (teli(j, i) && cv[i] < cv[j]) dd[i] = -1; }
     if (l[i] < l[q]) { if (vdRegi && v[i] < 0.8 * v[q]) vd[i] = vd[i] ? 0 : 1; if (rsi[i] > rsi[q]) rd[i] = rd[i] ? 0 : 1; if (teli(q, i) && cv[i] > cv[q]) dd[i] = dd[i] ? 0 : 1; }

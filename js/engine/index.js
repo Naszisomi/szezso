@@ -22,7 +22,7 @@ import { confluence, confluenceLayer } from "./confluence.js";
 import { narrativeLayer } from "./narrative.js";
 import { planPair } from "./trade.js";
 import { dgtMove, mostTouched, premiumDiscount, goldenPocketZones, elliott, oteAbc, pois, angleStructure } from "./struct2.js";
-import { tgif, tgifLayer, volDivergence, volDivLayer } from "./extra.js";
+import { tgif, tgifLayer, volDivergence, volDivLayer, volDivUjLayer } from "./extra.js";
 import { crtSignals, vol3, crtLayer } from "./crt3.js";
 import { wyckoffScan, wyckoffLayer } from "./wyckoff2.js";
 import { wyckoffSchemaAll, wyckoffSchemaLayer } from "./wysem.js";
@@ -136,7 +136,7 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
   if (layers.vp) items.push(...vpArrowLayer(bars, vp));
   if (layers.fib) items.push(...fibLayer(bars, barSec, ctx.fib));
   if (layers.tgif) items.push(...tgifLayer(bars, barSec, ctx.tgif));
-  if (layers.voldiv) items.push(...volDivLayer(bars, ctx.voldiv), ...volDivLayer(bars, ctx.vol3));
+  if (layers.voldiv) items.push(...volDivUjLayer(bars));
   if (layers.crt3) items.push(...crtLayer(bars, ctx.crt3));
   if (layers.gy) { try { items.push(...candleLayer(bars.filter(b => b.done !== false), barSec)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.liq) { try { items.push(...liqLayer(bars.filter(b => b.done !== false))); } catch (e) { /* ne állítsa meg a motort */ } }
