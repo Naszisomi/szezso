@@ -68,3 +68,7 @@ export function vpArrowLayer(bars, vp, cfg = VP_DEFAULTS) {
   return [{ type: "line", t1: bars[vp.from].t, p1: vp.cStart + shift, t2: bars[bars.length - 1].t, p2: vp.cEnd + shift,
     color: vp.up ? cfg.up : cfg.dn, width: 3, arrow: true }];
 }
+
+// (2026-12-31) a nyíl mellé a profil is: az alak (D egyensúly, B: alul nagy a forgalom, P: felül, dupla), POC, értéksáv széle – „Tessék használni a vpocot is” (Zsófi 12-03 13:50); mérés: a nyíl iránya 50 %, a szintek 46–56 % → hely, nem irány
+const ALAK = { 1: "D: egyensúly", 2: "B: a forgalom alul", 3: "P: a forgalom felül", 4: "dupla zóna" };
+export function vpSzoLayer(bars, barSec, vp) { if (!vp) return []; const n = bars.length - 1, t1 = bars[vp.from].t, t2 = bars[n].t + 6 * barSec * 1000, it = [], f = x => (+x.toPrecision(5)).toString(), c = bars[n].c; for (const [p, nv, w, st] of [[vp.vah, "VAH", 1, "dotted"], [vp.poc, "POC", 2, "solid"], [vp.val, "VAL", 1, "dotted"]]) it.push({ type: "line", t1, p1: p, t2, p2: p, color: "#5C6BC0", width: w, style: st }, { type: "label", t: t2, p, text: `${nv} ${f(p)}`, color: "#5C6BC0", size: 10, align: "left", vAlign: "middle" }); it.push({ type: "label", t: t1, p: vp.vah, text: `100 gyertya profilja – ${ALAK[vp.kind]}; az ár ${c > vp.vah ? "az értéksáv fölött" : c < vp.val ? "az értéksáv alatt" : "az értéksávban"}`, color: "#5C6BC0", size: 11, align: "left", vAlign: "above" }); return it; }

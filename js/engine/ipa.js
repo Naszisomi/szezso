@@ -1,3 +1,4 @@
+import { alak } from "./mandala.js";
 // Intézményi price action minták (Zsófi „Institutional Price Action Cheat Sheet”-je alapján), ok-okozati sorrendben:
 // a csúcsok/aljak csak a megerősítésük (len gyertya) után számítanak, a belépő a szint visszatesztelése.
 //  QM (Quasimodo): H – L – HH – LL (medve); a QML a bal váll (H). Gyors / késői reteszt a QML-en, stop a HH fölött.
@@ -92,3 +93,9 @@ export function ipaLayer(bars, sigs, keep = 12) {
   }
   return items;
 }
+
+// (2026-12-31) A TELJES LAP IKONIKUSAN (Zsófi 12-26 01:28: „Az intézményi minták egy rakat minta a cheatsheeten. Azt is ikonikusan kell nézni.”): a szabályos kereső a lap 22 mintájából 7-et ismer; itt a mostani szakasz ALAKJÁT méri össze a lap minden mintájával
+//  (közös mintatár, 12-26). Kezdőpont: az utolsó fordulók; a legjobb egyezés, ha az eltérés ≤ 7,5 %. Mérés (12-26): az alak magában nem ad irányt – ezért csak a nevet és a lap nyilának irányát írja ki.
+const LAP = t => /intézményi lap|QML|Quasimodo/.test(t[0]) || t[3].some(x => /intézményi lap/.test(x[1]));
+export function ipaIkon(bars) { const Z = bars.filter(b => b.done !== false), n = Z.length, w = 5, K = []; for (let i = n - w - 1; i > Math.max(w, n - 260) && K.length < 10; i--) { let H = true, L = true; for (let u = 1; u <= w; u++) { if (Z[i - u].h > Z[i].h || Z[i + u].h >= Z[i].h) H = false; if (Z[i - u].l < Z[i].l || Z[i + u].l <= Z[i].l) L = false; } if ((H || L) && n - i >= 24) K.push(i); } let b = null; for (const i of K) { const a = alak(Z, Z[i].t, LAP); if (a && a.elt <= 0.075 && (!b || a.elt < b.elt)) b = { ...a, i, t: Z[i].t, p0: Z[i].c }; } return b; }
+export function ipaIkonLayer(bars, barSec) { const q = ipaIkon(bars); if (!q) return []; const W = bars.filter(b => b.t >= q.t), h = Math.max(...W.map(b => b.h)), l = Math.min(...W.map(b => b.l)), c = q.d > 0 ? "#089981" : "#F23645", n = [q.nev, ...q.mas.map(x => x[1])].filter(x => /intézményi|QM|Quasi/i.test(x)).map(x => x.replace(/ \(intézményi lap\)/, "")); return [{ type: "box", t1: q.t, t2: bars[bars.length - 1].t, p1: h, p2: l, bg: "rgba(0,0,0,0)", border: c, borderWidth: 1 }, { type: "label", t: q.t, p: h, text: `Intézményi alak: ${[...new Set(n)].slice(0, 2).join(" = ")} · a lap szerint ${q.d > 0 ? "↑" : "↓"} ${/gyémánt/i.test(n.join()) ? " (ez a két gyémánt-változat 61 esetből 43-szor jött be HYPE-on)" : ""} · eltérés ${(100 * q.elt).toFixed(1).replace(".", ",")} %`, color: c, size: 11, align: "left", vAlign: "above", bold: true }]; }
