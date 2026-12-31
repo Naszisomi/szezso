@@ -52,6 +52,15 @@ export function napNev(d) { const A = d.A === "R" ? "Ázsia sáv" : `Ázsia expa
   if (S === "C") return d.A === "R" ? `${A} → London a sávon belül → New York söpör, aztán indul` : `${A} → London konszolidáció → New York-i folytatás ${d.A === "XU" ? "fel" : "le"}`;
   return `${A} → London expanzió ${f} → New York-i konszolidáció`; }
 
+// ── KIVETÍTÉS LONDON UTÁN ── (Zsófi 2026-12-31 20:03–20:04: „Azt is megmutatja, hogy mi a táv fel.” · „A különböző verziók. És mindig new yorkot kell lekereskedni.” · „a london utáni kivetítések mindent megmutatnak”)
+//  TAV: a két év napjain London zárásától 23:00-ig megtett út föl és le, az ázsiai + londoni sáv arányában: [eset, föl közép, föl felső negyed, le közép, le felső negyed]
+//  lap: a Dangstrat-lap (077.png) kivetítése, a londoni / ázsiai sáv magasságában kimérve; d: a rajzolt New York-i irány. Csak kijelzés és üzenet
+export const TAV = { MH: [96, 0.59, 1.14, 0.61, 1.09], ML: [117, 0.77, 1.27, 0.73, 1.21], EU: [191, 0.44, 0.88, 0.56, 0.91], ED: [151, 0.41, 0.77, 0.48, 0.82], C: [150, 0.62, 1.04, 0.72, 1.30], SD: [36, 0.63, 1.28, 0.56, 0.95] };
+export function napTav(d) { const T = TAV[d.S]; if (!T || !(d.lH > 0)) return null; const R = Math.max(d.aH, d.lH) - Math.min(d.aL, d.lL), L = d.lH - d.lL, A = d.aH - d.aL, px = d.px, S = d.S;
+  const lap = S === "MH" ? { d: -1, p: [d.lL - 1.3 * L] } : S === "ML" ? { d: 1, p: [d.lH + 1.3 * L] } : S === "EU" ? { d: -1, p: [d.lH - 0.38 * L] } : S === "ED" ? { d: 1, p: [d.lL + 0.5 * L] }
+    : S === "SD" ? { d: 0, p: [d.lH + 0.25 * L, d.lL - 0.25 * L] } : d.A === "XU" ? { d: 1, p: [d.lH + 0.68 * L] } : d.A === "XD" ? { d: -1, p: [d.lL - 0.87 * L] } : { d: 0, p: [d.aH + 0.24 * A, d.aL - 0.24 * A] };
+  return { n: T[0], fel: px + T[1] * R, felS: px + T[2] * R, le: px - T[3] * R, leS: px - T[4] * R, lap }; }
+
 // ── NEW YORK-I FORDULÓ ── (2026-12-30, Zsófi: „Aztán MINDENT összegezz, építsd be.”; Reza Bagheri, ICT Trend Reversal 7. pont) – csak kijelzés
 //  fel (dir 1): 00:00–02:30 NY-ig az ár az ázsiai csúcs fölé szúr, London (02–05) az ázsiai alj alá viszi, és 03:00 után nincs új csúcs; tükre lefelé (dir -1).
 //  sop: 07:00 NY-ig a tegnapi (20–20 NY) aljat / csúcsot is kiszedte. A 07–16 NY közti kimenet a kész napoknál: vissza (Ázsia túlsó széléig), tul (a reggeli szélsőn túl), uj (előbb új szélső), jo (07:00-hoz képest a forduló irányába zárt).
