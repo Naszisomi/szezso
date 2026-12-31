@@ -56,9 +56,17 @@ export function napNev(d) { const A = d.A === "R" ? "Ázsia sáv" : `Ázsia expa
 //  TAV: a két év napjain London zárásától 23:00-ig megtett út föl és le, az ázsiai + londoni sáv arányában: [eset, föl közép, föl felső negyed, le közép, le felső negyed]
 //  lap: a Dangstrat-lap (077.png) kivetítése, a londoni / ázsiai sáv magasságában kimérve; d: a rajzolt New York-i irány. Csak kijelzés és üzenet
 export const TAV = { MH: [96, 0.59, 1.14, 0.61, 1.09], ML: [117, 0.77, 1.27, 0.73, 1.21], EU: [191, 0.44, 0.88, 0.56, 0.91], ED: [151, 0.41, 0.77, 0.48, 0.82], C: [150, 0.62, 1.04, 0.72, 1.30], SD: [36, 0.63, 1.28, 0.56, 0.95] };
-export function napTav(d) { const T = TAV[d.S]; if (!T || !(d.lH > 0)) return null; const R = Math.max(d.aH, d.lH) - Math.min(d.aL, d.lL), L = d.lH - d.lL, A = d.aH - d.aL, px = d.px, S = d.S;
-  const lap = S === "MH" ? { d: -1, p: [d.lL - 1.3 * L] } : S === "ML" ? { d: 1, p: [d.lH + 1.3 * L] } : S === "EU" ? { d: -1, p: [d.lH - 0.38 * L] } : S === "ED" ? { d: 1, p: [d.lL + 0.5 * L] }
-    : S === "SD" ? { d: 0, p: [d.lH + 0.25 * L, d.lL - 0.25 * L] } : d.A === "XU" ? { d: 1, p: [d.lH + 0.68 * L] } : d.A === "XD" ? { d: -1, p: [d.lL - 0.87 * L] } : { d: 0, p: [d.aH + 0.24 * A, d.aL - 0.24 * A] };
+// lapKi: a lap kivetítése a mért sávokra. id: 1 fordulás, 2 folytatás, 3 konszolidáció, 4 Search & Destroy, 5 Ázsia sáv + London bent (O'Reilly); d: New York iránya (0: attól függ, melyik szélt söpri előbb)
+//  p: a cél (d = 0-nál [fent, lent]); el: a megelőző ellenirányú szúrás; szel: a söprendő szélek [fent, lent] (d = 0). A számok a lapokról képpontban mérve (munka/ny-profil-1231/SZABALY.md)
+export function lapKi({ A, S, aH, aL, lH, lL }) { const L = lH - lL, Q = aH - aL; if (!(L >= 0) || !S) return null;
+  if (S === "MH") return { id: 1, d: -1, p: [lL - 1.3 * L] }; if (S === "ML") return { id: 1, d: 1, p: [lH + 1.3 * L] };
+  if (S === "EU") return { id: 3, d: -1, p: [lH - 0.38 * L] }; if (S === "ED") return { id: 3, d: 1, p: [lL + 0.5 * L] };
+  if (S === "SD") return { id: 4, d: 0, p: [lH + 0.25 * L, lL - 0.25 * L], szel: [lH, lL] };
+  if (A === "XU") return { id: 2, d: 1, p: [lH + 0.68 * L], el: lL - 0.68 * L }; if (A === "XD") return { id: 2, d: -1, p: [lL - 0.87 * L], el: lH + 0.71 * L };
+  return { id: 5, d: 0, p: [aH + 0.24 * Q, aL - 0.24 * Q], szel: [aH, aL] }; }
+// a többi anyag (Reza Bagheri: Daily / Session Profiles) neve ugyanarra a változatra
+export const MASNEV = { MH: "Classic Sell Day", ML: "Classic Buy Day", EU: "London Swing (fel), NY-ban kifullad", ED: "London Swing (le), NY-ban kifullad", SD: "Seek & Destroy", C: "Range to NY / hírre söprés" };
+export function napTav(d) { const T = TAV[d.S], px = d.px, lap = T && lapKi(d); if (!lap || !(d.lH > 0)) return null; const R = Math.max(d.aH, d.lH) - Math.min(d.aL, d.lL);
   return { n: T[0], fel: px + T[1] * R, felS: px + T[2] * R, le: px - T[3] * R, leS: px - T[4] * R, lap }; }
 
 // ── NEW YORK-I FORDULÓ ── (2026-12-30, Zsófi: „Aztán MINDENT összegezz, építsd be.”; Reza Bagheri, ICT Trend Reversal 7. pont) – csak kijelzés

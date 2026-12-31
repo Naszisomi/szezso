@@ -2,47 +2,45 @@
 //  Dangstrat / Sir Pickle forgatókönyvei: 1 fordulás (AMD), 2 folytatás, 3 NY konszolidáció, 4 Seek & Destroy.
 //  London előtt/közben a legvalószínűbb 3 minta (cikcakk, szaggatott, nyílheggyel, rangsor-színnel: fekete, kék,
 //  narancs, lila, türkiz), London után a lezajlott Londonhoz illő + az alternatíva. A minta a NY PM végéig marad.
+//  (2026-12-31 20:19, Zsófi: „Az ict indikátor up to date minden verzióval? … Alaposan meg lett csinálva?”) Minden változat a Dangstrat- és az O'Reilly-lap szerint: a cél a lap kivetítése
+//  (profil.js lapKi), a folytatás előtt az ellenirányú szúrás, a S&D és az „Ázsia sáv + London bent” a söprés után a másik oldalra megy; New York 15:30–22:00; a távok külön vonalon.
+//  Az esély azt jelenti: hány ilyen napon érte el az ár a lap célját London zárása és 22:00 között.
 //  A százalékok a chart saját múltjából (n = esetszám); a lezárt napok ✓ / ✗ felirattal.
 import { inSession, parseSession } from "./ny.js";
+import { lapKi, napTav, MASNEV } from "./profil.js";
 
 export const NR_DEFAULTS = { days: 20, exp: 1.3, con: 0.8, dirMin: 0.5, max: 3, past: 10,
   colors: ["#000000", "#2962FF", "#FF9800", "#9C27B0", "#00897B"], neutral: "#9E9E9E", ok: "#2E7D32", bad: "#C62828",
   A: "2000-0000", L: "0200-0500", N: "0930-1100", P: "1330-1600", big: 14, small: 12 };
 
+// a lap céljának elérése London zárása és 22:00 között, két év, 655 nap (Node és Python külön számolva; ahol a cél London zárásakor már megvolt, az a nap kimarad)
+const KETEV = { "|MH": [31, 96], "|ML": [40, 117], "|EU": [122, 133], "|ED": [103, 123], "|SD": [7, 36], "R|C": [24, 113], "XU|C": [8, 21], "XD|C": [4, 16] };
 const avg = a => a.length ? a.reduce((s, x) => s + x, 0) / a.length : NaN;
 function aState(h, l, o, c, av, cfg) {
   const r = h - l, rr = !(av > 0) ? 1 : r / av, dk = r > 0 && Math.abs(c - o) / r >= cfg.dirMin;
   return rr >= cfg.exp && dk ? (c > o ? "XU" : "XD") : "R";
 }
 function lState(s, av, cfg) {
-  const sH = s.lH > s.aH, sL = s.lL < s.aL, rr = !(av > 0) ? 1 : (s.lH - s.lL) / av;
+  const sH = s.lH > s.aH, sL = s.lL < s.aL;
   if (sH && sL) return "SD";
   if (sL && s.lC > s.aL) return "ML";
   if (sH && s.lC < s.aH) return "MH";
   if (s.lC > s.aH) return "EU";
   if (s.lC < s.aL) return "ED";
-  return rr <= cfg.con ? "C" : (s.lC > s.lO ? "EU" : "ED");
+  return "C";   // a londoni sáv az ázsiain belül maradt: ugyanaz a szabály, mint a profil.js-ben (2026-12-31: a kettő eddig eltért)
 }
-export function scen(a, l) {
-  if (l === "SD") return [4, 0];
-  if (l === "ML") return [1, 1];
-  if (l === "MH") return [1, -1];
-  if (l === "EU") return [a === "XU" ? 2 : 3, 1];
-  if (l === "ED") return [a === "XD" ? 2 : 3, -1];
-  if (l === "C" && a !== "R") return [2, a === "XU" ? 1 : -1];
-  return [0, 0];
-}
+export function scen(a, l) { const q = lapKi({ A: a, S: l, aH: 1, aL: 0, lH: 1, lL: 0 }); return q ? [q.id, q.d] : [0, 0]; }
 export function title(a, l, id) {
   const sA = a === "R" ? "Ázsia range" : "Ázsia expanzió";
   const tl = l === "ML" || l === "MH" ? "London manipuláció" : l === "EU" || l === "ED" ? "London expanzió" : l === "SD" ? "London: mindkét szél kiszúrva" : "London konszolidáció";
-  const tn = id === 1 ? "NY fordulás" : id === 2 ? "NY folytatás" : id === 3 ? "NY konszolidáció" : id === 4 ? "Search & Destroy – kerülendő" : "nincs tiszta minta";
-  return id === 4 ? sA + " → Search & Destroy – kerülendő" : `${sA} → ${tl} → ${tn}`;
+  const tn = id === 1 ? "NY fordulás" : id === 2 ? "NY folytatás" : id === 3 ? "NY konszolidáció" : id === 4 ? "Search & Destroy" : id === 5 ? "NY söpör, aztán indul" : "nincs tiszta minta";
+  return id === 4 ? sA + " → London mindkét szélt kiszedte → Search & Destroy" : `${sA} → ${tl} → ${tn}`;
 }
 const pct = (a, b) => b > 0 ? Math.round(100 * a / b) + "%" : "–";
 
 // ── a múlt végigjárása: statisztika + a mai nap állapota ──
 export function narrativeState(bars, ny, cfg = NR_DEFAULTS) {
-  const A = parseSession(cfg.A), L = parseSession(cfg.L), Nn = parseSession(cfg.N);
+  const A = parseSession(cfg.A), L = parseSession(cfg.L), Nn = [parseSession(cfg.N)[0], parseSession(cfg.P)[1]];
   const cnt = new Map(), get = k => cnt.get(k) || 0, inc = k => cnt.set(k, get(k) + 1);
   const rA = [], rL = [], rN = [], push = (a, v) => { a.push(v); if (a.length > cfg.days) a.shift(); };
   let s = { ph: 0 }, past = [];
@@ -58,19 +56,15 @@ export function narrativeState(bars, ny, cfg = NR_DEFAULTS) {
       s.lSt = lState(s, avg(rL), cfg); push(rL, s.lH - s.lL);
       inc("A" + s.aSt); inc("A" + s.aSt + "|" + s.lSt);
       s.pred = pct(get("S" + s.aSt + "|" + s.lSt), get("P" + s.aSt + "|" + s.lSt));
-      s.ph = 4;
+      s.ph = 4; s.lap = lapKi({ A: s.aSt, S: s.lSt, aH: s.aH, aL: s.aL, lH: s.lH, lL: s.lL }); s.qH = -Infinity; s.qL = Infinity; s.sw = 0;
     }
+    if (s.ph >= 4 && s.ph <= 5 && s.lap && (!wasN || inN)) { const q = s.lap; if (q.szel && !s.sw) { const u = b.h > q.szel[0], n = b.l < q.szel[1]; if (u !== n) { s.sw = u ? -1 : 1; s.swt = b.t; s.qH = -Infinity; s.qL = Infinity; } } s.qH = Math.max(s.qH, b.h); s.qL = Math.min(s.qL, b.l); }
     if (inN && !wasN && s.ph === 4) { s.ph = 5; s.yO = b.o; s.yH = b.h; s.yL = b.l; s.yC = b.c; }
     else if (inN && s.ph === 5) { s.yH = Math.max(s.yH, b.h); s.yL = Math.min(s.yL, b.l); s.yC = b.c; }
     if (!inN && wasN && s.ph === 5) {
-      const avN = avg(rN), [id, dr] = scen(s.aSt, s.lSt), r = s.yH - s.yL, mid = (s.aH + s.aL) / 2;
-      let ok = false;
-      if (id === 1) ok = dr > 0 ? s.yC > s.yO && s.yC > mid : s.yC < s.yO && s.yC < mid;
-      else if (id === 2) ok = dr > 0 ? s.yC > s.yO && s.yH > Math.max(s.aH, s.lH) : s.yC < s.yO && s.yL < Math.min(s.aL, s.lL);
-      else if (id === 3) ok = !isNaN(avN) && r <= avN;
-      else if (id === 4) ok = r > 0 && Math.abs(s.yC - s.yO) / r < cfg.dirMin;
+      const [id, dr] = scen(s.aSt, s.lSt), r = s.yH - s.yL, dv = dr || s.sw, cl = s.lap && (dr ? s.lap.p[0] : s.lap.p[dv > 0 ? 0 : 1]), ok = !!dv && (dv > 0 ? s.qH >= cl : s.qL <= cl);
       s.ok = ok; push(rN, r);
-      const key = s.aSt + "|" + s.lSt; inc("P" + key); if (ok) inc("S" + key);
+      const key = s.aSt + "|" + s.lSt, mar = dr && (dr > 0 ? s.lC >= cl : s.lC <= cl); if (!mar) { inc("P" + key); if (ok) inc("S" + key); } s.mar = !!mar;   // ha a cél London zárásakor már mögöttünk volt, a nap nem számít bele az esélybe
       s.ph = 6;
       if (id > 0) past.push({ t: b.t, p: s.yH, text: title(s.aSt, s.lSt, id) + (dr > 0 ? " ↑ " : dr < 0 ? " ↓ " : " ") + s.pred + (ok ? "  ✓" : "  ✗"), ok });
       if (past.length > cfg.past) past.shift();
@@ -173,12 +167,12 @@ export function narrativeLayer(bars, barSec, ny, ctx, cfg = NR_DEFAULTS) {
     } else { end = real ? s.lC : st; pts.push({ t: tLs, p: st }); zz(pts, tLs, tLe, st, end, 0.2 * ar, 4); }
     return end;
   };
-  const nySeg = (pts, id, dr, p0, tgt, lHi, lLo) => {
+  const nySeg = (pts, id, dr, p0, tgt, lHi, lLo, lap) => { const T = f => tNs + Math.round((tPe - tNs) * f), L = lHi - lLo;
     pts.push({ t: tNs, p: p0 });
-    if (id === 1 || id === 2) zz(pts, tNs, tNe, p0, tgt, 0.15 * Math.abs(tgt - p0), 4);
-    else if (id === 3) zz(pts, tNs, tNe, dr > 0 ? lHi : lLo, (lHi + lLo) / 2, 0.15 * ar, 4);
-    else if (id === 4) pts.push({ t: tNs + Math.round((tNe - tNs) / 3), p: Math.max(s.aH, lHi) }, { t: tNs + Math.round(2 * (tNe - tNs) / 3), p: Math.min(s.aL, lLo) }, { t: tNe, p: (s.aH + s.aL) / 2 });
-  };
+    if (id === 1) zz(pts, tNs, tPe, p0, tgt, 0.12 * Math.abs(tgt - p0), 5);
+    else if (id === 2) { const e = lap ? lap.el : p0 - dr * L; pts.push({ t: T(0.15), p: p0 + (e - p0) * 0.6 }, { t: T(0.25), p: p0 + (e - p0) * 0.3 }, { t: T(0.42), p: e }); zz(pts, T(0.42), tPe, e, tgt, 0.1 * Math.abs(tgt - e), 4); }
+    else if (id === 3) { const k = dr < 0 ? lHi : lLo, q = dr < 0 ? -1 : 1; for (const [f, x] of [[0.12, 0.3], [0.26, 0.08], [0.42, 0.3], [0.58, 0.08], [0.76, 0.32], [0.88, 0.1]]) pts.push({ t: T(f), p: k + q * x * L }); pts.push({ t: tPe, p: tgt }); }
+    else if (id === 4 || id === 5) { const sz = lap.szel, e = dr > 0 ? sz[1] - 0.11 * (sz[0] - sz[1]) : sz[0] + 0.11 * (sz[0] - sz[1]); pts.push({ t: T(0.18), p: e }); zz(pts, T(0.18), tPe, e, tgt, 0.12 * Math.abs(tgt - e), 5); } };
   // Ázsia-szakasz
   const pa = [];
   if (s.aSt === "R") pa.push({ t: tAs, p: s.aO }, { t: tAs + (tAe - tAs) * 0.2, p: s.aH }, { t: tAs + (tAe - tAs) * 0.4, p: s.aL }, { t: tAs + (tAe - tAs) * 0.6, p: s.aH }, { t: tAs + (tAe - tAs) * 0.8, p: s.aL }, { t: tAe, p: s.aC });
@@ -201,52 +195,36 @@ export function narrativeLayer(bars, barSec, ny, ctx, cfg = NR_DEFAULTS) {
       const pc = nA > 0 && !isNaN(pS) ? `esély ${Math.round(100 * pL * pS)}%` : "esély ? (még kevés a lezárt nap)";
       const c = cfg.colors[i], pts = [], lEnd = lonSeg(pts, k, false), lHi = Math.max(s.aH, lEnd), lLo = Math.min(s.aL, lEnd);
       let tgt = null, tg = "";
-      if (cid === 1 || cid === 2) { const r = target(ctx, cdr, cdr > 0 ? lHi : lLo, minD, maxD, s); tgt = r.t != null ? r.t : lEnd + cdr * ar; tg = r.tag; }
+      const lp = lapKi({ A: s.aSt, S: k, aH: s.aH, aL: s.aL, lH: k === "MH" || k === "EU" || k === "SD" ? Math.max(...pts.map(q => q.p)) : lHi, lL: k === "ML" || k === "ED" || k === "SD" ? Math.min(...pts.map(q => q.p)) : lLo }), cd = cdr || 1; tgt = cdr ? lp.p[0] : lp.p[0]; tg = "lap";
       const nyStart = pts.length;
-      nySeg(pts, cid, cdr, lEnd, tgt, lHi, lLo);
+      nySeg(pts, cid, cd, lEnd, tgt, Math.max(lHi, ...pts.map(q => q.p)), Math.min(lLo, ...pts.map(q => q.p)), lp);
       if (i === 0) {
-        const [lh, ll] = rng(pts.slice(0, nyStart), tLs, tLe), [nh, nl] = rng(pts.slice(nyStart), tNs, tNe);
+        const [lh, ll] = rng(pts.slice(0, nyStart), tLs, tLe), [nh, nl] = rng(pts.slice(nyStart), tNs, tPe);
         box(tLs, tLe, s.ph === 3 ? Math.max(lh, s.lH) : lh, s.ph === 3 ? Math.min(ll, s.lL) : ll, KZC.L);
-        box(tNs, tNe, nh, nl, KZC.N);
+        box(tNs, tPe, nh, nl, KZC.N);
         poly(pa.concat(pts), c, 2, "solid");
       } else poly(pts, c, 2);
       const e = pts[pts.length - 1], vt = cdr ? votes(ctx, cdr, close) : null;
       const det = `London ${pct(get("A" + key), nA)} × NY ${pct(nS, nP)}` + (tgt == null ? "" : ` · cél ${+tgt.toPrecision(6)}${tg ? " (" + tg + ")" : ""}`) + (vt ? " · " + vt.text : "");
-      if (i === 0) lbl(tNe, e.p, title(s.aSt, k, cid) + (cdr > 0 ? " ↑ " : cdr < 0 ? " ↓ " : " ") + pc, det, c);
-      else lbl(tNe, e.p, `${i + 1}. ${cdr > 0 ? "↑" : cdr < 0 ? "↓" : "↔"} ${pc.replace(/ \(.*\)/, "")}`, "", c);   // a részletek az adatfülön
+      if (i === 0) lbl(tPe, e.p, title(s.aSt, k, cid) + (cdr > 0 ? " ↑ " : cdr < 0 ? " ↓ " : " ") + pc, det, c);
+      else lbl(tPe, e.p, `${i + 1}. ${cdr > 0 ? "↑" : cdr < 0 ? "↓" : "↔"} ${pc.replace(/ \(.*\)/, "")}`, "", c);   // a részletek az adatfülön
       info.scenarios.push({ rank: i, id: cid, dir: cdr, title: title(s.aSt, k, cid), prob: nA > 0 && !isNaN(pS) ? pL * pS : null, target: tgt, tag: tg, votes: vt });
     });
   } else {
-    const [sid, sdr] = scen(s.aSt, s.lSt), key = s.aSt + "|" + s.lSt;
-    let nP = get("P" + key), nS = get("S" + key);
-    if (s.ph === 6) { nP = Math.max(0, nP - 1); nS = Math.max(0, nS - (s.ok ? 1 : 0)); }
-    const pPrim = nP > 0 ? nS / nP : NaN, altFirst = [1, 2, 3].includes(sid) && !isNaN(pPrim) && pPrim < 0.5;
-    const c = altFirst ? cfg.colors[1] : cfg.colors[0], cA = altFirst ? cfg.colors[0] : cfg.colors[1];
-    const ref = s.ph === 6 ? s.yO : close, pts = [], lEnd = lonSeg(pts, s.lSt, true), p0 = s.ph >= 5 ? s.yO : lEnd;
-    let tgt = null, tg = "";
-    if (sid === 1 || sid === 2) { const r = target(ctx, sdr, ref, minD, maxD, s); tgt = r.t != null ? r.t : ref + sdr * ar; tg = r.tag; }
-    const nyStart = pts.length;
-    nySeg(pts, sid, sdr, p0, tgt, s.lH, s.lL);
+    const [sid, sd0] = scen(s.aSt, s.lSt), key = s.aSt + "|" + s.lSt, lap = s.lap, sdr = sd0 || s.sw || 0; let nP = get("P" + key), nS = get("S" + key);
+    if (s.ph === 6 && !s.mar) { nP = Math.max(0, nP - 1); nS = Math.max(0, nS - (s.ok ? 1 : 0)); }
+    const c = cfg.colors[0], cA = cfg.colors[1], E2 = KETEV[`${sid === 2 || sid === 5 ? s.aSt : ""}|${s.lSt}`] || [0, 0], pc = E2[1] ? `két év: cél elérve 22:00-ig ${pct(E2[0], E2[1])} (${E2[0]}/${E2[1]})` : "még nem volt ilyen lezárt nap";
+    const draw = (dr, col, fo) => { const pts = [], lEnd = lonSeg(pts, s.lSt, true), tg = lap.p[sd0 || dr > 0 ? 0 : 1], k = pts.length; nySeg(pts, (sid === 4 || sid === 5) && s.sw && s.swt < tNs ? 1 : sid, dr, s.ph >= 5 ? s.yO : lEnd, tg, s.lH, s.lL, lap); if (fo) { const [nh, nl] = rng(pts.slice(k), tNs, tPe); box(tNs, tPe, nh, nl, KZC.N); } poly(fo ? pa.concat(pts) : pts.slice(k - 1), col, 2, fo ? "solid" : "dashed"); return tg; };
     box(tLs, tLe, s.lH, s.lL, KZC.L);
-    if (!altFirst) { const [nh, nl] = rng(pts.slice(nyStart), tNs, tNe); box(tNs, tNe, nh, nl, KZC.N); }
-    poly(altFirst ? pts : pa.concat(pts), c, 2, altFirst ? "dashed" : "solid");
-    const e = pts[pts.length - 1], vt = sdr && sid !== 4 ? votes(ctx, sdr, close) : null;
-    const det = `NY ${pct(nS, nP)} (n=${nP})` + (tgt == null ? "" : ` · cél ${+tgt.toPrecision(6)}${tg ? " (" + tg + ")" : ""}`) +
-      (sid === 3 ? ` · London-sáv közepe ${+((s.lH + s.lL) / 2).toPrecision(6)}` : "") + (vt ? " · " + vt.text : "");
-    lbl(tNe, e.p, title(s.aSt, s.lSt, sid) + (sid === 4 || !sid ? " " : sdr > 0 ? " ↑ " : " ↓ ") + (sid > 0 ? (nP > 0 ? "esély " + pct(nS, nP) : "esély ? (még kevés a lezárt nap)") : ""), det, c);
-    info.scenarios.push({ rank: 0, id: sid, dir: sdr, title: title(s.aSt, s.lSt, sid), prob: isNaN(pPrim) ? null : pPrim, target: tgt, tag: tg, votes: vt });
-    if ([1, 2, 3].includes(sid)) {
-      const adr = sid === 3 ? sdr : -sdr, r2 = target(ctx, adr, ref, minD, maxD, s);
-      if (r2.t != null) {
-        const p2 = [], a0 = s.ph >= 5 ? s.yO : lEnd;
-        p2.push({ t: tNs, p: a0 }); zz(p2, tNs, tNe, a0, r2.t, 0.15 * Math.abs(r2.t - a0), 4);
-        if (altFirst) { const [nh, nl] = rng(p2, tNs, tNe); box(tNs, tNe, nh, nl, KZC.N); poly(pa.concat(pts.slice(0, nyStart), p2), cA, 2, "solid"); }
-        else poly(p2, cA, 2);
-        const v2 = votes(ctx, adr, close);
-        lbl(tNe, r2.t, (sid === 3 ? "ha folytatja " : "ha nem ") + (adr > 0 ? "↑ " : "↓ ") + (nP > 0 ? "esély " + pct(nP - nS, nP) : "esély ?"), altFirst ? `cél ${+r2.t.toPrecision(6)} (${r2.tag}) · ${v2.text}` : "", cA);
-        info.scenarios.push({ rank: 1, id: sid === 3 ? 2 : sid, dir: adr, title: "alternatíva", prob: nP > 0 ? (nP - nS) / nP : null, target: r2.t, tag: r2.tag, votes: v2 });
-      }
-    }
+    if (lap) { const nev = title(s.aSt, s.lSt, sid), f = x => +x.toPrecision(5);
+      if (sdr) { const tg = draw(sdr, c, true), r = target(ctx, sdr, s.ph === 6 ? s.yO : close, minD, maxD, s), vt = votes(ctx, sdr, close), hit = sdr > 0 ? s.qH >= tg : s.qL <= tg;
+        lbl(tPe, tg, `${nev} ${sdr > 0 ? "↑" : "↓"}`, `${MASNEV[s.lSt]} · cél ${f(tg)}${sdr > 0 ? (s.lC >= tg ? " (London zárásakor már ott volt)" : hit ? " ✓" : "") : (s.lC <= tg ? " (London zárásakor már ott volt)" : hit ? " ✓" : "")} · ${pc}${r.t != null ? ` · első megálló ${f(r.t)} (${r.tag})` : ""} · ${vt.text}`, c);
+        info.scenarios.push({ rank: 0, id: sid, dir: sdr, title: nev, prob: nP > 0 ? nS / nP : null, target: tg, tag: "lap", votes: vt }); }
+      else { const a1 = draw(1, c, true), a2 = draw(-1, cA, false);
+        lbl(tPe, a1, `${nev}: ha lent söpör, ↑ ${f(a1)}`, `${MASNEV[s.lSt]} · ${pc}`, c); lbl(tPe, a2, `ha fent söpör, ↓ ${f(a2)}`, "", cA);
+        info.scenarios.push({ rank: 0, id: sid, dir: 0, title: nev, prob: nP > 0 ? nS / nP : null, target: null, tag: "lap", votes: null }); }
+      const v = napTav({ S: s.lSt, A: s.aSt, aH: s.aH, aL: s.aL, lH: s.lH, lL: s.lL, px: s.lC }); if (v) { info.tav = v;
+        for (const [p, n, q] of [[v.fel, "táv fel", "#089981"], [v.felS, "táv fel, nagy nap", "#089981"], [v.le, "táv le", "#F23645"], [v.leS, "táv le, nagy nap", "#F23645"]]) items.push({ type: "line", t1: tLe, p1: p, t2: tPe, p2: p, color: q, width: 1, style: "dotted" }, { type: "label", t: tLe, p, text: `${n} ${f(p)}`, color: q, size: cfg.small, align: "left", vAlign: p > s.lC ? "above" : "below" }); } }
   }
   info.session = { aH: s.aH, aL: s.aL, lH: s.lH, lL: s.lL, ph: s.ph, aSt: s.aSt, lSt: s.lSt, t0: s.t0, tLs, tLe, tNs, tNe, tPe };
   return R(info);
