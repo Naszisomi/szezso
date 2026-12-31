@@ -1,11 +1,12 @@
 // OLVASÓ – PAPÍRON (Zsófi 2026-12-29 09:38: „annak örülnék a legjobban, ha sobot, zsobot dinamikusan olvasná a chartot és úgy kereskedne”). NEM kereskedik, csak vezeti, mit tenne; az éles mellett gyűjti az eredményt.
 //  Az irányt a FORMA adja: kész csésze (az ár visszaért a korábbi peremhez), és a fül már legalább 45 %-ig visszajött. A belépőt az IDŐSÍKOK adják: az 1h fordulása ≥3 és a 15p-é ≥2 felfelé (js/engine/osszesseg.js).
 //  A cél Zsófi szabálya (12-29 19:34): a fül alja + a csésze mélysége. DCA a csésze mélységének 77 és 100 %-ánál, 1 : 1 : 1,43; stop nincs. Mérés: munka/osszesseg-1229 (a15.py, a16.py, csesze-kor-ell.mjs)
+//  (2026-12-31) a papír olvasó a 2 éven mért, régi volumendivergenciával marad (vdRegi), hogy a futó papírpróba szabálya menet közben ne változzon.
 import { olvasat } from "./engine/osszesseg.js";
 const ORA = 36e5, ABL = [10, 20, 30, 45, 60];
 export const OE = 1830;   // az első láb $-ban (30 HYPE 60,99-en)
 // h1, b15: lezárt gyertyák {t,o,h,l,c,v} időrendben; tol: innentől vezeti a papírköröket. Vissza: { korok: [...], figyelt: [...] }
-export function olvaso(h1, b15, tol = 0) { const n = h1.length, q0 = new Map(b15.map((z, i) => [z.t, i])), F1 = i => (olvasat(h1.slice(Math.max(0, i - 399), i + 1)) || { ford: 0 }).ford, F15 = i => { const k = q0.get(h1[i].t + 27e5); return k == null ? 0 : (olvasat(b15.slice(Math.max(0, k - 399), k + 1)) || { ford: 0 }).ford; };
+export function olvaso(h1, b15, tol = 0) { const n = h1.length, q0 = new Map(b15.map((z, i) => [z.t, i])), F1 = i => (olvasat(h1.slice(Math.max(0, i - 399), i + 1), true) || { ford: 0 }).ford, F15 = i => { const k = q0.get(h1[i].t + 27e5); return k == null ? 0 : (olvasat(b15.slice(Math.max(0, k - 399), k + 1), true) || { ford: 0 }).ford; };
   const E = []; for (const W of ABL) { let u = -999; for (let i = Math.max(W * 24, 0); i < n; i++) { let j = i - W * 24; for (let q = j; q < i - Math.max(72, W * 3); q++) if (h1[q].h > h1[j].h) j = q; let m = j; for (let q = j; q <= i; q++) if (h1[q].l < h1[m].l) m = q; const M = h1[j].h - h1[m].l; if (M / h1[j].h < 0.12 || m >= i - 24) continue; let t = 0; for (let q = m; q <= i; q++) t = Math.max(t, h1[q].h); const r = (t - h1[m].l) / M; if (r < 0.85 || r > 1.12) continue; if (i - u > 48) E.push({ i, j, m, W }); u = i; } }
   E.sort((a, b) => a.i - b.i || a.W - b.W); const K = []; for (const e of E) if (!K.some(k => (Math.abs(e.j - k.j) < 72 && Math.abs(e.m - k.m) < 72) || Math.abs(e.i - k.i) < 120)) K.push(e);
   const korok = [], figyelt = []; for (const { i, j, m } of K) { let top = 0; for (let q = m; q <= i; q++) top = Math.max(top, h1[q].h); const al = h1[m].l, x = { perem: h1[j].h, tp: h1[j].t, al, ta: h1[m].t }; let f = 1e9, z = 0, s = 0, kesz = i + 505 < n;
