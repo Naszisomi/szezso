@@ -12,7 +12,7 @@ import { volumeProfile, vpArrowLayer, vpSzoLayer } from "./vp.js";
 import { orderBlocks, liquidity, volumaticFvg, htfLevels } from "./struct.js";
 import { oscillators } from "./osc.js";
 import { gannEvents, gannTimeScore, gannDays, GANN_YEARS } from "./gann.js";
-import { autoFib, gann, fibLayer, FIB_DEFAULTS, kozosFibLayer } from "./fib.js";
+import { autoFib, gann, fibLayer, FIB_DEFAULTS, kozosFibLayer, nagyLabLayer } from "./fib.js";
 import { supertrend } from "./st.js";
 import { allPatterns } from "./patterns.js";
 import { patterns2, patterns2Layer } from "./patterns2.js";
@@ -144,7 +144,7 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
   if (layers.milana) items.push(...milana(bars, barSec, { ...MILANA_DEFAULTS, sors: true }).items);   // sorsfelirat csak a rajzon
   if (layers.gaps) { items.push(...gapLayer(bars, barSec, gaps)); try { items.push(...tarolt("nres", () => nagyResLayer(bars, barSec, hist))); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.vp) items.push(...vpArrowLayer(bars, vp), ...vpSzoLayer(bars, barSec, vp));
-  if (layers.fib) items.push(...fibLayer(bars, barSec, autoFib(bars, { ...FIB_DEFAULTS, szelso: true, elo: true })));   if (layers.fib) { try { items.push(...tarolt("kf", () => kozosFibLayer(bars, barSec, hist))); } catch (e) { /* ne állítsa meg a motort */ } }   // a rajz a valódi szélsőktől; a többi réteg (ctx.fib) változatlan
+  if (layers.fib) items.push(...fibLayer(bars, barSec, autoFib(bars, { ...FIB_DEFAULTS, szelso: true, elo: true })));   if (layers.fib) { try { items.push(...tarolt("kf", () => kozosFibLayer(bars, barSec, hist))); items.push(...tarolt("nl", () => nagyLabLayer(bars, barSec, hist))); } catch (e) { /* ne állítsa meg a motort */ } }   // a rajz a valódi szélsőktől; a többi réteg (ctx.fib) változatlan
   if (layers.tgif) items.push(...tgifLayer(bars, barSec, ctx.tgif));
   if (layers.voldiv) items.push(...volDivUjLayer(bars));
   if (layers.crt3) { try { items.push(...crtLapLayer(bars, barSec, ctx.crt3.filter(x => x.i >= bars.length - 90), kulcsSzintek(bars, barSec, hist), hist)); } catch (e) { items.push(...crtLayer(bars, ctx.crt3)); } }
