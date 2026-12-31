@@ -15,9 +15,11 @@ export function vsrLevels(bars, K = 2.4, N = 200) {
 export function vsrLayer(bars, keep = 10) {
   const L = vsrLevels(bars).slice(-keep), tEnd = bars[bars.length - 1].t, items = [];
   for (const s of L) {
+    // (2026-12-31) a mért 62–64 % csak az ELSŐ érintésre igaz: kiírja, hogy volt-e már (a születése után legalább 0,3 %-ra eltávolodott, és visszaért)
+    let el = false, volt = 0; for (let i = s.i + 1; i < bars.length; i++) { const x = bars[i], be = x.l <= s.p && x.h >= s.p; if (el && be) { volt++; el = false; } else if (!be && Math.min(Math.abs(x.h - s.p), Math.abs(x.l - s.p)) > s.p * 0.003) el = true; }
     const col = s.up ? "#00E677" : "#F18A45";
-    items.push({ type: "line", t1: bars[s.i].t, p1: s.p, t2: tEnd, p2: s.p, color: col, width: 2 });
-    items.push({ type: "label", t: tEnd, p: s.p, text: "VSR " + s.p.toFixed(3), color: col, size: 10, align: "left", vAlign: "center" });
+    items.push({ type: "line", t1: bars[s.i].t, p1: s.p, t2: tEnd, p2: s.p, color: col, width: volt ? 1 : 2 });
+    items.push({ type: "label", t: tEnd, p: s.p, text: "VSR " + s.p.toFixed(3) + (volt ? ` · ${volt}× érintve` : " · friss"), color: col, size: 10, align: "left", vAlign: "center" });
   }
   return items;
 }

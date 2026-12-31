@@ -497,7 +497,7 @@ class ChartPanel {
     if (this.volume) this.volume.setData(bars.map(b => b.ext ? { time: chartTime(b.t) } :
       { time: chartTime(b.t), value: b.v, color: (b.c >= b.o ? UP : DOWN) + "66" }));
     // (2026-12-31) Heti ICT: jobbra hely a hét hátralévő napjainak (péntek éjfélig, New York; legfeljebb 60 gyertya)
-    const hetiHely = (t, b) => { if (!layers.hict || b > 3600) return 0; const d = new Date(new Date(t).toLocaleString("en-US", { timeZone: "America/New_York" })), wd = d.getDay(); return wd < 1 || wd > 5 ? 0 : Math.min(60, Math.round(((5 - wd) * 86400 + 86400 - d.getHours() * 3600 - d.getMinutes() * 60) / b)); };
+    const hetiHely = (t, b) => { const F = layers.fe ? 18 : 0; if (!layers.hict || b > 3600) return F; const d = new Date(new Date(t).toLocaleString("en-US", { timeZone: "America/New_York" })), wd = d.getDay(); return wd < 1 || wd > 5 ? F : Math.max(F, Math.min(60, Math.round(((5 - wd) * 86400 + 86400 - d.getHours() * 3600 - d.getMinutes() * 60) / b))); };
     // Forgatókönyv-réteg: jobbra hely a jövőbeli pályának (legfeljebb 160 gyertya; tovább húzással látszik)
     if (bars.length) { const want = layers.fk && this.ds.inst && this.ds.inst.tick === 0.001 ? Math.min(160, Math.max(8, Math.round((Date.parse("2028-10-07") - bars[bars.length - 1].t) / 1000 / this.barSec()))) : 8 + hetiHely(bars[bars.length - 1].t, this.barSec());
       if (this._ro !== want) { this._ro = want; ts.applyOptions({ rightOffset: want }); } }

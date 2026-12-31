@@ -12,7 +12,7 @@ import { volumeProfile, vpArrowLayer } from "./vp.js";
 import { orderBlocks, liquidity, volumaticFvg, htfLevels } from "./struct.js";
 import { oscillators } from "./osc.js";
 import { gannEvents, gannTimeScore, gannDays, GANN_YEARS } from "./gann.js";
-import { autoFib, gann, fibLayer, FIB_DEFAULTS } from "./fib.js";
+import { autoFib, gann, fibLayer, FIB_DEFAULTS, kozosFibLayer } from "./fib.js";
 import { supertrend } from "./st.js";
 import { allPatterns } from "./patterns.js";
 import { patterns2, patterns2Layer } from "./patterns2.js";
@@ -20,7 +20,7 @@ import { wyckoff } from "./wyckoff.js";
 import { weeklyProfile, profil } from "./profil.js";   // (2026-12-24) ICT-profilok szabályból, a HYPE múltjával és a Milánával; a régi weekly.js már nem számít
 import { confluence, confluenceLayer } from "./confluence.js";
 import { narrativeLayer } from "./narrative.js";
-import { wyEgysegLayer } from "./wyegyseg.js"; import { obReteg, kulcsSzintek } from "./obreteg.js"; import { zonaLayer } from "./zonak.js";
+import { wyEgysegLayer } from "./wyegyseg.js"; import { egyezesLayer } from "./egyezes2.js"; import { formaLayer } from "./formaegy.js"; import { obReteg, kulcsSzintek } from "./obreteg.js"; import { zonaLayer } from "./zonak.js";
 import { nagyResLayer } from "./resek-htf.js";
 import { hetiKep, hetiLayer } from "./heti.js";
 import { planPair } from "./trade.js";
@@ -62,6 +62,7 @@ export const LAYERS = [
   { key: "wy",     label: "Wyckoff",   def: true },
   { key: "wk",     label: "Wy-jelkombó", def: false },
   { key: "ipa",    label: "Intézményi", def: false },
+  { key: "fe",     label: "Formák", def: true },   // egy réteg a hat mintafelismerőből: forma, minden vonal és alj külön nyila, karikák (js/engine/formaegy.js, 2026-12-31)
   { key: "mt",     label: "Minták v2", def: false },
   { key: "sz",     label: "Szerkezetek", def: true },
   { key: "liq",    label: "Likv. térkép", def: true },
@@ -139,12 +140,13 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
   if (layers.milana) items.push(...milana(bars, barSec, { ...MILANA_DEFAULTS, sors: true }).items);   // sorsfelirat csak a rajzon
   if (layers.gaps) { items.push(...gapLayer(bars, barSec, gaps)); try { items.push(...nagyResLayer(bars, barSec, hist)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.vp) items.push(...vpArrowLayer(bars, vp));
-  if (layers.fib) items.push(...fibLayer(bars, barSec, autoFib(bars, { ...FIB_DEFAULTS, szelso: true, elo: true })));   // a rajz a valódi szélsőktől; a többi réteg (ctx.fib) változatlan
+  if (layers.fib) items.push(...fibLayer(bars, barSec, autoFib(bars, { ...FIB_DEFAULTS, szelso: true, elo: true })));   if (layers.fib) { try { items.push(...kozosFibLayer(bars, barSec, hist)); } catch (e) { /* ne állítsa meg a motort */ } }   // a rajz a valódi szélsőktől; a többi réteg (ctx.fib) változatlan
   if (layers.tgif) items.push(...tgifLayer(bars, barSec, ctx.tgif));
   if (layers.voldiv) items.push(...volDivUjLayer(bars));
   if (layers.crt3) { try { items.push(...crtLapLayer(bars, barSec, ctx.crt3.filter(x => x.i >= bars.length - 90), kulcsSzintek(bars, barSec, hist), hist)); } catch (e) { items.push(...crtLayer(bars, ctx.crt3)); } }
   if (layers.gy) { try { items.push(...candleLayer(bars.filter(b => b.done !== false), barSec)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.liq) { try { items.push(...liqLayer(bars.filter(b => b.done !== false), { hist, barSec })); } catch (e) { /* ne állítsa meg a motort */ } }
+  if (layers.fe) { try { items.push(...formaLayer(bars, barSec, hist)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.zona) { try { items.push(...zonaLayer(bars, barSec, ny, daily, hist)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.obbb) { try { items.push(...obReteg(bars, barSec, hist)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.ipa) { try { items.push(...ipaLayer(bars, ipaScan(bars.filter(b => b.done !== false)), 10)); } catch (e) { /* ne állítsa meg a motort */ } }
@@ -188,7 +190,7 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
   if (layers.zv) { try { items.push(...zsvonalLayer(bars, barSec, hist)); } catch (e) { /* ne állítsa meg a motort */ } try { items.push(...osszLayer(bars, barSec, ctx, ctxInfo(ctx, bars))); } catch (e) { /* ne állítsa meg a motort */ } try { items.push(...kepLayer(bars, barSec, daily, hist)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.tb) { try { items.push(...tbsLayer(bars, barSec)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.hm) { try { items.push(...harmLayer(bars, barSec, of5)); } catch (e) { /* ne állítsa meg a motort */ } }
-  if (layers.cf) items.push(...confluenceLayer(bars, barSec, ctx.cf));
+  if (layers.cf) { try { items.push(...egyezesLayer({ bars, barSec, ny, daily, hist, sessions, tgif: ctx.tgif, milItems })); } catch (e) { items.push(...confluenceLayer(bars, barSec, ctx.cf)); } }
   if (layers.ict) items.push(...nr.items);
   if (layers.hict && barSec <= 3600) try { items.push(...hetiLayer(bars, barSec, ctx.heti)); } catch (e) { /* ne állítsa meg a motort */ }
   const barColors = layers.crt ? crtColors(bars) : null;

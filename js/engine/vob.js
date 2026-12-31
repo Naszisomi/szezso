@@ -33,7 +33,8 @@ export function vobLayer(bars, daily, keep = 4) {
     for (const o of alive) { const col = o.bull ? "#089981" : "#F23645", t1 = Math.max(o.from, bars[0].t);
       items.push({ type: "box", t1, t2: endT, p1: o.bot, p2: o.top, bg: col + (nm === "1W" ? "22" : "14"), border: col, borderWidth: nm === "1W" ? 1.5 : 1 });
       items.push({ type: "line", t1, p1: o.poc, t2: endT, p2: o.poc, color: col, width: 1, style: "dashed" });
-      items.push({ type: "label", t: endT, p: o.poc, text: `VOB ${nm} ${o.bull ? "bika" : "medve"} · POC ${o.poc.toFixed(2)} · delta ${o.delta >= 0 ? "+" : ""}${Math.round(o.delta * 100)} %`, color: col, size: 10, align: "left", vAlign: "middle" }); }
+      const ert = bars.some(b => b.t >= o.known && (o.bull ? b.l <= o.top : b.h >= o.bot));   // (2026-12-31) a születése óta visszaért-e (a betöltött gyertyákon)
+      items.push({ type: "label", t: endT, p: o.poc, text: `VOB ${nm} ${o.bull ? "bika" : "medve"} · ${ert ? "beleért" : "friss"} · POC ${o.poc.toFixed(2)} · delta ${o.delta >= 0 ? "+" : ""}${Math.round(o.delta * 100)} %`, color: col, size: 10, align: "left", vAlign: "middle" }); }
   }
   return items;
 }
