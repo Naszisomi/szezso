@@ -85,6 +85,8 @@ export function wyRulesLayer(bars, barSec, tfLabel = "") {
       ` · megvolt: ${R.done.length ? R.done.join(", ") : "SC/BC, AR"} · várt: ${nxt}`, color: col, size: 10, align: "left", vAlign: R.dir > 0 ? "below" : "above" });
   }
   const from = B[Math.max(0, B.length - 300)].t;
-  for (const e of ev.filter(e => e.t >= from)) items.push({ type: "label", t: e.t, p: e.p, text: e.e, color: e.dir > 0 ? "#2E7D32" : "#C62828", size: 9, align: "center", vAlign: (e.dir > 0) === /SC|ST|Spring|Test|LPS|bukás/.test(e.e) && !/BC/.test(e.e) ? "below" : "above" });
+  // (2026-12-31) egymás utáni azonos események (pl. öt UTAD egy tetőn) egy címkét kapnak, a szélsőnél, ×n
+  const E1 = []; for (const e of ev.filter(e => e.t >= from)) { const u = E1.at(-1); if (u && u.e0 === e.e && e.t - u.t2 <= 8 * barSec * 1000) { u.db++; u.t2 = e.t; if (/UTAD|BC|LPSY|UT/.test(e.e) ? e.p > u.p : e.p < u.p) { u.p = e.p; u.t = e.t; } u.e = `${u.e0} ×${u.db}`; } else E1.push({ ...e, e0: e.e, t2: e.t, db: 1 }); }
+  for (const e of E1) items.push({ type: "label", t: e.t, p: e.p, text: e.e, color: e.dir > 0 ? "#2E7D32" : "#C62828", size: 9, align: "center", vAlign: (e.dir > 0) === /SC|ST|Spring|Test|LPS|bukás/.test(e.e) && !/BC/.test(e.e) ? "below" : "above" });
   return items;
 }

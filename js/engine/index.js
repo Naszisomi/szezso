@@ -20,6 +20,7 @@ import { wyckoff } from "./wyckoff.js";
 import { weeklyProfile, profil } from "./profil.js";   // (2026-12-24) ICT-profilok szabályból, a HYPE múltjával és a Milánával; a régi weekly.js már nem számít
 import { confluence, confluenceLayer } from "./confluence.js";
 import { narrativeLayer } from "./narrative.js";
+import { wyEgysegLayer } from "./wyegyseg.js"; import { obReteg } from "./obreteg.js"; import { zonaLayer } from "./zonak.js";
 import { nagyResLayer } from "./resek-htf.js";
 import { hetiKep, hetiLayer } from "./heti.js";
 import { planPair } from "./trade.js";
@@ -66,6 +67,7 @@ export const LAYERS = [
   { key: "liq",    label: "Likv. térkép", def: true },
   { key: "of",     label: "Order flow", def: true },
   { key: "vob",    label: "Volumatic OB", def: true },
+  { key: "zona",   label: "Zónák", def: true },   // golden pocket, RBME, VPOC, prémium / diszkont deltával (js/engine/zonak.js, 2026-12-31)
   { key: "obbb",   label: "OB·BB·FVG", def: true },   // gyertyatörzs szerinti OB / breaker / FVG (Zsófi, 2026-12-10)
   { key: "vsr",    label: "Volumatic S/R", def: false },   // (Zsófi, 2026-12-14) BigBeluga Volumatic S/R – mérve a legerősebb szintadó
   { key: "bm",     label: "Bizonyított minták", def: true },   // (2026-12-14) a mintaoptimalizálásból megmaradt 3 minta (js/engine/bizmintak.js)
@@ -142,8 +144,9 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
   if (layers.voldiv) items.push(...volDivUjLayer(bars));
   if (layers.crt3) items.push(...crtLayer(bars, ctx.crt3));
   if (layers.gy) { try { items.push(...candleLayer(bars.filter(b => b.done !== false), barSec)); } catch (e) { /* ne állítsa meg a motort */ } }
-  if (layers.liq) { try { items.push(...liqLayer(bars.filter(b => b.done !== false))); } catch (e) { /* ne állítsa meg a motort */ } }
-  if (layers.obbb) { try { items.push(...obbbLayer(bars)); } catch (e) { /* ne állítsa meg a motort */ } }
+  if (layers.liq) { try { items.push(...liqLayer(bars.filter(b => b.done !== false), { hist, barSec })); } catch (e) { /* ne állítsa meg a motort */ } }
+  if (layers.zona) { try { items.push(...zonaLayer(bars, barSec, ny, daily, hist)); } catch (e) { /* ne állítsa meg a motort */ } }
+  if (layers.obbb) { try { items.push(...obReteg(bars, barSec, hist)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.ipa) { try { items.push(...ipaLayer(bars, ipaScan(bars.filter(b => b.done !== false)), 10)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.wy) { try { items.push(...wyckoffLayer(bars, wyckoffScan(bars.filter(b => b.done !== false)), 2)); } catch (e) { /* a Wyckoff-réteg hibája ne állítsa meg a motort */ } }
   // Wyckoff-sémakövető (2026-12-10): alak-alapú illesztés a sémákhoz és Zsófi rajzaihoz, a mintafelismerő belső alakzataival – csak kijelzés
@@ -151,6 +154,7 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
     ctx.wysem = wyckoffSchemaAll(bars, hy, barSec); items.push(...wyckoffSchemaLayer(bars, ctx.wysem)); } catch (e) { /* ne állítsa meg a motort */ } }
   // Wyckoff-események szabály szerint (SC/BC, AR, ST, Spring/UTAD, Test, SOS/SOW, LPS/LPSY) a chart idősíkján
   if (layers.wy) { try { items.push(...wyRulesLayer(bars, barSec, barSec <= 900 ? "15m" : barSec <= 3600 ? "1h" : barSec <= 14400 ? "4h" : "1D")); } catch (e) { /* ne állítsa meg a motort */ } }
+  if (layers.wy) { try { items.push(...wyEgysegLayer(bars, barSec, hist, daily)); } catch (e) { /* ne állítsa meg a motort */ } }
   // Wyckoff-jelkombó (Zsófi, 2026-12-10): a várt fázispontokhoz mi áll össze (minta, gyertya, CRT, volumen, voldiv, fib, likviditás, Gann, kisebb TF, OF)
   if (layers.wk) { try { if (!ctx.wysem) ctx.wysem = wyckoffSchemaAll(bars, [], barSec);
     const wk = wyComboLayer(bars, barSec, ctx, { ofSig }); ctx.wycombo = wk.res; items.push(...wk.items); } catch (e) { /* ne állítsa meg a motort */ } }

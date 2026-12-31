@@ -1,3 +1,4 @@
+import { gyertyaPlusz } from "./gyertya-plusz.js";
 // Gyertyaminták – teljes lista Zsófi posztereiről (Nison / Bulkowski definíciók szerint, a 24/7 kriptopiachoz igazítva:
 // a „rés” itt testrés – a két gyertyatest nem fedi egymást –, mert a gyertyák közt valódi árrés szinte sosem van).
 // Mérés: Bulkowski módszere – a minta akkor teljesül, ha az ár a minta teteje fölött / alja alatt ZÁR (ez az irány);
@@ -97,7 +98,7 @@ const TFN = { 900: "15m", 3600: "1h", 14400: "4h" };
 export function candleLayer(bars, barSec, keep = 15) {
   const tf = TFN[barSec]; if (!tf) return [];
   const good = CANDLE_GOOD.filter(x => x.tf === tf), out = [];
-  const sig = candleScan(bars, { from: Math.max(0, bars.length - 400) });
+  const sig = candleScan(bars, { from: Math.max(0, bars.length - 120) });
   const all = [...sig, ...sig.filter(x => x.dir).map(x => ({ ...x, dir: -x.dir, name: x.name + " (fordítva)" }))];
   for (const s of all) {
     const g = good.find(x => x.name === s.name && (x.f === "mind" || (x.f === "szinten" && s.lvl) || (x.f === "volumen" && s.vol) || (x.f === "szint+vol" && s.strong)));
@@ -105,5 +106,13 @@ export function candleLayer(bars, barSec, keep = 15) {
     const b = bars[s.i];
     out.push({ type: "label", t: b.t, p: s.dir > 0 ? s.lo : s.hi, text: `${s.dir > 0 ? "▲" : "▼"} ${s.name} (+${g.R} R, ${g.n} eset)`, color: s.dir > 0 ? "#089981" : "#F23645", size: g.R >= 0.3 ? 12 : 10, bold: g.R >= 0.3, align: "center", vAlign: s.dir > 0 ? "below" : "above" });   // a jobban működő (≥ 0,3 R) minták hangsúlyosabbak
   }
-  return out.slice(-keep);
+  // (2026-12-31) Zsófi: „A crt felismeri a gyertyasöpréseket … a gyertyákat (hammer, doji stb), gyertyaszerkezeteket” (12-28 14:11) – a lapjairól való ÖSSZES minta a legutóbbi 60 gyertyán, de csak ott, ahol számít:
+  //  20 gyertyás szélsőn (alj / tető); a gyertyán a legerősebb egy, ·S ha a szélsőt söpörte és visszazárt, ·V ha a saját volumene ≥ 1,5× az átlag. A számmal jelöltek a két évben mértek, ezek mérés nélküliek.
+  const N = bars.length, fr = Math.max(25, N - 60), av = i => { let s = 0; for (let k = i - 20; k < i; k++) s += bars[k].v || 0; return s / 20; }, van = new Set(out.map(x => x.t)), leg = new Map();
+  let P = []; try { P = gyertyaPlusz(bars, fr); } catch (e) { P = []; }
+  for (const s of [...sig.filter(x => x.i >= fr), ...P]) { if (!s.dir) continue; const n = s.n || 1, L = bars.slice(s.i - n + 1, s.i + 1), e = bars.slice(Math.max(0, s.i - n - 19), s.i - n + 1), lo = Math.min(...L.map(b => b.l)), hi = Math.max(...L.map(b => b.h)), el = Math.min(...e.map(b => b.l)), eh = Math.max(...e.map(b => b.h)), c = bars[s.i].c;
+    if (s.dir > 0 ? lo > el : hi < eh) continue; const sop = s.dir > 0 ? lo < el && c > el : hi > eh && c < eh, vol = Math.max(...L.map(b => b.v || 0)) >= 1.5 * av(s.i), sc = n + (sop ? 2 : 0) + (vol ? 1 : 0), k = s.i + "|" + s.dir, v = leg.get(k); if (!v || sc > v.sc) leg.set(k, { ...s, lo, hi, sop, vol, sc }); }
+  const sima = []; for (const s of [...leg.values()].sort((a, b) => a.i - b.i)) { const u = sima.at(-1); if (u && u.dir === s.dir && s.i - u.i <= 2) { if (s.sc > u.sc) sima[sima.length - 1] = s; } else sima.push(s); }
+  for (const s of sima) { const b = bars[s.i]; if (van.has(b.t)) continue; out.push({ type: "label", t: b.t, p: s.dir > 0 ? s.lo : s.hi, text: `${s.dir > 0 ? "△" : "▽"} ${s.name}${s.sop ? " ·S" : ""}${s.vol ? " ·V" : ""}`, color: s.dir > 0 ? "#26A69A" : "#EF5350", size: 10, align: "center", vAlign: s.dir > 0 ? "below" : "above", bold: s.sop && s.vol }); }
+  return out.slice(-keep - 12);
 }
