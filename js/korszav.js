@@ -1,0 +1,7 @@
+// A RÉTEGEK SZAVAZATA EGY ÚJ KÖRRŐL – PAPÍRON (2027-01-01, Zsófi 00:03: „az is, hogy használja a robot” · 00:10: „Csináld”). NEM kereskedik: feljegyzi, mit mondtak a rétegek a kör nyitásakor, hogy a végén mérhető legyen.
+//  Mérés (munka/rajzproba-0101/korjel.mjs, ert.py; a 8 jel 369 lezárt köre két éven, 18 család): egyedül az ülések iránya (Ázsia–London) és a Wyckoff (az idősíkok összege) mutatott MINDKÉT évben ugyanarra:
+//  mellette 98 kör, 30 % ment 10 %-nál mélyebb lebegő mínuszba; ellene 154 kör, 42 %. 18 próbából kiválasztva ez még lehet véletlen → előbb papír, élő árakkal.
+import { ulesek } from "./engine/osszecsen.js"; import { wyEgyseg } from "./engine/wyegyseg.js";
+export function korSzavazat(b15, hist, d) { const Z = b15.filter(b => b.done !== false); let u = 0, usz = "nincs kész ülés"; const U = ulesek(Z, Z[Z.length - 1].t + 9e5); if (U && U.kesz && (U.d || U.csapda)) { u = (U.csapda || U.d) * d; usz = U.csapda ? "London-csapda" : "London iránya"; }
+  const W = wyEgyseg(Z, 900, hist), s = W.reduce((a, r) => a + (r.d || 0), 0), w = Math.sign(s) * d, o = u + w; return { u, w, o, sz: `ülések: ${u > 0 ? "mellette" : u < 0 ? "ellene" : "hallgat"} (${usz}) · Wyckoff: ${w > 0 ? "mellette" : w < 0 ? "ellene" : "nem dönt"} (${W.map(r => r.tf + (r.d > 0 ? "↑" : r.d < 0 ? "↓" : "–")).join(" ")})` }; }
+export const szavFej = v => v.o > 0 ? "a rétegek mellette vannak" : v.o < 0 ? "a rétegek ellene vannak" : "a rétegek nem döntenek";
