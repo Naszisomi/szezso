@@ -77,17 +77,19 @@ export function ofSignals(A, step, minv = 0) {
 }
 
 // rajzelemek: a fő ablakba a jelek, zónák, aukciószintek; a volumen-panelre a delta oszlopok és a (skálázott) CVD
-export function ofItems(A, S, sec, maxKeep = 40) {
+export function ofItems(A, S, sec, maxKeep = 16) {
   const main = [], vol = [], n = A.length; if (!n) return { main, vol };
   const from = Math.max(0, n - 300), lastT = A[n - 1].t + sec * 1000;
   for (const s of [...S.sig.filter(x => x.i >= from).slice(-maxKeep), ...S.combo.filter(x => x.i >= from)]) {
     const b = A[s.i], col = s.dir > 0 ? "#089981" : "#F23645", combo = /KOMBIN/.test(s.k);
     main.push({ type: "label", t: b.t, p: s.p, text: "OF " + s.k, color: col, size: combo ? 12 : 10, align: "center", vAlign: s.dir > 0 ? "below" : "above", bold: combo });
   }
-  for (const z of S.zones.slice(-12)) { const col = z.dir > 0 ? "#089981" : "#F23645";
+  // (2027-01-01) valódi adaton nézve a sok felirat egymásra csúszott: a jelekből az utolsó 16, a zónákból és a befejezetlen aukciókból oldalanként az árhoz legközelebbi 3, illetve 2
+  const c0 = A[n - 1].c, kozel = (L, ar, db) => [1, -1].flatMap(o => { const ki = []; for (const z of [...L].filter(z => (ar(z) - c0) * o > 0).sort((a, b) => Math.abs(ar(a) - c0) - Math.abs(ar(b) - c0))) { if (ki.every(q => Math.abs(ar(q) / ar(z) - 1) > 0.002)) ki.push(z); if (ki.length >= db) break; } return ki; });
+  for (const z of kozel(S.zones.slice(-12), z => (z.lo + z.hi) / 2, 3)) { const col = z.dir > 0 ? "#089981" : "#F23645";
     main.push({ type: "box", t1: A[z.i].t, t2: lastT, p1: z.lo, p2: z.hi, bg: col + "22", border: col, borderWidth: 1 });
     main.push({ type: "label", t: lastT, p: (z.lo + z.hi) / 2, text: `stacked ${z.dir > 0 ? "vétel" : "eladás"}`, color: col, size: 10, align: "left", vAlign: "middle" }); }
-  for (const u of S.ua.slice(-10)) { main.push({ type: "line", t1: A[u.i].t, p1: u.p, t2: lastT, p2: u.p, color: "#FF9800", width: 1, style: "dotted" });
+  for (const u of kozel(S.ua.slice(-10), u => u.p, 2)) { main.push({ type: "line", t1: A[u.i].t, p1: u.p, t2: lastT, p2: u.p, color: "#FF9800", width: 1, style: "dotted" });
     main.push({ type: "label", t: lastT, p: u.p, text: `befejezetlen aukció (${u.side})`, color: "#FF9800", size: 10, align: "left", vAlign: "middle" }); }
   // volumen-panel: delta oszlopok (0-tól a delta abszolút értékéig) és a CVD a volumen-skálára vetítve
   const vis = A.slice(from), mv = Math.max(1e-9, ...vis.map(b => b.v)), cv = vis.map(b => b.cvd), cmin = Math.min(...cv), cmax = Math.max(...cv), w = sec * 1000 * 0.35;
