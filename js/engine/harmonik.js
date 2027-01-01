@@ -11,7 +11,7 @@ import { computeGaps, atr, GAP_DEFAULTS } from "./gaps.js";
 import { vtMost, VT } from "./visszateszt.js";
 
 export const LENS = [3, 5, 8, 13], TOL = 0.05;
-const NEV = { Gartley: "Gartley", Bat: "Denevér (Bat)", Butterfly: "Pillangó (Butterfly)", Crab: "Rák (Crab)", "Deep Crab": "Mély rák (Deep Crab)", Shark: "Cápa (Shark)", Cypher: "Cypher", "AB=CD": "AB=CD" };
+const NEV = { Gartley: "Gartley", Bat: "Denevér (Bat)", Butterfly: "Pillangó (Butterfly)", Crab: "Rák (Crab)", "Deep Crab": "Mély rák (Deep Crab)", Shark: "Cápa (Shark)", Cypher: "Cypher", "AB=CD": "AB=CD", dupla: "Dupla (Zsófi)", "5-0": "5-0" };
 const ok = (v, [lo, hi]) => v >= lo * (1 - TOL) && v <= hi * (1 + TOL);
 
 // a szélső pont order blockja: az utolsó ellenirányú gyertya törzse a fordulónál (legfeljebb 3 gyertyával előtte)
@@ -21,13 +21,15 @@ function obTorzs(bars, i, alj) {
 }
 
 // egy X-A-B-C-D ötös vizsgálata; null, ha egyik formára sem illik
-export function forma(bars, P) {
+// zs (csak a rajzhoz, 2027-01-01): a táblán kívüli két forma – „dupla” (Zsófi 12-21 07:48-as saját harmonikusa: A és C egy magasságban, a D túllő az X-en; B–C / A–B 0,93–1,07) és az 5-0 (D a B–C felénél). A robot jelzéseibe nem kerül.
+export function forma(bars, P, zs = false) {
   const [X, A, B, C, D] = P, XA = Math.abs(A.p - X.p), AB = Math.abs(B.p - A.p), BC = Math.abs(C.p - B.p), CD = Math.abs(D.p - C.p), AD = Math.abs(A.p - D.p);
   if (!XA || !AB || !BC) return null;
   const r = { ab: AB / XA, bc: BC / AB, cd: CD / BC, ad: AD / XA }, dir = D.hi ? -1 : 1, s = -dir, H = [];
   for (const h of HARM) if (ok(r.ab, h.ab) && ok(r.bc, h.bc) && ok(r.cd, h.cd) && ok(r.ad, h.ad)) {
     const lo = Math.max(XA * h.ad[0] * (1 - TOL) + s * (A.p - C.p), BC * h.cd[0] * (1 - TOL)), hi = Math.min(XA * h.ad[1] * (1 + TOL) + s * (A.p - C.p), BC * h.cd[1] * (1 + TOL));
     H.push({ id: h.name, z: [C.p + s * lo, C.p + s * hi] }); }
+  if (zs && !H.length) { if (ok(r.ab, [0.382, 0.886]) && r.bc > 0.93 && r.bc < 1.0735 && r.ad >= 1 && r.ad <= 1.7) H.push({ id: "dupla", z: [X.p, A.p + s * 1.7 * XA] }); else if (ok(r.ab, [1.13, 1.618]) && ok(r.bc, [1.618, 2.24]) && ok(r.cd, [0.5, 0.5])) H.push({ id: "5-0", z: [C.p + s * BC * 0.45, C.p + s * BC * 0.618] }); }
   if (!H.length && ok(r.bc, [0.382, 0.886]) && CD / AB >= 0.9 && CD / AB <= 1.1) H.push({ id: "AB=CD", z: [C.p + s * AB * 0.9, C.p + s * AB * 1.1] });
   if (!H.length) return null;
   const kozel = dir < 0 ? (A.p > C.p ? A : C) : (A.p < C.p ? A : C), tavol = kozel === A ? C : A, ob = obTorzs(bars, kozel.i, dir < 0);
@@ -40,10 +42,10 @@ export function forma(bars, P) {
 }
 
 // minden forma az utolsó `look` gyertyában, állapottal: él / TP-k / érvénytelen
-export function harmScan(all, { look = 300, lens = LENS } = {}) {
+export function harmScan(all, { look = 300, lens = LENS, zs = false } = {}) {
   const bars = all.filter(b => b.done !== false).slice(-look), out = new Map(), n = bars.length; if (n < 40) return { bars, L: [] };
   for (const len of lens) { const z = zigzag(bars, len);
-    for (let k = 4; k < z.length; k++) { const f = forma(bars, z.slice(k - 4, k + 1)); if (!f) continue; const o = out.get(f.key); if (!o || f.dir * (f.pts[4].p - o.pts[4].p) < 0) out.set(f.key, f); } }
+    for (let k = 4; k < z.length; k++) { const f = forma(bars, z.slice(k - 4, k + 1), zs); if (!f) continue; const o = out.get(f.key); if (!o || f.dir * (f.pts[4].p - o.pts[4].p) < 0) out.set(f.key, f); } }
   for (const f of out.values()) { const d = f.pts[4].i; f.hit = [null, null, null]; f.rossz = null; f.kor = n - 1 - d;
     for (let i = d + 1; i < n && !f.rossz; i++) { const b = bars[i]; f.tps.forEach((p, k) => { if (!f.hit[k] && (f.dir < 0 ? b.l <= p : b.h >= p)) f.hit[k] = b.t; });
       if (f.hit[2]) break; if (f.dir < 0 ? b.h > f.inval : b.l < f.inval) f.rossz = b.t; }
@@ -141,7 +143,7 @@ export function harmHatas(j, trades) { const o = [];
 
 // chartréteg: a forma (X-A-B-C-D), a TP-k, az order block törzse és az érvénytelenítő szint; legfeljebb 3 élő és a legutóbb lezárult
 export function harmLayer(all, barSec, of5 = null) {
-  const items = [], { bars, L } = harmScan(all); if (!bars.length) return items;
+  const items = [], { bars, L } = harmScan(all, { zs: true }); if (!bars.length) return items;
   const last = bars[bars.length - 1].t, veg = last + barSec * 1000 * 14, kesz = L.filter(f => !f.el && f.hit[0]).slice(0, 1), T = last + barSec * 1000;
   let rk = null, of = null; if (barSec === 900) { try { rk = rkJel(bars); of = of5 ? ofJel(of5, T, 0.01, OF_ERO) : null; } catch (e) { /* megerősítés nélkül is rajzol */ } }
   for (const f of [...L.filter(x => x.el).slice(0, 3), ...kesz]) { const col = !f.el ? "#787B86" : f.dir < 0 ? "#C2185B" : "#00897B", P = f.pts, D = P[4], fent = q => q.n === "X" || q.n === "B" || q.n === "D" ? f.dir < 0 : f.dir > 0;
