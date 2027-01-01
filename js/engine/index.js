@@ -20,7 +20,7 @@ import { wyckoff } from "./wyckoff.js";
 import { weeklyProfile, profil } from "./profil.js";   // (2026-12-24) ICT-profilok szabályból, a HYPE múltjával és a Milánával; a régi weekly.js már nem számít
 import { confluence, confluenceLayer } from "./confluence.js";
 import { narrativeLayer } from "./narrative.js";
-import { gannLayer } from "./gannter.js"; import { smcLayer } from "./smc.js"; import { lenduletLayer } from "./lendulet.js"; import { wyEgysegLayer } from "./wyegyseg.js"; import { wyEloLayer } from "./wyelo.js"; import { jelKomboLayer } from "./jelkombo.js"; import { egyezesLayer } from "./egyezes2.js"; import { formaLayer } from "./formaegy.js"; import { obReteg, kulcsSzintek } from "./obreteg.js"; import { zonaLayer } from "./zonak.js";
+import { gannLayer } from "./gannter.js"; import { smcLayer } from "./smc.js"; import { lenduletLayer } from "./lendulet.js"; import { wyEgysegLayer } from "./wyegyseg.js"; import { wyEloLayer } from "./wyelo.js"; import { jelKomboLayer } from "./jelkombo.js"; import { egyezesLayer } from "./egyezes2.js"; import { formaLayer } from "./formaegy.js"; import { aljLayer } from "./aljforma.js"; import { obReteg, kulcsSzintek } from "./obreteg.js"; import { zonaLayer } from "./zonak.js";
 import { nagyResLayer } from "./resek-htf.js";
 import { hetiKep, hetiLayer } from "./heti.js";
 import { planPair } from "./trade.js";
@@ -158,6 +158,7 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
   if (layers.smc) { try { items.push(...tarolt("smc", () => smcLayer(bars, barSec, hist, daily))); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.len) { try { items.push(...tarolt("len", () => lenduletLayer(bars, barSec, hist, daily))); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.fe) { try { items.push(...tarolt("fe", () => formaLayer(bars, barSec, hist))); } catch (e) { /* ne állítsa meg a motort */ } }
+  if (layers.fe) { try { items.push(...tarolt("alj", () => aljLayer(bars, barSec))); } catch (e) { /* ne állítsa meg a motort */ } }   // (2027-01-01) egy forma több névvel: íves alj / tető
   if (layers.zona) { try { items.push(...tarolt("zona", () => zonaLayer(bars, barSec, ny, daily, hist))); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.obbb) { try { items.push(...tarolt("ob", () => obReteg(bars, barSec, hist))); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.ipa) { try { items.push(...ipaLayer(bars, ipaScan(bars.filter(b => b.done !== false)), 10)); items.push(...tarolt("ipi", () => ipaIkonLayer(bars, barSec))); } catch (e) { /* ne állítsa meg a motort */ } }
