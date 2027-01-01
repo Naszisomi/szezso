@@ -73,7 +73,7 @@ export function bigShapes(B, barSec, opts = {}) {
   const tAt = i => i < n ? B[i].t : B[n - 1].t + (i - n + 1) * barSec * 1000;
   const at = (q, i) => q.p1 + q.s * (i - q.i1), now = n - 1, P = B[n - 1].c, a = A[n - 1];
   const big = barSec >= 14400, lines = all.map(q => ({ side: q.side, n: q.n, base: !!q.base, third: q.n === 2 ? (big ? "tart" : "áttöri") : null, t1: B[q.i1].t, p1: q.p1, t2: tAt(now), p2: at(q, now), tLast: B[q.last].t,
-    broken: q.side > 0 ? P > at(q, now) : P < at(q, now), i1: q.i1, s: q.s }));
+    broken: q.side > 0 ? P > at(q, now) : P < at(q, now), i1: q.i1, s: q.s, erint: q.tch.map(i => [B[i].t, q.side > 0 ? B[i].h : B[i].l]) }));   // erint: az érintések kanócvégei (átlónyilak, 2027-01-01)
   // formák: felső + alsó vonal, a két vonal érintései legalább a rövidebb felénél átfednek
   const forms = [];
   for (const u of U) for (const d of D) {
