@@ -78,6 +78,7 @@ export const LAYERS = [
   { key: "hm",     label: "Harmonikus", def: true },   // (Zsófi, 2026-12-23) minden harmonikus forma rajza a három TP-vel (js/engine/harmonik.js)
   { key: "tb",     label: "TBS · TWS", def: true },   // (Zsófi, 2026-12-24 12:12) Turtle Body / Wick Soup a CRT-n: 5m→1h, 15m→4h, 1h→1D, 4h→1W (js/engine/tbs.js)
   { key: "zv",     label: "Saját vonalak", def: false },   // (Zsófi, 2026-12-28 13:02) kanócvégi vonalak, formák, irány (forma + CRT) és nyilak 5p–1D (js/engine/zsreteg.js)
+  { key: "nyl",    label: "Nyílmérés", def: false },   // (Zsófi, 2027-01-01 06:21) a letört saját vonalakról a kanócátló-nyilak, ✂ az elévült vonalon; az app rajzolja a saját rajzokból (js/engine/sajatnyil.js)
   { key: "cme",    label: "CME gap",   def: false },
   { key: "gy",     label: "Gyertyaminták", def: false },   // az app rajzolja a rögzített kötésekből (ofsignals.js), a motor nem
   { key: "cf",     label: "Egyezés",   def: true },

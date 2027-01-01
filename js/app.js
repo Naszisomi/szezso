@@ -14,6 +14,8 @@ import { renderData, biasText } from "./dataview.js";
 import { renderPaper } from "./paperview.js";
 import { renderRobot, setFallback } from "./robotview.js";
 import { cloudState, refreshRobot } from "./cloud.js";
+import { sajatNyilItems } from "./engine/sajatnyil.js";
+import { loadDrawings as sajatRajzok } from "./drawings.js";
 import { DrawController, drawItems, drawState, buildDrawBar, regiekIgazitasa } from "./drawings.js";
 
 // Rétegek ki-be kapcsolása (a részletes beállítások az 5. lépésben jönnek)
@@ -469,7 +471,7 @@ class ChartPanel {
     this.layer = new SceneLayer(() => this.ds ? this.ds.bars : [], () => this.ds ? this.panelScene() : null, () => BARS[hub.tf].sec);
     this.candles.attachPrimitive(this.layer);
     // saját rajzok (külön réteg, a motor rajzai fölött)
-    this.drawLayer = new SceneLayer(() => this.ds ? this.ds.bars : [], () => ({ items: drawItems(this.key, this.draw && this.draw.draft, this.ds ? this.ds.bars : null, this.barSec(), this.ds && this.ds.inst).concat(this.crossItems || []) }), () => BARS[hub.tf].sec);
+    this.drawLayer = new SceneLayer(() => this.ds ? this.ds.bars : [], () => ({ items: drawItems(this.key, this.draw && this.draw.draft, this.ds ? this.ds.bars : null, this.barSec(), this.ds && this.ds.inst).concat(this.crossItems || [], this.nyilak()) }), () => BARS[hub.tf].sec);
     this.candles.attachPrimitive(this.drawLayer);
     this.draw = new DrawController(this);
     this.chart.timeScale().subscribeVisibleLogicalRangeChange(r => { if (r && r.from < 30 && this.ds) this.ds.loadOlder(); this.scheduleHL(); });
@@ -483,6 +485,9 @@ class ChartPanel {
     this.first = true;
   }
   barSec() { return BARS[hub.tf].sec; }
+  // (2027-01-01) Nyílmérés: a saját vonalakból (js/engine/sajatnyil.js) – csak új lezárt gyertyánál, új szélsőnél vagy rajzváltozásnál számol újra
+  nyilak() { if (!layers.nyl || !this.ds || this.ds.bars.length < 60) return []; try { const d = plans.data.get(this.key) || {}, B = this.ds.bars, sec = this.barSec(), R = sajatRajzok(this.key), e = B[B.length - 1], kulcs = [sec, B.length, e.t, e.h, e.l, R.length, R.reduce((s, x) => s + (x.pts || []).reduce((q, p) => q + p.p + p.t % 1e7, 0), 0), (d.bars5 || []).length, (d.bars15 || []).length].join(); if (this._nyk === kulcs) return this._ny;
+      const G = { "5m": d.bars5, "15m": d.bars15, "1h": d.bars, "4h": d.bars4, "1D": d.daily }, sajat = Object.keys(G).find(k => BARS[k] && BARS[k].sec === sec); if (sajat && !(G[sajat] && G[sajat].length > B.length)) G[sajat] = B; for (const k in G) if (!G[k] || G[k].length < 30) delete G[k]; this._nyk = kulcs; return this._ny = sajatNyilItems(R, G, B, sec); } catch (e) { console.warn("[szezso] nyílmérés:", e); return []; } }
   attach(ds) {
     if (this.ds === ds) return;
     if (this.ds) this.ds.panels.delete(this);
