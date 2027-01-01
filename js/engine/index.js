@@ -12,7 +12,7 @@ import { volumeProfile, vpArrowLayer, vpSzoLayer } from "./vp.js";
 import { orderBlocks, liquidity, volumaticFvg, htfLevels } from "./struct.js";
 import { oscillators } from "./osc.js";
 import { gannEvents, gannTimeScore, gannDays, GANN_YEARS } from "./gann.js";
-import { autoFib, gann, fibLayer, FIB_DEFAULTS, kozosFibLayer, nagyLabLayer } from "./fib.js";
+import { autoFib, gann, fibLayer, FIB_DEFAULTS, kozosFibLayer, nagyLabLayer, fibSavLayer } from "./fib.js";
 import { supertrend } from "./st.js";
 import { allPatterns } from "./patterns.js";
 import { patterns2, patterns2Layer } from "./patterns2.js";
@@ -20,12 +20,12 @@ import { wyckoff } from "./wyckoff.js";
 import { weeklyProfile, profil } from "./profil.js";   // (2026-12-24) ICT-profilok szabályból, a HYPE múltjával és a Milánával; a régi weekly.js már nem számít
 import { confluence, confluenceLayer } from "./confluence.js";
 import { narrativeLayer } from "./narrative.js";
-import { wyEgysegLayer } from "./wyegyseg.js"; import { wyEloLayer } from "./wyelo.js"; import { jelKomboLayer } from "./jelkombo.js"; import { egyezesLayer } from "./egyezes2.js"; import { formaLayer } from "./formaegy.js"; import { obReteg, kulcsSzintek } from "./obreteg.js"; import { zonaLayer } from "./zonak.js";
+import { gannLayer } from "./gannter.js"; import { smcLayer } from "./smc.js"; import { lenduletLayer } from "./lendulet.js"; import { wyEgysegLayer } from "./wyegyseg.js"; import { wyEloLayer } from "./wyelo.js"; import { jelKomboLayer } from "./jelkombo.js"; import { egyezesLayer } from "./egyezes2.js"; import { formaLayer } from "./formaegy.js"; import { obReteg, kulcsSzintek } from "./obreteg.js"; import { zonaLayer } from "./zonak.js";
 import { nagyResLayer } from "./resek-htf.js";
 import { hetiKep, hetiLayer } from "./heti.js";
 import { planPair } from "./trade.js";
 import { dgtMove, mostTouched, premiumDiscount, goldenPocketZones, elliott, oteAbc, pois, angleStructure } from "./struct2.js";
-import { tgif, tgifLayer, volDivergence, volDivLayer, volDivUjLayer } from "./extra.js";
+import { tgif, tgifLayer, volDivergence, volDivLayer, volDivUjLayer, volDivSor } from "./extra.js";
 import { crtSignals, vol3, crtLayer, crtLapLayer } from "./crt3.js";
 import { wyckoffScan, wyckoffLayer } from "./wyckoff2.js";
 import { wyckoffSchemaAll, wyckoffSchemaLayer } from "./wysem.js";
@@ -79,6 +79,9 @@ export const LAYERS = [
   { key: "tb",     label: "TBS · TWS", def: true },   // (Zsófi, 2026-12-24 12:12) Turtle Body / Wick Soup a CRT-n: 5m→1h, 15m→4h, 1h→1D, 4h→1W (js/engine/tbs.js)
   { key: "zv",     label: "Saját vonalak", def: false },   // (Zsófi, 2026-12-28 13:02) kanócvégi vonalak, formák, irány (forma + CRT) és nyilak 5p–1D (js/engine/zsreteg.js)
   { key: "nyl",    label: "Nyílmérés", def: false },   // (Zsófi, 2027-01-01 06:21) a letört saját vonalakról a kanócátló-nyilak, ✂ az elévült vonalon; az app rajzolja a saját rajzokból (js/engine/sajatnyil.js)
+  { key: "smc",    label: "Szerkezet · ICT-modellek", def: false },   // (2027-01-01 07:01) BOS · CHOCH · MSS, erős / gyenge szélső, csali, Unicorn, Silver Bullet, Quasimodo, megfordult rés (js/engine/smc.js)
+  { key: "len",    label: "Lendület", def: false },   // (2027-01-01 07:01) Bollinger, Hull, RSI-KDJ, mozgóátlagok idősíkonként (js/engine/lendulet.js)
+  { key: "gann",   label: "Gann", def: false },   // (2027-01-01 07:01) legyező a nagy lábból, Square of 9 két horgonyból, időablakok, évzárás-szabály (js/engine/gannter.js)
   { key: "cme",    label: "CME gap",   def: false },
   { key: "gy",     label: "Gyertyaminták", def: false },   // az app rajzolja a rögzített kötésekből (ofsignals.js), a motor nem
   { key: "cf",     label: "Egyezés",   def: true },
@@ -145,12 +148,15 @@ export function runEngine({ bars, barSec, daily, layers, tick, plan, minGap, gan
   if (layers.milana) items.push(...milana(bars, barSec, { ...MILANA_DEFAULTS, sors: true }).items);   // sorsfelirat csak a rajzon
   if (layers.gaps) { items.push(...gapLayer(bars, barSec, gaps)); try { items.push(...tarolt("nres", () => nagyResLayer(bars, barSec, hist))); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.vp) items.push(...vpArrowLayer(bars, vp), ...vpSzoLayer(bars, barSec, vp));
-  if (layers.fib) items.push(...fibLayer(bars, barSec, autoFib(bars, { ...FIB_DEFAULTS, szelso: true, elo: true })));   if (layers.fib) { try { items.push(...tarolt("kf", () => kozosFibLayer(bars, barSec, hist))); items.push(...tarolt("nl", () => nagyLabLayer(bars, barSec, hist))); } catch (e) { /* ne állítsa meg a motort */ } }   // a rajz a valódi szélsőktől; a többi réteg (ctx.fib) változatlan
+  if (layers.fib) items.push(...fibLayer(bars, barSec, autoFib(bars, { ...FIB_DEFAULTS, szelso: true, elo: true })));   if (layers.fib) { try { items.push(...tarolt("kf", () => kozosFibLayer(bars, barSec, hist))); items.push(...tarolt("nl", () => nagyLabLayer(bars, barSec, hist))); items.push(...tarolt("fs", () => fibSavLayer(bars, barSec, hist))); } catch (e) { /* ne állítsa meg a motort */ } }   // a rajz a valódi szélsőktől; a többi réteg (ctx.fib) változatlan
   if (layers.tgif) items.push(...tgifLayer(bars, barSec, ctx.tgif));
-  if (layers.voldiv) items.push(...volDivUjLayer(bars));
+  if (layers.voldiv) { items.push(...volDivUjLayer(bars, barSec < 3600 ? 130 : 300, barSec === 300 ? 2 : barSec === 900 ? 4 : 14)); try { items.push(...volDivSor(bars, barSec, hist, daily)); } catch (e) { /* a többi rajz maradjon */ } }
   if (layers.crt3) { try { items.push(...crtLapLayer(bars, barSec, ctx.crt3.filter(x => x.i >= bars.length - 90), kulcsSzintek(bars, barSec, hist), hist)); } catch (e) { items.push(...crtLayer(bars, ctx.crt3)); } }
   if (layers.gy) { try { items.push(...candleLayer(bars.filter(b => b.done !== false), barSec)); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.liq) { try { items.push(...tarolt("liq", () => liqLayer(bars.filter(b => b.done !== false), { hist, barSec }))); } catch (e) { /* ne állítsa meg a motort */ } }
+  if (layers.gann) { try { items.push(...tarolt("gann", () => gannLayer(bars, barSec, hist, daily, gannUser))); } catch (e) { /* ne állítsa meg a motort */ } }
+  if (layers.smc) { try { items.push(...tarolt("smc", () => smcLayer(bars, barSec, hist, daily))); } catch (e) { /* ne állítsa meg a motort */ } }
+  if (layers.len) { try { items.push(...tarolt("len", () => lenduletLayer(bars, barSec, hist, daily))); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.fe) { try { items.push(...tarolt("fe", () => formaLayer(bars, barSec, hist))); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.zona) { try { items.push(...tarolt("zona", () => zonaLayer(bars, barSec, ny, daily, hist))); } catch (e) { /* ne állítsa meg a motort */ } }
   if (layers.obbb) { try { items.push(...tarolt("ob", () => obReteg(bars, barSec, hist))); } catch (e) { /* ne állítsa meg a motort */ } }
