@@ -1,7 +1,7 @@
 // MANDALA (Zsófi, 2026-12-28 13:45, 13:48: „ne csak egy mandalasarabot nézzen, hanem a mandalát”; „minden kisebb elem egy nagyobb része”)
 //  A váz a saját vonalakból álló forma minden idősíkon; az alakot a közös tár a FORMA KEZDETÉTŐL méri össze (nem fix ablakkal), az irányt a forma + CRT adja,
 //  és minden kisebb forma megkapja a helyét és a szerepét a nagyobbikban. Csak rajz és szöveg; nem nyit, nem zár.
-import { volItel, volSzo, WYNEV } from "./wyvol.js"; import { TAR as TAR0 } from "./kozostar.js"; import { PLUSZ } from "./kozostar-plusz.js"; const TAR = TAR0.concat(PLUSZ);
+import { volItel, volSzo, WYNEV } from "./wyvol.js"; import { TAR as TAR0 } from "./kozostar.js"; import { PLUSZ } from "./kozostar-plusz.js"; import { KEPEK } from "./kozostar-kepek.js"; const TAR = TAR0.concat(PLUSZ, KEPEK);
 const N = 64, BW = 6;
 const res = v => { const o = []; let k = 0; for (let i = 0; i < N; i++) { const x = i / (N - 1); while (k < v.length - 2 && v[k + 1][0] < x) k++; const a = v[k], b = v[k + 1]; o.push(a[1] + (b[1] - a[1]) * (x - a[0]) / Math.max(1e-9, b[0] - a[0])); } return nor(o); };
 const nor = o => { const lo = Math.min(...o), hi = Math.max(...o); return o.map(v => (v - lo) / Math.max(1e-9, hi - lo)); };
